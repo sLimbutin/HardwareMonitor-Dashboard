@@ -82,6 +82,40 @@ public static class PawnIo
         return t.Length == 0 ? null : t;
     }
 
+    /// CPU vendor from the Windows processor identifier ("Intel", "AMD" or "").
+    public static string CpuVendor()
+    {
+        string id = RegString("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "Identifier") ?? "";
+        if (id.Contains("GenuineIntel", StringComparison.OrdinalIgnoreCase)) return "Intel";
+        if (id.Contains("AuthenticAMD", StringComparison.OrdinalIgnoreCase)) return "AMD";
+        string name = RegString("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString") ?? "";
+        if (name.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return "Intel";
+        if (name.Contains("AMD", StringComparison.OrdinalIgnoreCase)) return "AMD";
+        return "";
+    }
+
+    /// CPU family and model from the Windows processor identifier string (decimal values).
+    public static (int Family, int Model)? CpuFamilyModel()
+    {
+        string id = RegString("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "Identifier");
+        if (string.IsNullOrEmpty(id)) return null;
+        int fi = id.IndexOf("Family", StringComparison.OrdinalIgnoreCase);
+        if (fi < 0) return null;
+        string rest = id.Substring(fi + 6).TrimStart();
+        int fam = 0;
+        int i = 0;
+        while (i < rest.Length && rest[i] >= '0' && rest[i] <= '9') { fam = fam * 10 + (rest[i] - '0'); i++; }
+        if (i == 0) return null;
+        int mi = id.IndexOf("Model", StringComparison.OrdinalIgnoreCase);
+        if (mi < 0) return null;
+        string rest2 = id.Substring(mi + 5).TrimStart();
+        int mdl = 0;
+        i = 0;
+        while (i < rest2.Length && rest2[i] >= '0' && rest2[i] <= '9') { mdl = mdl * 10 + (rest2[i] - '0'); i++; }
+        if (i == 0) return null;
+        return (fam, mdl);
+    }
+
     public static bool PawnIoUsable()
     {
         string v = PawnIoVersion();
@@ -253,8 +287,11 @@ internal sealed class HwMutex
     }
 }
 
-/// Low-level hardware access through AMDFamily17 (SMN/MSR), RyzenSMU (power table),
-/// LpcIO (Super I/O) and SmbusPIIX4 (DDR5 SPD hub temperatures).
+/// Low-level hardware access through signed PawnIO modules:
+/// AMDFamily17/AMDFamily10/AMDFamily0F/IntelMSR (CPU MSRs and SMN),
+/// RyzenSMU (AMD power table), LpcIO (Super I/O), SmbusPIIX4/SmbusI801/
+/// SmbusNCT6793/SmbusIntelSkylakeIMC (DDR4/DDR5 SPD and PMIC), IntelPCHThermal,
+/// IntelMCHBAR and Nvidia (GPU thermal registers).
 public sealed class LowLevel : IDisposable
 {
     private static readonly HwMutex PciMutex = new("Global\\Access_PCI");
@@ -262,71 +299,59 @@ public sealed class LowLevel : IDisposable
     private static readonly HwMutex SmbusMutex = new("Global\\Access_SMBUS.HTP.Method");
 
     private PawnIoDevice _amd;
+    private PawnIoDevice _amd10;
+    private PawnIoDevice _amd0f;
+    private PawnIoDevice _intel;
     private PawnIoDevice _smu;
     private PawnIoDevice _lpc;
-    private PawnIoDevice _smbus;
+    private PawnIoDevice _smbusPiix4;
+    private PawnIoDevice _smbusI801;
+    private PawnIoDevice _smbusNct;
+    private PawnIoDevice _smbusImc;
+    private readonly List<PawnIoDevice> _smbusDevices = new();
+    private PawnIoDevice _pchThermal;
+    private PawnIoDevice _mchbar;
+    private PawnIoDevice _nvidia;
     private readonly bool _available;
     private readonly string _status;
 
     private static string FindModuleDir()
     {
+        string env = Environment.GetEnvironmentVariable("HWM_PAWNIO_DIR");
+        if (!string.IsNullOrEmpty(env) && Directory.Exists(env)) return env;
+        var bases = new List<string>();
         string exe = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exe)) return null;
-        string dir = Path.GetDirectoryName(exe);
-        if (string.IsNullOrEmpty(dir)) return null;
-        string[] candidates =
+        if (!string.IsNullOrEmpty(exe))
         {
-            Path.Combine(dir, "pawnio", "modules"),
-            Path.Combine(dir, "pawnio"),
-            dir,
-        };
-        foreach (string d in candidates)
+            string dir = Path.GetDirectoryName(exe);
+            if (!string.IsNullOrEmpty(dir)) bases.Add(dir);
+        }
+        string baseDir = AppContext.BaseDirectory;
+        if (!string.IsNullOrEmpty(baseDir) && !bases.Contains(baseDir)) bases.Add(baseDir);
+        foreach (string b in bases)
         {
-            if (File.Exists(Path.Combine(d, "AMDFamily17.bin"))
-                || File.Exists(Path.Combine(d, "LpcIO.bin"))
-                || File.Exists(Path.Combine(d, "SmbusPIIX4.bin")))
+            string[] candidates =
             {
-                return d;
+                Path.Combine(b, "pawnio", "modules"),
+                Path.Combine(b, "pawnio"),
+                b,
+            };
+            foreach (string d in candidates)
+            {
+                if (File.Exists(Path.Combine(d, "AMDFamily17.bin"))
+                    || File.Exists(Path.Combine(d, "IntelMSR.bin"))
+                    || File.Exists(Path.Combine(d, "LpcIO.bin"))
+                    || File.Exists(Path.Combine(d, "SmbusPIIX4.bin")))
+                {
+                    return d;
+                }
             }
         }
         return null;
     }
 
-    private static void AppendNote(StringBuilder notes, string s)
-    {
-        if (string.IsNullOrEmpty(s)) return;
-        if (notes.Length == 0)
-        {
-            notes.Append(s);
-            return;
-        }
-        foreach (string part in notes.ToString().Split("; "))
-        {
-            if (part == s) return;
-        }
-        notes.Append("; ").Append(s);
-    }
-
-    private static PawnIoDevice LoadModule(string dir, string file, StringBuilder notes)
-    {
-        string path = Path.Combine(dir, file);
-        if (!File.Exists(path))
-        {
-            AppendNote(notes, "missing module " + file);
-            return null;
-        }
-        PawnIoDevice d = PawnIoDevice.Load(path, out string err);
-        if (d == null)
-        {
-            AppendNote(notes, err);
-            return null;
-        }
-        return d;
-    }
-
     public LowLevel()
     {
-        var notes = new StringBuilder();
         string dir = FindModuleDir();
         if (dir == null)
         {
@@ -334,35 +359,79 @@ public sealed class LowLevel : IDisposable
             _status = "PawnIO modules missing";
             return;
         }
-        _amd = LoadModule(dir, "AMDFamily17.bin", notes);
-        _smu = LoadModule(dir, "RyzenSMU.bin", notes);
-        _lpc = LoadModule(dir, "LpcIO.bin", notes);
-        _smbus = LoadModule(dir, "SmbusPIIX4.bin", notes);
-        int count = (_amd != null ? 1 : 0) + (_smu != null ? 1 : 0) + (_lpc != null ? 1 : 0) + (_smbus != null ? 1 : 0);
+        var missing = new List<string>();
+        string firstError = null;
+        PawnIoDevice LoadOptional(string file)
+        {
+            string path = Path.Combine(dir, file);
+            if (!File.Exists(path))
+            {
+                missing.Add(file);
+                return null;
+            }
+            PawnIoDevice d = PawnIoDevice.Load(path, out string err);
+            if (d == null && firstError == null) firstError = err;
+            return d;
+        }
+        _amd = LoadOptional("AMDFamily17.bin");
+        _amd10 = LoadOptional("AMDFamily10.bin");
+        _amd0f = LoadOptional("AMDFamily0F.bin");
+        _intel = LoadOptional("IntelMSR.bin");
+        _smu = LoadOptional("RyzenSMU.bin");
+        _lpc = LoadOptional("LpcIO.bin");
+        _smbusPiix4 = LoadOptional("SmbusPIIX4.bin");
+        _smbusI801 = LoadOptional("SmbusI801.bin");
+        _smbusNct = LoadOptional("SmbusNCT6793.bin");
+        _smbusImc = LoadOptional("SmbusIntelSkylakeIMC.bin");
+        _pchThermal = LoadOptional("IntelPCHThermal.bin");
+        _mchbar = LoadOptional("IntelMCHBAR.bin");
+        _nvidia = LoadOptional("Nvidia.bin");
+
+        AddSmbus(_smbusPiix4);
+        AddSmbus(_smbusI801);
+        AddSmbus(_smbusNct);
+        AddSmbus(_smbusImc);
+
+        int count = (_amd != null ? 1 : 0) + (_amd10 != null ? 1 : 0) + (_amd0f != null ? 1 : 0)
+            + (_intel != null ? 1 : 0) + (_smu != null ? 1 : 0) + (_lpc != null ? 1 : 0)
+            + (_smbusDevices.Count > 0 ? 1 : 0) + (_pchThermal != null ? 1 : 0)
+            + (_mchbar != null ? 1 : 0) + (_nvidia != null ? 1 : 0);
         if (count == 0)
         {
-            _status = notes.Length == 0 ? "PawnIO low-level unavailable" : notes.ToString();
+            _status = missing.Count == 0
+                ? (firstError != null ? "PawnIO low-level unavailable (" + firstError + ")" : "PawnIO low-level unavailable")
+                : "PawnIO modules missing (" + string.Join(", ", missing) + ")";
         }
-        else if (count == 4)
+        else if (missing.Count == 0)
         {
             _status = "PawnIO low-level ready";
         }
-        else if (notes.Length == 0)
-        {
-            _status = "PawnIO low-level partial";
-        }
         else
         {
-            _status = $"PawnIO low-level partial ({notes})";
+            _status = "PawnIO low-level partial (missing " + string.Join(", ", missing) + ")";
         }
         _available = count > 0;
     }
 
+    private void AddSmbus(PawnIoDevice d)
+    {
+        if (d == null) return;
+        if (d == _smbusImc) d.Execute("ioctl_smbus_index", new long[] { 0 }, 0);
+        long[] id = d.Execute("ioctl_identity", Array.Empty<long>(), 3);
+        if (id != null && id.Length >= 3) _smbusDevices.Add(d);
+    }
+
     public bool Available => _available;
     public bool HasAmd => _amd != null;
+    public bool HasAmd10 => _amd10 != null;
+    public bool HasAmd0F => _amd0f != null;
+    public bool HasIntel => _intel != null;
     public bool HasSmu => _smu != null;
     public bool HasLpc => _lpc != null;
-    public bool HasSmbus => _smbus != null;
+    public bool HasSmbus => _smbusDevices.Count > 0;
+    public bool HasPchThermal => _pchThermal != null;
+    public bool HasMchbar => _mchbar != null;
+    public bool HasNvidia => _nvidia != null;
     public string Status() => _status;
 
     private T WithMutex<T>(HwMutex m, Func<T> f) where T : class
@@ -392,7 +461,8 @@ public sealed class LowLevel : IDisposable
 
     public ulong? ReadMsr(uint cpu, uint msr)
     {
-        if (_amd == null) return null;
+        PawnIoDevice dev = _amd ?? _intel;
+        if (dev == null) return null;
         UIntPtr prev = UIntPtr.Zero;
         bool pinned = false;
         if (cpu < 64)
@@ -403,7 +473,7 @@ public sealed class LowLevel : IDisposable
         }
         try
         {
-            long[] o = _amd.Execute("ioctl_read_msr", new long[] { msr }, 1);
+            long[] o = dev.Execute("ioctl_read_msr", new long[] { msr }, 1);
             if (o == null || o.Length < 1) return null;
             return unchecked((ulong)o[0]);
         }
@@ -411,6 +481,89 @@ public sealed class LowLevel : IDisposable
         {
             if (pinned) PawnIo.SetThreadAffinityMask(PawnIo.GetCurrentThread(), prev);
         }
+    }
+
+    public ulong? ReadAmd10Msr(uint cpu, uint msr)
+    {
+        if (_amd10 == null) return null;
+        UIntPtr prev = UIntPtr.Zero;
+        bool pinned = false;
+        if (cpu < 64)
+        {
+            UIntPtr mask = new(1UL << (int)cpu);
+            prev = PawnIo.SetThreadAffinityMask(PawnIo.GetCurrentThread(), mask);
+            pinned = prev != UIntPtr.Zero;
+        }
+        try
+        {
+            long[] o = _amd10.Execute("ioctl_read_msr", new long[] { msr }, 1);
+            if (o == null || o.Length < 1) return null;
+            return unchecked((ulong)o[0]);
+        }
+        finally
+        {
+            if (pinned) PawnIo.SetThreadAffinityMask(PawnIo.GetCurrentThread(), prev);
+        }
+    }
+
+    public uint? ReadAmd10MiscCtl(uint cpu, uint offset)
+    {
+        if (_amd10 == null) return null;
+        long[] o = WithMutex(PciMutex, () => _amd10.Execute("ioctl_read_miscctl", new long[] { cpu, offset }, 1));
+        if (o == null || o.Length < 1) return null;
+        return unchecked((uint)o[0]);
+    }
+
+    public uint? ReadAmd10Smu(uint offset)
+    {
+        if (_amd10 == null) return null;
+        long[] o = WithMutex(PciMutex, () => _amd10.Execute("ioctl_read_smu", new long[] { offset }, 1));
+        if (o == null || o.Length < 1) return null;
+        return unchecked((uint)o[0]);
+    }
+
+    public (byte C0, byte C1)? ReadAmd10CstateResidency()
+    {
+        if (_amd10 == null) return null;
+        long[] o = _amd10.Execute("ioctl_read_cstate_residency", Array.Empty<long>(), 2);
+        if (o == null || o.Length < 2) return null;
+        return ((byte)(o[0] & 0xFF), (byte)(o[1] & 0xFF));
+    }
+
+    public (uint Raw, uint Route)? ReadPchThermal()
+    {
+        if (_pchThermal == null) return null;
+        long[] o = _pchThermal.Execute("ioctl_read_raw", Array.Empty<long>(), 2);
+        if (o == null || o.Length < 2) return null;
+        return (unchecked((uint)o[0]), unchecked((uint)o[1]));
+    }
+
+    public uint? ReadMchbarDword(uint offset)
+    {
+        if (_mchbar == null) return null;
+        long[] o = _mchbar.Execute("ioctl_read_dword", new long[] { offset }, 1);
+        if (o == null || o.Length < 1) return null;
+        return unchecked((uint)o[0]);
+    }
+
+    public ulong? ReadMchbarQword(uint offset)
+    {
+        if (_mchbar == null) return null;
+        long[] o = _mchbar.Execute("ioctl_read_qword", new long[] { offset }, 1);
+        if (o == null || o.Length < 1) return null;
+        return unchecked((ulong)o[0]);
+    }
+
+    public long[] NvidiaThermalRegisters(uint bus, uint device, uint function)
+    {
+        if (_nvidia == null) return null;
+        return WithMutex(PciMutex, () => _nvidia.Execute("ioctl_read_thermal_registers", new long[] { bus, device, function }, 6));
+    }
+
+    public long[] NvidiaMemoryTemperatures(uint bus, uint device, uint function)
+    {
+        if (_nvidia == null) return null;
+        return WithMutex(PciMutex, () => _nvidia.Execute("ioctl_read_memory_temperatures", new long[] { bus, device, function }, 50));
     }
 
     public (uint, uint)? ResolvePmTable()
@@ -452,42 +605,66 @@ public sealed class LowLevel : IDisposable
 
     public long[] SmbusCall(string name, long[] input, int outCells)
     {
-        if (_smbus == null) return null;
-        return WithMutex(SmbusMutex, () => _smbus.Execute(name, input ?? Array.Empty<long>(), outCells));
+        foreach (PawnIoDevice dev in _smbusDevices)
+        {
+            long[] o = WithMutex(SmbusMutex, () => dev.Execute(name, input ?? Array.Empty<long>(), outCells));
+            if (o != null) return o;
+        }
+        return null;
     }
 
     public (uint, uint)? SmbusIdentity()
     {
-        long[] o = SmbusCall("ioctl_identity", Array.Empty<long>(), 3);
-        if (o == null || o.Length < 3 || o[0] == 0) return null;
-        return (unchecked((uint)o[1]), unchecked((uint)o[2]));
+        foreach (PawnIoDevice dev in _smbusDevices)
+        {
+            long[] o = dev.Execute("ioctl_identity", Array.Empty<long>(), 3);
+            if (o != null && o.Length >= 3 && o[0] != 0) return (unchecked((uint)o[1]), unchecked((uint)o[2]));
+        }
+        return null;
+    }
+
+    private long[] SmbusXfer(byte address, byte readWrite, byte command, byte protocol, byte data, int outCells)
+    {
+        // All four SMBus modules accept 9 input cells. PIIX4/I801/NCT6793 ignore the
+        // unused tail; IntelSkylakeIMC requires the full 9-cell layout.
+        long[] input = { address, readWrite, command, protocol, data, 0, 0, 0, 0 };
+        return SmbusCall("ioctl_smbus_xfer", input, outCells);
     }
 
     public ushort? SmbusReadWord(byte address, byte command)
     {
-        long[] o = SmbusCall("ioctl_smbus_xfer", new long[] { address, 1, command, 3 }, 5);
+        long[] o = SmbusXfer(address, 1, command, 3, 0, 5);
         if (o == null || o.Length < 1) return null;
         return (ushort)(o[0] & 0xFFFF);
     }
 
     public byte? SmbusReadByte(byte address, byte command)
     {
-        long[] o = SmbusCall("ioctl_smbus_xfer", new long[] { address, 1, command, 2 }, 5);
+        long[] o = SmbusXfer(address, 1, command, 2, 0, 5);
         if (o == null || o.Length < 1) return null;
         return (byte)(o[0] & 0xFF);
     }
 
     public bool SmbusWriteByte(byte address, byte command, byte value)
     {
-        long[] o = SmbusCall("ioctl_smbus_xfer", new long[] { address, 0, command, 2, value }, 0);
+        long[] o = SmbusXfer(address, 0, command, 2, value, 0);
         return o != null;
     }
 
     public void Dispose()
     {
         _amd?.Dispose();
+        _amd10?.Dispose();
+        _amd0f?.Dispose();
+        _intel?.Dispose();
         _smu?.Dispose();
         _lpc?.Dispose();
-        _smbus?.Dispose();
+        _smbusPiix4?.Dispose();
+        _smbusI801?.Dispose();
+        _smbusNct?.Dispose();
+        _smbusImc?.Dispose();
+        _pchThermal?.Dispose();
+        _mchbar?.Dispose();
+        _nvidia?.Dispose();
     }
 }

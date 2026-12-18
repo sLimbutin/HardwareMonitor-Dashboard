@@ -10,9 +10,13 @@ public sealed class NativeSensorEngine
     private readonly GpuSensors _gpu;
     private readonly AmdRaidSensors _raid;
     private readonly CpuSensors _cpu;
+    private readonly IntelCpuSensors _intelCpu;
+    private readonly AmdLegacyCpuSensors _amdLegacyCpu;
     private readonly MemorySensors _memory;
-    private readonly NuvotonSensors _nuvoton;
+    private readonly SuperIoSensors _superIo;
     private readonly DimmSensors _dimm;
+    private readonly PchThermalSensors _pch;
+    private readonly NvidiaSensors _nvidia;
 
     private static T Safe<T>(Func<T> f) where T : class
     {
@@ -33,8 +37,12 @@ public sealed class NativeSensorEngine
                 _cpu = Safe(() => CpuSensors.Create(_low));
                 _memory = Safe(() => MemorySensors.Create(_low));
             }
-            if (_low.HasLpc) _nuvoton = Safe(() => NuvotonSensors.Create(_low));
+            if (_low.HasIntel) _intelCpu = Safe(() => IntelCpuSensors.Create(_low));
+            if (_low.HasAmd10) _amdLegacyCpu = Safe(() => AmdLegacyCpuSensors.Create(_low));
+            if (_low.HasLpc) _superIo = Safe(() => SuperIoSensors.Create(_low));
             if (_low.HasSmbus) _dimm = Safe(() => DimmSensors.Create(_low));
+            if (_low.HasPchThermal) _pch = Safe(() => PchThermalSensors.Create(_low));
+            if (_low.HasNvidia) _nvidia = Safe(() => NvidiaSensors.Create(_low));
         }
     }
 
@@ -50,11 +58,15 @@ public sealed class NativeSensorEngine
         if (_low.Available)
         {
             if (_cpu != null) { try { _cpu.Read(sink); } catch { } }
+            if (_intelCpu != null) { try { _intelCpu.Read(sink); } catch { } }
+            if (_amdLegacyCpu != null) { try { _amdLegacyCpu.Read(sink); } catch { } }
             if (_memory != null) { try { _memory.Read(sink); } catch { } }
-            double packageTemp = _cpu != null ? _cpu.PackageTemp : 0.0;
+            double packageTemp = _cpu != null ? _cpu.PackageTemp : (_amdLegacyCpu != null ? _amdLegacyCpu.PackageTemp : (_intelCpu != null ? _intelCpu.PackageTemp : 0.0));
             double socVoltage = _cpu != null ? _cpu.SocVoltage : 0.0;
-            if (_nuvoton != null) { try { _nuvoton.Read(sink, packageTemp, socVoltage); } catch { } }
+            if (_superIo != null) { try { _superIo.Read(sink, packageTemp, socVoltage); } catch { } }
             if (_dimm != null) { try { _dimm.Read(sink); } catch { } }
+            if (_pch != null) { try { _pch.Read(sink); } catch { } }
+            if (_nvidia != null) { try { _nvidia.Read(sink); } catch { } }
         }
     }
 }

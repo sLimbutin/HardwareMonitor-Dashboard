@@ -36,8 +36,18 @@ public static class Probe
                 }
             }
 
+            void Dump(string tag, Sink s)
+            {
+                int n = Math.Min(s.Entries.Count, 12);
+                for (int i = 0; i < n; i++)
+                {
+                    var e = s.Entries[i];
+                    Note($"  {tag} {e.Group} | {e.Name} = {Num(s.Values[i])} {e.Unit}");
+                }
+            }
+
             var low = new LowLevel();
-            Note($"low available={B(low.Available)} amd={B(low.HasAmd)} smu={B(low.HasSmu)} lpc={B(low.HasLpc)} smbus={B(low.HasSmbus)} status={low.Status()}");
+            Note($"low available={B(low.Available)} amd={B(low.HasAmd)} amd10={B(low.HasAmd10)} intel={B(low.HasIntel)} smu={B(low.HasSmu)} lpc={B(low.HasLpc)} smbus={B(low.HasSmbus)} pch={B(low.HasPchThermal)} nvidia={B(low.HasNvidia)} status={low.Status()}");
             var rtss = new RtssMonitor();
             RtssSample fps = rtss.Read();
             Note($"rtss running={B(fps.RtssRunning)} active={B(fps.Active)} app={JsonSerializer.Serialize(fps.App)} fps={Num(fps.Fps)}");
@@ -91,6 +101,7 @@ public static class Probe
                         sink = new Sink();
                         cpu.Read(sink);
                         Note($"< cpu read rows={sink.Entries.Count}");
+                        Dump("cpu", sink);
                         packageTemp = cpu.PackageTemp;
                         socVoltage = cpu.SocVoltage;
                     }
@@ -105,17 +116,75 @@ public static class Probe
                         Note($"< memory read rows={sink.Entries.Count}");
                     }
                 }
+                if (low.HasIntel)
+                {
+                    Note("> intel cpu new");
+                    var icpu = IntelCpuSensors.Create(low);
+                    Note($"< intel cpu new some={B(icpu != null)}");
+                    if (icpu != null)
+                    {
+                        Note("> intel cpu read");
+                        sink = new Sink();
+                        icpu.Read(sink);
+                        Note($"< intel cpu read rows={sink.Entries.Count}");
+                        Dump("intel", sink);
+                    }
+                }
+                if (low.HasAmd10)
+                {
+                    Note("> amd legacy cpu new");
+                    var lcpu = AmdLegacyCpuSensors.Create(low);
+                    Note($"< amd legacy cpu new some={B(lcpu != null)}");
+                    if (lcpu != null)
+                    {
+                        Note("> amd legacy cpu read");
+                        sink = new Sink();
+                        lcpu.Read(sink);
+                        Note($"< amd legacy cpu read rows={sink.Entries.Count}");
+                        Dump("amd10", sink);
+                        if (packageTemp <= 0.0) packageTemp = lcpu.PackageTemp;
+                    }
+                }
                 if (low.HasLpc)
                 {
-                    Note("> nuvoton new");
-                    var nuv = NuvotonSensors.Create(low);
-                    Note($"< nuvoton new some={B(nuv != null)}");
-                    if (nuv != null)
+                    Note("> superio new");
+                    var sio = SuperIoSensors.Create(low);
+                    Note($"< superio new some={B(sio != null)}");
+                    if (sio != null)
                     {
-                        Note("> nuvoton read");
+                        Note("> superio read");
                         sink = new Sink();
-                        nuv.Read(sink, packageTemp, socVoltage);
-                        Note($"< nuvoton read rows={sink.Entries.Count}");
+                        sio.Read(sink, packageTemp, socVoltage);
+                        Note($"< superio read rows={sink.Entries.Count}");
+                        Dump("superio", sink);
+                    }
+                }
+                if (low.HasPchThermal)
+                {
+                    Note("> pch new");
+                    var pch = PchThermalSensors.Create(low);
+                    Note($"< pch new some={B(pch != null)}");
+                    if (pch != null)
+                    {
+                        Note("> pch read");
+                        sink = new Sink();
+                        pch.Read(sink);
+                        Note($"< pch read rows={sink.Entries.Count}");
+                        Dump("pch", sink);
+                    }
+                }
+                if (low.HasNvidia)
+                {
+                    Note("> nvidia new");
+                    var nv = NvidiaSensors.Create(low);
+                    Note($"< nvidia new some={B(nv != null)}");
+                    if (nv != null)
+                    {
+                        Note("> nvidia read");
+                        sink = new Sink();
+                        nv.Read(sink);
+                        Note($"< nvidia read rows={sink.Entries.Count}");
+                        Dump("nvidia", sink);
                     }
                 }
                 if (low.HasSmbus)

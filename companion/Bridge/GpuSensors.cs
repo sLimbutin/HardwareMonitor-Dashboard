@@ -388,8 +388,8 @@ public sealed unsafe class GpuSensors
     private IntPtr _adlContext;
     private int _adlAdapter = -1;
     private bool _adlReady;
-    private string _gpuName = "AMD Radeon GPU";
-    private string _group = "dGPU [#0]: AMD Radeon GPU";
+    private string _gpuName = "GPU";
+    private string _group = "dGPU [#0]: GPU";
 
     private IntPtr _dxgiAdapter;
     private bool _dxgiReady;
@@ -527,6 +527,7 @@ public sealed unsafe class GpuSensors
         {
             Guid iidFactory = IidIdxgiFactory1;
             if (CreateDXGIFactory1(ref iidFactory, out IntPtr factory) != 0 || factory == IntPtr.Zero) return;
+            int bestScore = -1;
             for (uint i = 0; i < 16; i++)
             {
                 var enumAdapters1 = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)VtblFn(factory, 12);
@@ -541,25 +542,32 @@ public sealed unsafe class GpuSensors
                 var getDesc1 = (delegate* unmanaged[Stdcall]<IntPtr, DxgiAdapterDesc1*, int>)VtblFn(adapter3, 10);
                 DxgiAdapterDesc1 desc = default;
                 bool keep = false;
-                if (getDesc1(adapter3, &desc) == 0 && desc.VendorId == 0x1002 && (desc.Flags & 2) == 0)
+                if (getDesc1(adapter3, &desc) == 0 && (desc.Flags & 2) == 0)
                 {
-                    _dxgiAdapter = adapter3;
-                    _dxgiReady = true;
-                    _hasLuid = true;
-                    _luidLow = desc.AdapterLuid.LowPart;
-                    _luidHigh = (uint)desc.AdapterLuid.HighPart;
-                    _dxgiDedicatedMb = (double)desc.DedicatedVideoMemory / 1048576.0;
-                    _dxgiSharedMb = (double)desc.SharedSystemMemory / 1048576.0;
-                    string dn = Utf16Fixed(desc.Description, 128);
-                    if (!string.IsNullOrEmpty(dn) && (!_adlReady || string.IsNullOrEmpty(_gpuName)))
+                    // Prefer a discrete AMD or NVIDIA adapter over an Intel iGPU.
+                    int score = desc.VendorId == 0x1002 || desc.VendorId == 0x10DE ? 2
+                        : desc.VendorId == 0x8086 ? 1 : 0;
+                    if (score > bestScore)
                     {
-                        _gpuName = dn;
-                        _group = $"dGPU [#0]: {_gpuName}";
+                        if (_dxgiAdapter != IntPtr.Zero) ComRelease(_dxgiAdapter);
+                        _dxgiAdapter = adapter3;
+                        _dxgiReady = true;
+                        _hasLuid = true;
+                        _luidLow = desc.AdapterLuid.LowPart;
+                        _luidHigh = (uint)desc.AdapterLuid.HighPart;
+                        _dxgiDedicatedMb = (double)desc.DedicatedVideoMemory / 1048576.0;
+                        _dxgiSharedMb = (double)desc.SharedSystemMemory / 1048576.0;
+                        string dn = Utf16Fixed(desc.Description, 128);
+                        if (!string.IsNullOrEmpty(dn) && (!_adlReady || string.IsNullOrEmpty(_gpuName)))
+                        {
+                            _gpuName = dn;
+                            _group = $"dGPU [#0]: {_gpuName}";
+                        }
+                        bestScore = score;
+                        keep = true;
                     }
-                    keep = true;
                 }
                 if (!keep) ComRelease(adapter3);
-                else break;
             }
             ComRelease(factory);
         }
@@ -583,7 +591,7 @@ public sealed unsafe class GpuSensors
 
     private void Emit(Sink sink, RtssSample rtss)
     {
-        if (string.IsNullOrEmpty(_gpuName) || _gpuName == "AMD Radeon GPU")
+        if (string.IsNullOrEmpty(_gpuName) || _gpuName == "GPU")
             _group = $"dGPU [#0]: {_gpuName}";
 
         double adlMemTotalMb = double.NaN;

@@ -399,6 +399,8 @@ public sealed class NuvotonSensors
     private readonly string _group;
     private bool _ready;
     private int _hwmBase;
+    private int _chipId;
+    private bool _is6799D;
 
     private NuvotonSensors(LowLevel low, string group)
     {
@@ -406,15 +408,45 @@ public sealed class NuvotonSensors
         _group = group;
     }
 
+    private static string ChipName(int id)
+    {
+        return id switch
+        {
+            0xB470 => "NCT6771F",
+            0xC330 => "NCT6776F",
+            0xC560 => "NCT6779D",
+            0xC803 => "NCT6791D",
+            0xC911 => "NCT6792D",
+            0xC913 => "NCT6792DA",
+            0xD121 => "NCT6793D",
+            0xD352 => "NCT6795D",
+            0xD423 => "NCT6796D",
+            0xD42A => "NCT6796DR",
+            0xD451 => "NCT6797D",
+            0xD42B => "NCT6798D",
+            0xD802 => "NCT6799D",
+            0xD806 => "NCT6701D",
+            _ => null,
+        };
+    }
+
     public static NuvotonSensors Create(LowLevel low)
     {
         try
         {
+            if (low == null || !low.HasLpc) return null;
+            var probe = new NuvotonSensors(low, "");
+            if (!probe.Init()) return null;
             string board = MiscSensorsHelpers.BoardFullName();
-            string group = $"{(board.Length == 0 ? "Board" : board)} (Nuvoton NCT6799D)";
-            var s = new NuvotonSensors(low, group);
-            s.Init();
-            return s;
+            string name = ChipName(probe._chipId) ?? "Nuvoton";
+            string group = $"{(board.Length == 0 ? "Board" : board)} (Nuvoton {name})";
+            return new NuvotonSensors(low, group)
+            {
+                _ready = true,
+                _hwmBase = probe._hwmBase,
+                _chipId = probe._chipId,
+                _is6799D = probe._is6799D,
+            };
         }
         catch
         {
@@ -434,9 +466,9 @@ public sealed class NuvotonSensors
         return (int)((o.Length > 0 ? o[0] : 0) & 0xFF);
     }
 
-    private void Init()
+    private bool Init()
     {
-        if (!_low.HasLpc) return;
+        if (!_low.HasLpc) return false;
         for (long slot = 0; slot < 2; slot++)
         {
             int idxPort = slot == 0 ? 0x2E : 0x4E;
@@ -449,10 +481,11 @@ public sealed class NuvotonSensors
                 PioOut(idxPort, 0xAA);
                 continue;
             }
-            int id = (int)(idv[0] & 0xFF);
-            long[] revv = _low.LpcCall("ioctl_superio_inb", new long[] { 0x21 }, 1);
-            int rev = revv != null ? (int)(revv[0] & 0xFF) : 0;
-            if (id == 0xD8 && rev == 0x02)
+            int hi = (int)(idv[0] & 0xFF);
+            long[] lov = _low.LpcCall("ioctl_superio_inb", new long[] { 0x21 }, 1);
+            int lo = lov != null ? (int)(lov[0] & 0xFF) : 0;
+            int id = (hi << 8) | lo;
+            if (ChipName(id) != null)
             {
                 if (_low.LpcCall("ioctl_find_bars", Array.Empty<long>(), 0) == null)
                 {
@@ -464,22 +497,30 @@ public sealed class NuvotonSensors
                 int a1 = a1v != null ? (int)(a1v[0] & 0xFFFF) : 0;
                 long[] a2v = _low.LpcCall("ioctl_superio_inw", new long[] { 0x60 }, 1);
                 int a2 = a2v != null ? (int)(a2v[0] & 0xFFFF) : 0;
-                long[] optv = _low.LpcCall("ioctl_superio_inb", new long[] { 0x28 }, 1);
-                int opt = optv != null ? (int)(optv[0] & 0xFF) : 0;
-                if ((opt & 0x10) != 0)
+                bool lockable = id is 0xC803 or 0xC911 or 0xC913 or 0xD121 or 0xD352 or 0xD423 or 0xD42A or 0xD451 or 0xD42B or 0xD802 or 0xD806;
+                if (lockable)
                 {
-                    _low.LpcCall("ioctl_superio_outb", new long[] { 0x28, opt & ~0x10 }, 0);
+                    long[] optv = _low.LpcCall("ioctl_superio_inb", new long[] { 0x28 }, 1);
+                    int opt = optv != null ? (int)(optv[0] & 0xFF) : 0;
+                    if ((opt & 0x10) != 0)
+                    {
+                        _low.LpcCall("ioctl_superio_outb", new long[] { 0x28, opt & ~0x10 }, 0);
+                    }
                 }
                 PioOut(idxPort, 0xAA);
                 if (a1 == a2 && a1 >= 0x100 && (a1 & 0xF007) == 0)
                 {
                     _hwmBase = a1;
+                    _chipId = id;
+                    _is6799D = id == 0xD802;
                     _ready = true;
+                    return true;
                 }
-                return;
+                return false;
             }
             PioOut(idxPort, 0xAA);
         }
+        return false;
     }
 
     private int ReadBanked(int bank, int reg)
@@ -514,6 +555,110 @@ public sealed class NuvotonSensors
         try
         {
             if (!_ready) return;
+            if (_is6799D) Read6799D(sink, packageTemp, socVoltage);
+            else ReadGeneric(sink, packageTemp);
+        }
+        catch
+        {
+            // never throw out of Read
+        }
+    }
+
+    private void ReadGeneric(Sink sink, double packageTemp)
+    {
+        bool is6779Plus = _chipId != 0xB470 && _chipId != 0xC330;
+        // Fans: bank 4 0x4B0..0x4BA, 0x4CC on NCT6779D and newer; bank 0 0x656..0x65E on NCT6771F/6776F.
+        int[] fanRegs = { 0xB0, 0xB2, 0xB4, 0xB6, 0xB8, 0xBA, 0xCC };
+        for (int i = 0; i < fanRegs.Length; i++)
+        {
+            int count;
+            if (is6779Plus)
+            {
+                int hi = ReadBanked(4, fanRegs[i]);
+                int lo = ReadBanked(4, fanRegs[i] + 1);
+                if (hi < 0 || lo < 0) continue;
+                count = (hi << 5) | (lo & 0x1F);
+            }
+            else
+            {
+                if (i >= 5) continue;
+                int hi = ReadBanked(6, 0x56 + i * 2);
+                int lo = ReadBanked(6, 0x57 + i * 2);
+                if (hi < 0 || lo < 0) continue;
+                int rpmOld = (hi << 8) | lo;
+                sink.Add(_group, FormattableString.Invariant($"Fan #{i + 1}"), "RPM", rpmOld > 165 ? rpmOld : 0);
+                continue;
+            }
+            double rpm = count >= 0x15 && count < 0x1FFF ? 1350000.0 / count : 0.0;
+            sink.Add(_group, FormattableString.Invariant($"Fan #{i + 1}"), "RPM", rpm);
+        }
+
+        // Fan PWM output duty (0-255 -> %).
+        bool latePwm = _chipId == 0xD451 || _chipId == 0xD42B || _chipId == 0xD802;
+        (int bank, int reg)[] pwmRegs = latePwm
+            ? new[] { (0, 0x01), (0, 0x03), (0, 0x11), (0, 0x13), (0, 0x15), (0x0A, 0x09), (0x0B, 0x09) }
+            : new[] { (0, 0x01), (0, 0x03), (0, 0x11), (0, 0x13), (0, 0x15), (0, 0x17), (0, 0x29) };
+        int pwmCount = is6779Plus ? pwmRegs.Length : 3;
+        for (int i = 0; i < pwmCount; i++)
+        {
+            int raw = ReadBanked(pwmRegs[i].bank, pwmRegs[i].reg);
+            if (raw < 0) continue;
+            sink.Add(_group, FormattableString.Invariant($"Fan #{i + 1} PWM"), "%", raw * 100.0 / 255.0);
+        }
+
+        // Analog voltage inputs, 8 mV per step.
+        int vbatControl = ReadBanked(0, 0x5D);
+        if (is6779Plus)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                int raw = ReadBanked(4, 0x80 + i);
+                if (raw <= 0) continue;
+                if (i == 8 && (vbatControl & 0x01) == 0) continue;
+                sink.Add(_group, FormattableString.Invariant($"VIN{i}"), "V", raw * 0.008);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < 7; i++)
+            {
+                int raw = ReadBanked(0, 0x20 + i);
+                if (raw > 0) sink.Add(_group, FormattableString.Invariant($"VIN{i}"), "V", raw * 0.008);
+            }
+            int v50 = ReadBanked(5, 0x50);
+            if (v50 > 0) sink.Add(_group, "VIN7", "V", v50 * 0.008);
+            if ((vbatControl & 0x01) != 0)
+            {
+                int vbat = ReadBanked(5, 0x51);
+                if (vbat > 0) sink.Add(_group, "VIN8", "V", vbat * 0.008);
+            }
+        }
+
+        // Temperature registers: 8-bit integer plus half-degree bit.
+        (int reg, int half)[] tempRegs =
+        {
+            (0x73, 0x74), (0x75, 0x76), (0x77, 0x78), (0x79, 0x7A),
+            (0x7B, 0x7C), (0x7D, 0x7E), (0xA0, 0x9E),
+        };
+        for (int i = 0; i < tempRegs.Length; i++)
+        {
+            int bank = i == tempRegs.Length - 1 ? 4 : 0;
+            int hi = ReadBanked(bank, tempRegs[i].reg);
+            int lo = ReadBanked(bank, tempRegs[i].half);
+            if (hi < 0 || hi == 0xFF) continue;
+            if (lo < 0) lo = 0;
+            int v = ((sbyte)(byte)hi << 1) | ((lo >> 7) & 1);
+            double t = v * 0.5;
+            if (t > -55.0 && t < 125.0) sink.Add(_group, FormattableString.Invariant($"Temperature #{i + 1}"), "\u00B0C", t);
+        }
+
+        if (packageTemp > 0.0) sink.Add(_group, "CPU Package", "\u00B0C", packageTemp);
+    }
+
+    private void Read6799D(Sink sink, double packageTemp, double socVoltage)
+    {
+        try
+        {
             // Fans 1-4, 5-6 and the AIO pump header.
             int[] fanRegs = { 0xB0, 0xB2, 0xB4, 0xB6, 0xB8, 0xBA, 0xCC };
             string[] fanNames = { "CPU", "Chassis1", "Chassis2", "Chassis3", "Fan #5", "Fan #6", "AIO Pump" };
