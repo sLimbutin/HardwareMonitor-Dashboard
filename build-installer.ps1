@@ -1,0 +1,69 @@
+param([switch]$SkipBuild)
+$ErrorActionPreference = "Stop"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $here
+$version = "1.3.0"
+
+# 1. Publish the C# companion as a self-contained single-file Windows x64 app.
+$pub = Join-Path $here "companion\publish"
+if (-not $SkipBuild) {
+    if (Test-Path $pub) { Remove-Item $pub -Recurse -Force }
+    & dotnet publish (Join-Path $here "companion\HardwareMonitorCompanion.csproj") -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+        -p:DebugType=None -p:DebugSymbols=false -o $pub
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+}
+
+$exe = Join-Path $pub "HardwareMonitorCompanion.exe"
+if (-not (Test-Path $exe)) { throw "Companion exe not found: $exe" }
+
+# 2. Stage the files that go into the installer payload.
+$stage = Join-Path $env:TEMP ("hwm_companion_payload_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $stage | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $stage "pawnio\modules") | Out-Null
+Copy-Item $exe $stage -Force
+Copy-Item "$here\pawnio\modules\*" (Join-Path $stage "pawnio\modules") -Force
+Copy-Item "$here\installer\PawnIO_setup.exe" $stage -Force
+Copy-Item "$here\README.md" $stage -Force
+Copy-Item "$here\LICENSE" $stage -Force
+
+$payload = Join-Path $here "installer\payload.zip"
+if (Test-Path $payload) { Remove-Item $payload -Force }
+Compress-Archive -Path "$stage\*" -DestinationPath $payload -CompressionLevel Optimal
+Remove-Item $stage -Recurse -Force
+
+# 3. Build the installer with the .NET Framework compiler that ships with Windows.
+$fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+$csc = "$fw\csc.exe"
+$out = Join-Path $here "HardwareMonitorCompanion-Setup.exe"
+if (Test-Path $out) { Remove-Item $out -Force }
+
+& $csc /nologo /target:winexe /platform:anycpu /optimize+ /out:"$out" `
+    /win32icon:"$here\installer\app.ico" `
+    /win32manifest:"$here\installer\app.manifest" `
+    /resource:"$payload",payload.zip `
+    /reference:"$fw\System.dll" `
+    /reference:"$fw\System.Core.dll" `
+    /reference:"$fw\System.Drawing.dll" `
+    /reference:"$fw\System.Windows.Forms.dll" `
+    /reference:"$fw\System.IO.Compression.dll" `
+    /reference:"$fw\System.IO.Compression.FileSystem.dll" `
+    "$here\installer\Program.cs"
+if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+Remove-Item $payload -Force -ErrorAction SilentlyContinue
+
+# 4. Also make the portable zip (no installer).
+$zip = Join-Path $here "HardwareMonitorCompanion-$version-win64.zip"
+if (Test-Path $zip) { Remove-Item $zip -Force }
+$portable = Join-Path $env:TEMP ("hwm_companion_portable_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $portable | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $portable "pawnio\modules") | Out-Null
+Copy-Item $exe $portable -Force
+Copy-Item "$here\pawnio\modules\*" (Join-Path $portable "pawnio\modules") -Force
+Copy-Item "$here\README.md" $portable -Force
+Copy-Item "$here\LICENSE" $portable -Force
+Compress-Archive -Path "$portable\*" -DestinationPath $zip -CompressionLevel Optimal
+Remove-Item $portable -Recurse -Force
+
+Write-Host "Done: $out"
+Write-Host "Done: $zip"

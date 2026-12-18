@@ -1,0 +1,21 @@
+# C# build output
+/companion/bin/
+/companion/obj/
+/companion/publish/
+*.user
+
+# Installer build files
+/installer/payload.zip
+/HardwareMonitorCompanion-Setup.exe
+/HardwareMonitorCompanion-*.zip
+
+# Local editor files
+*.log
+.DS_Store
+Thumbs.db
+
+# Android build output
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties

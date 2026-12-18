@@ -1,0 +1,840 @@
+package com.hardwaremonitor.android;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Dashboard layout model, JSON parser and value formatting helpers.
+ * Uses the same layout format as the PC companion (hardware-monitor-layout.json).
+ */
+final class Layout {
+    static final String[] THEME_KEYS = {"--bg", "--card", "--card-sub", "--accent", "--text", "--muted", "--border"};
+
+    static final class Thr {
+        double value;
+        int color;
+        Thr(double v, int c) { value = v; color = c; }
+    }
+
+    static final class DynamicColor {
+        boolean enabled = false;
+        String baseColor = "";
+        String colorSensorId = "";
+        String colorSensorConvert = "none";
+        final List<Thr> thresholds = new ArrayList<>();
+    }
+
+    static final class Chart {
+        String id = "";
+        String title = "Chart";
+        String sensorId = "";
+        String convert = "none";
+        String color = "#38bdf8";
+        String fontSize = "md";
+        String displayType = "chart";
+        int decimals = 1;
+        int lineWidth = 2;
+        int historyMinutes = 0;
+        boolean fill = true;
+        double rangeMin = Double.NaN;
+        double rangeMax = Double.NaN;
+        DynamicColor dyn = null;
+
+        boolean isWidget() { return "gauge".equals(displayType) || "bar".equals(displayType); }
+    }
+
+    static final class SensorSpec {
+        String id = "";
+        String label = "Sensor";
+        String sensorId = "";
+        String convert = "none";
+        String fontSize = "md";
+        String chartId = "";
+        int decimals = 1;
+        boolean sparkline = false;
+        double alertThreshold = Double.NaN;
+        boolean sensorColorEnabled = false;
+        String sensorColorBase = "";
+        final List<Thr> sensorColorThresholds = new ArrayList<>();
+    }
+
+    static final class Card {
+        String id = "";
+        String title = "Card";
+        String pageId = "";
+        String chartLayout = "side";
+        int colSpan = 6;
+        int rowSpan = 6;
+        int sensorColumns = 1;
+        final List<Chart> charts = new ArrayList<>();
+        final List<SensorSpec> sensors = new ArrayList<>();
+
+        boolean hasChart(String chartId) {
+            for (Chart ch : charts) if (ch.id.equals(chartId)) return true;
+            return false;
+        }
+    }
+
+    static final class Page {
+        String id = "";
+        String name = "";
+        Page(String id, String name) { this.id = id; this.name = name; }
+    }
+
+    static final class Profile {
+        String id = "";
+        String name = "";
+        String match = "";
+        String defaultPageId = "";
+        final List<Page> pages = new ArrayList<>();
+        final List<Card> cards = new ArrayList<>();
+        final Map<String, String> theme = new HashMap<>();
+        String cardStyle = "";
+        int cardTransparency = -1;
+        String bgStyle = "";
+        String fontFamily = "";
+        String themePreset = "";
+        int settingsFontSize = -1;
+        int pageRotateSec = -1;
+
+        boolean hasLook() {
+            return !theme.isEmpty() || !cardStyle.isEmpty() || cardTransparency >= 0 || !bgStyle.isEmpty()
+                    || !fontFamily.isEmpty() || !themePreset.isEmpty() || settingsFontSize > 0 || pageRotateSec >= 0;
+        }
+    }
+
+    // Main layout fields
+    int width = 1920;
+    int height = 1200;
+    int refreshMs = 1000;
+    int chartMaxPoints = 60;
+    double chartTension = 0.8;
+    String clockTimeFormat = "24";
+    String clockDateFormat = "dmy_dot";
+    String defaultPageId = "page_main";
+    boolean weatherEnabled = true;
+    boolean kioskMode = false;
+    int cardTransparency = 0;
+    int settingsFontSize = 100;
+    int pageRotateSec = 0;
+    String cardStyle = "solid";
+    String bgStyle = "solid";
+    String themePreset = "";
+    String fontFamily = "sans-serif";
+    boolean batteryEnabled = false;
+    boolean screensaverEnabled = true;
+    int screensaverDelayMin = 10;
+    int activeBrightness = 100;
+    int screensaverBrightness = 25;
+    boolean pixelShift = true;
+    boolean alertSound = true;
+    boolean startOnBoot = false;
+    boolean brightnessScheduleEnabled = false;
+    int brightnessScheduleStart = 22 * 60;
+    int brightnessScheduleEnd = 7 * 60;
+    int brightnessScheduleBrightness = 20;
+    final Map<String, String> theme = new HashMap<>();
+    final List<Page> pages = new ArrayList<>();
+    final List<Card> cards = new ArrayList<>();
+    final List<Profile> profiles = new ArrayList<>();
+    final Map<String, Boolean> minmaxToggles = new HashMap<>();
+
+    static Layout parse(String text) {
+        Layout l = new Layout();
+        try {
+            String t = text == null ? "" : text.trim();
+            if (t.startsWith("\uFEFF")) t = t.substring(1).trim();
+            if (t.isEmpty()) return l;
+            Object root = new JSONTokener(t).nextValue();
+            if (root instanceof JSONArray) {
+                l.pages.add(new Page("page_main", "Main"));
+                l.defaultPageId = "page_main";
+                parseCards(l.cards, (JSONArray) root);
+                for (Card c : l.cards) if (c.pageId.isEmpty()) c.pageId = l.defaultPageId;
+                return l;
+            }
+            if (!(root instanceof JSONObject)) return l;
+            JSONObject o = (JSONObject) root;
+            JSONObject res = o.optJSONObject("resolution");
+            if (res != null) {
+                l.width = intv(res, "width", l.width);
+                l.height = intv(res, "height", l.height);
+            }
+            l.width = Math.max(640, l.width);
+            l.height = Math.max(400, l.height);
+            l.refreshMs = Math.max(500, intv(o, "refreshMs", 1000));
+            l.chartMaxPoints = Math.max(5, intv(o, "chartMaxPoints", 60));
+            l.chartTension = clampD(dbl(o, "chartTension", 0.8), 0.0, 1.0);
+            l.clockTimeFormat = str(o, "clockTimeFormat", "24");
+            l.clockDateFormat = str(o, "clockDateFormat", "dmy_dot");
+            l.weatherEnabled = boolv(o, "weatherEnabled", true);
+            l.kioskMode = boolv(o, "kioskMode", false);
+            l.cardStyle = str(o, "cardStyle", "solid");
+            l.bgStyle = str(o, "bgStyle", "solid");
+            l.themePreset = str(o, "themePreset", "");
+            l.fontFamily = str(o, "fontFamily", "sans-serif");
+            l.batteryEnabled = boolv(o, "batteryEnabled", false);
+            l.screensaverEnabled = boolv(o, "screensaverEnabled", true);
+            l.screensaverDelayMin = clamp(intv(o, "screensaverDelayMin", 10), 1, 120);
+            l.activeBrightness = clamp(intv(o, "activeBrightness", 100), 1, 100);
+            l.screensaverBrightness = clamp(intv(o, "screensaverBrightness", 25), 1, 100);
+            l.pixelShift = boolv(o, "pixelShift", true);
+            l.alertSound = boolv(o, "alertSound", true);
+            l.startOnBoot = boolv(o, "startOnBoot", false);
+            l.brightnessScheduleEnabled = boolv(o, "brightnessScheduleEnabled", false);
+            l.brightnessScheduleStart = clamp(intv(o, "brightnessScheduleStart", 22 * 60), 0, 1439);
+            l.brightnessScheduleEnd = clamp(intv(o, "brightnessScheduleEnd", 7 * 60), 0, 1439);
+            l.brightnessScheduleBrightness = clamp(intv(o, "brightnessScheduleBrightness", 20), 1, 100);
+            l.cardTransparency = clamp(intv(o, "cardTransparency", 0), 0, 100);
+            l.settingsFontSize = clamp(intv(o, "settingsFontSize", 100), 70, 130);
+            l.pageRotateSec = clamp(intv(o, "pageRotateSec", 0), 0, 3600);
+            JSONObject th = o.optJSONObject("theme");
+            if (th != null) {
+                for (String k : THEME_KEYS) if (th.has(k)) l.theme.put(k, th.optString(k, ""));
+            }
+            JSONArray pages = o.optJSONArray("pages");
+            if (pages != null) {
+                for (int i = 0; i < pages.length(); i++) {
+                    JSONObject po = pages.optJSONObject(i);
+                    if (po != null) l.pages.add(new Page(str(po, "id", "page_" + i), str(po, "name", "Page")));
+                }
+            }
+            l.defaultPageId = str(o, "defaultPageId", "");
+            if (l.pages.isEmpty()) {
+                l.pages.add(new Page("page_main", "Main"));
+                l.defaultPageId = "page_main";
+            }
+            if (l.defaultPageId.isEmpty()) l.defaultPageId = l.pages.get(0).id;
+            JSONArray cfg = o.optJSONArray("config");
+            if (cfg == null) cfg = o.optJSONArray("cards");
+            if (cfg != null) parseCards(l.cards, cfg);
+            for (Card c : l.cards) if (!hasPage(l.pages, c.pageId)) c.pageId = l.defaultPageId;
+
+            JSONObject mm = o.optJSONObject("minmaxToggles");
+            if (mm != null) {
+                Iterator<String> it = mm.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    l.minmaxToggles.put(k, mm.optBoolean(k, false));
+                }
+            }
+            JSONArray profs = o.optJSONArray("profiles");
+            if (profs != null) {
+                for (int i = 0; i < profs.length(); i++) {
+                    JSONObject po = profs.optJSONObject(i);
+                    if (po == null) continue;
+                    Profile p = new Profile();
+                    p.id = str(po, "id", "");
+                    p.name = str(po, "name", "");
+                    p.match = str(po, "match", "").trim();
+                    p.cardStyle = str(po, "cardStyle", "");
+                    if (po.has("cardTransparency")) p.cardTransparency = clamp(intv(po, "cardTransparency", -1), -1, 100);
+                    p.bgStyle = str(po, "bgStyle", "");
+                    p.fontFamily = str(po, "fontFamily", "");
+                    p.themePreset = str(po, "themePreset", "");
+                    if (po.has("settingsFontSize")) p.settingsFontSize = clamp(intv(po, "settingsFontSize", 100), 70, 130);
+                    if (po.has("pageRotateSec")) p.pageRotateSec = clamp(intv(po, "pageRotateSec", 0), 0, 3600);
+                    JSONObject pth = po.optJSONObject("theme");
+                    if (pth != null) {
+                        for (String k : THEME_KEYS) if (pth.has(k)) p.theme.put(k, pth.optString(k, ""));
+                    }
+                    JSONArray pp = po.optJSONArray("pages");
+                    if (pp != null) {
+                        for (int j = 0; j < pp.length(); j++) {
+                            JSONObject pgo = pp.optJSONObject(j);
+                            if (pgo != null) p.pages.add(new Page(str(pgo, "id", "page_" + j), str(pgo, "name", "Page")));
+                        }
+                    }
+                    if (p.pages.isEmpty()) p.pages.addAll(l.pages);
+                    JSONArray pc = po.optJSONArray("cards");
+                    if (pc != null) parseCards(p.cards, pc);
+                    p.defaultPageId = str(po, "defaultPageId", "");
+                    if (p.defaultPageId.isEmpty() || !hasPage(p.pages, p.defaultPageId)) p.defaultPageId = p.pages.get(0).id;
+                    for (Card c : p.cards) if (!hasPage(p.pages, c.pageId)) c.pageId = p.defaultPageId;
+                    l.profiles.add(p);
+                }
+            }
+        } catch (Exception ignored) {
+            // Keep whatever could be parsed; defaults stay valid.
+        }
+        return l;
+    }
+
+    static boolean hasPage(List<Page> pages, String id) {
+        for (Page p : pages) if (p.id.equals(id)) return true;
+        return false;
+    }
+
+    Profile matchProfile(String game) {
+        if (game == null || game.trim().isEmpty()) return null;
+        String g = game.toLowerCase(Locale.ROOT);
+        for (Profile p : profiles) {
+            if (p.match.isEmpty()) continue;
+            String m = p.match.toLowerCase(Locale.ROOT);
+            if (g.contains(m)) return p;
+        }
+        return null;
+    }
+
+    List<Card> cardsFor(Profile profile) {
+        return profile != null && !profile.cards.isEmpty() ? profile.cards : cards;
+    }
+
+    List<Page> pagesFor(Profile profile) {
+        return profile != null && !profile.pages.isEmpty() ? profile.pages : pages;
+    }
+
+    String defaultPageFor(Profile profile) {
+        return profile != null && !profile.defaultPageId.isEmpty() ? profile.defaultPageId : defaultPageId;
+    }
+
+    int effectiveTransparency(Profile profile) {
+        return profile != null && profile.cardTransparency >= 0 ? profile.cardTransparency : cardTransparency;
+    }
+
+    String effectiveCardStyle(Profile profile) {
+        return profile != null && !profile.cardStyle.isEmpty() ? profile.cardStyle : cardStyle;
+    }
+
+    String effectiveBgStyle(Profile profile) {
+        return profile != null && !profile.bgStyle.isEmpty() ? profile.bgStyle : bgStyle;
+    }
+
+    String effectiveFontFamily(Profile profile) {
+        String f = profile != null && !profile.fontFamily.isEmpty() ? profile.fontFamily : fontFamily;
+        f = f == null ? "" : f.trim();
+        return f.isEmpty() ? "sans-serif" : f;
+    }
+
+    int effectiveSettingsFontSize(Profile profile) {
+        return profile != null && profile.settingsFontSize > 0 ? profile.settingsFontSize : settingsFontSize;
+    }
+
+    int effectivePageRotateSec(Profile profile) {
+        return profile != null && profile.pageRotateSec >= 0 ? profile.pageRotateSec : pageRotateSec;
+    }
+
+    String themeColor(Profile profile, String key, String fallback) {
+        String v = null;
+        if (profile != null && profile.theme.containsKey(key)) v = profile.theme.get(key);
+        if (v == null || v.isEmpty()) v = theme.get(key);
+        if (v == null || v.isEmpty()) v = fallback;
+        return v;
+    }
+
+    boolean hasMinMax(SensorSpec s) {
+        Boolean b = minmaxToggles.get(s.id);
+        return b != null && b;
+    }
+
+    // ── JSON helpers ────────────────────────────────────────────────────────
+
+    private static void parseCards(List<Card> out, JSONArray arr) {
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Card c = new Card();
+            c.id = str(o, "id", "card_" + i);
+            c.title = str(o, "title", "Card");
+            c.pageId = str(o, "pageId", "");
+            c.colSpan = clamp(intv(o, "colSpan", 6), 1, 12);
+            c.rowSpan = clamp(intv(o, "rowSpan", 6), 1, 60);
+            c.sensorColumns = clamp(intv(o, "sensorColumns", 1), 1, 4);
+            c.chartLayout = "stacked".equals(str(o, "chartLayout", "side")) ? "stacked" : "side";
+            JSONArray charts = o.optJSONArray("charts");
+            if (charts != null) {
+                for (int j = 0; j < charts.length(); j++) {
+                    JSONObject co = charts.optJSONObject(j);
+                    if (co != null) c.charts.add(parseChart(co, j));
+                }
+            }
+            JSONArray sensors = o.optJSONArray("sensors");
+            if (sensors != null) {
+                for (int j = 0; j < sensors.length(); j++) {
+                    JSONObject so = sensors.optJSONObject(j);
+                    if (so != null) c.sensors.add(parseSensor(so, j));
+                }
+            }
+            out.add(c);
+        }
+    }
+
+    private static Chart parseChart(JSONObject o, int idx) {
+        Chart c = new Chart();
+        c.id = str(o, "id", "c_" + idx);
+        c.title = str(o, "title", "Chart");
+        c.sensorId = str(o, "sensorId", "");
+        c.color = str(o, "color", "#38bdf8");
+        c.fontSize = str(o, "fontSize", "md");
+        c.decimals = clamp(intv(o, "decimals", 1), 0, 4);
+        c.convert = str(o, "convert", "none");
+        c.fill = boolv(o, "fill", true);
+        c.lineWidth = clamp(intv(o, "lineWidth", 2), 1, 8);
+        String dt = str(o, "displayType", "chart");
+        c.displayType = ("gauge".equals(dt) || "bar".equals(dt)) ? dt : "chart";
+        c.rangeMin = dblOpt(o, "rangeMin");
+        c.rangeMax = dblOpt(o, "rangeMax");
+        int hm = intv(o, "historyMinutes", 0);
+        c.historyMinutes = hm <= 0 ? 0 : hm;
+        JSONObject dc = o.optJSONObject("dynamicColor");
+        if (dc != null) {
+            DynamicColor d = new DynamicColor();
+            d.enabled = boolv(dc, "enabled", false);
+            d.baseColor = str(dc, "baseColor", c.color);
+            d.colorSensorId = str(dc, "colorSensorId", "");
+            d.colorSensorConvert = str(dc, "colorSensorConvert", "none");
+            d.thresholds.addAll(parseThresholds(dc.optJSONArray("thresholds")));
+            c.dyn = d;
+        }
+        return c;
+    }
+
+    private static SensorSpec parseSensor(JSONObject o, int idx) {
+        SensorSpec s = new SensorSpec();
+        String rawId = str(o, "id", "s_" + idx);
+        String sid = str(o, "sensorId", "");
+        if (sid.isEmpty() && (rawId.startsWith("remotehw_") || rawId.startsWith("lhm_"))) {
+            sid = rawId;
+            rawId = "s_" + idx;
+        }
+        s.id = rawId;
+        s.sensorId = sid;
+        s.label = str(o, "label", sid.isEmpty() ? "Sensor" : sid);
+        s.convert = str(o, "convert", "none");
+        s.fontSize = str(o, "fontSize", "md");
+        s.decimals = clamp(intv(o, "decimals", 1), 0, 4);
+        s.chartId = str(o, "chartId", "");
+        s.sparkline = boolv(o, "sparkline", false);
+        if (o.has("alertThreshold")) s.alertThreshold = dblOpt(o, "alertThreshold");
+        JSONObject sc = o.optJSONObject("sensorColor");
+        if (sc != null) {
+            s.sensorColorEnabled = boolv(sc, "enabled", false);
+            s.sensorColorBase = str(sc, "baseColor", "");
+            s.sensorColorThresholds.addAll(parseThresholds(sc.optJSONArray("thresholds")));
+        }
+        return s;
+    }
+
+    private static List<Thr> parseThresholds(JSONArray arr) {
+        List<Thr> list = new ArrayList<>();
+        if (arr == null) return list;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            list.add(new Thr(dbl(o, "value", 0.0), color(str(o, "color", "#f59e0b"), 0xFFF59E0B)));
+        }
+        return list;
+    }
+
+    static String str(JSONObject o, String k, String def) {
+        if (o == null || !o.has(k) || o.isNull(k)) return def;
+        Object v = o.opt(k);
+        if (v instanceof String) return (String) v;
+        return def;
+    }
+
+    static int intv(JSONObject o, String k, int def) {
+        if (o == null || !o.has(k) || o.isNull(k)) return def;
+        Object v = o.opt(k);
+        if (v instanceof Number) return ((Number) v).intValue();
+        if (v instanceof String) {
+            try { return (int) Math.round(Double.parseDouble(((String) v).trim())); } catch (Exception ignored) { }
+        }
+        return def;
+    }
+
+    static double dbl(JSONObject o, String k, double def) {
+        double v = dblOpt(o, k);
+        return Double.isNaN(v) ? def : v;
+    }
+
+    static double dblOpt(JSONObject o, String k) {
+        if (o == null || !o.has(k) || o.isNull(k)) return Double.NaN;
+        Object v = o.opt(k);
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        if (v instanceof String) {
+            try { return Double.parseDouble(((String) v).trim()); } catch (Exception ignored) { }
+        }
+        return Double.NaN;
+    }
+
+    static boolean boolv(JSONObject o, String k, boolean def) {
+        if (o == null || !o.has(k) || o.isNull(k)) return def;
+        Object v = o.opt(k);
+        if (v instanceof Boolean) return (Boolean) v;
+        if (v instanceof Number) return ((Number) v).doubleValue() != 0;
+        if (v instanceof String) return "true".equalsIgnoreCase(((String) v).trim());
+        return def;
+    }
+
+    static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    static double clampD(double v, double lo, double hi) {
+        if (Double.isNaN(v)) return lo;
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    // ── Colors ──────────────────────────────────────────────────────────────
+
+    static int color(String hex, int def) {
+        if (hex == null) return def;
+        String s = hex.trim();
+        if (s.startsWith("#")) s = s.substring(1);
+        try {
+            if (s.length() == 3) {
+                int r = Integer.parseInt(s.substring(0, 1), 16);
+                int g = Integer.parseInt(s.substring(1, 2), 16);
+                int b = Integer.parseInt(s.substring(2, 3), 16);
+                return 0xFF000000 | (r * 17 << 16) | (g * 17 << 8) | (b * 17);
+            }
+            if (s.length() == 6) return 0xFF000000 | Integer.parseInt(s, 16);
+            if (s.length() == 8) return (int) Long.parseLong(s, 16);
+        } catch (Exception ignored) { }
+        return def;
+    }
+
+    static int withAlpha(int c, double a) {
+        int al = (int) Math.round(Math.max(0.0, Math.min(1.0, a)) * 255.0);
+        return (c & 0x00FFFFFF) | (al << 24);
+    }
+
+    static int alpha(int c, double a) {
+        double base = ((c >>> 24) & 0xFF) / 255.0;
+        return withAlpha(c, base * Math.max(0.0, Math.min(1.0, a)));
+    }
+
+    static int mix(int a, int b, double t) {
+        double k = Math.max(0.0, Math.min(1.0, t));
+        int aa = (a >>> 24) & 0xFF, ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int ba = (b >>> 24) & 0xFF, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+        int ra = (int) Math.round(aa + (ba - aa) * k);
+        int rr = (int) Math.round(ar + (br - ar) * k);
+        int rg = (int) Math.round(ag + (bg - ag) * k);
+        int rb = (int) Math.round(ab + (bb - ab) * k);
+        return (ra << 24) | (rr << 16) | (rg << 8) | rb;
+    }
+
+    static double luminance(int c) {
+        double r = ((c >> 16) & 0xFF) / 255.0;
+        double g = ((c >> 8) & 0xFF) / 255.0;
+        double b = (c & 0xFF) / 255.0;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    static int readable(int c) { return c; }
+
+    // ── Sensor math / formatting ────────────────────────────────────────────
+
+    static String fmtNum(double v, int decimals) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "--";
+        int d = Math.max(0, Math.min(6, decimals));
+        return String.format(Locale.US, "%." + d + "f", v);
+    }
+
+    private static Double rateToBps(double num, String ul) {
+        if (ul.isEmpty()) return null;
+        if (ul.contains("tib/s") || ul.contains("tb/s")) return num * 1024.0 * 1024.0 * 1024.0 * 1024.0;
+        if (ul.contains("gib/s") || ul.contains("gb/s")) return num * 1024.0 * 1024.0 * 1024.0;
+        if (ul.contains("mib/s") || ul.contains("mb/s")) return num * 1024.0 * 1024.0;
+        if (ul.contains("kib/s") || ul.contains("kb/s")) return num * 1024.0;
+        if (ul.contains("/s")) return num;
+        return null;
+    }
+
+    private static String formatRate(double bps, int decimals) {
+        double a = Math.abs(bps);
+        final double K = 1024.0, M = K * K, G = M * K, T = G * K;
+        if (a >= T) return fmtNum(bps / T, decimals) + " TB/s";
+        if (a >= G) return fmtNum(bps / G, decimals) + " GB/s";
+        if (a >= M) return fmtNum(bps / M, decimals) + " MB/s";
+        if (a >= K) return fmtNum(bps / K, decimals) + " KB/s";
+        return fmtNum(bps, decimals) + " B/s";
+    }
+
+    private static String plain(double num, String unit, int decimals) {
+        String u = unit == null ? "" : unit;
+        String n = fmtNum(num, decimals);
+        return u.isEmpty() ? n : (n + " " + u);
+    }
+
+    static String formatValue(double num, String unit, String convert, int decimals) {
+        String u = unit == null ? "" : unit;
+        String ul = u.toLowerCase(Locale.ROOT);
+        String c = (convert == null || convert.isEmpty()) ? "none" : convert;
+        switch (c) {
+            case "none":
+                return plain(num, u, decimals);
+            case "mhz_to_ghz": {
+                double ghz = ul.contains("ghz") ? num : ul.contains("mhz") ? num / 1000.0 : num > 1000.0 ? num / 1000.0 : num;
+                return fmtNum(ghz, decimals) + " GHz";
+            }
+            case "ghz_to_mhz": {
+                double mhz = ul.contains("mhz") ? num : ul.contains("ghz") ? num * 1000.0 : num < 100.0 ? num * 1000.0 : num;
+                return fmtNum(mhz, 0) + " MHz";
+            }
+            case "c_to_f": return fmtNum(num * 9.0 / 5.0 + 32.0, decimals) + " °F";
+            case "f_to_c": return fmtNum((num - 32.0) * 5.0 / 9.0, decimals) + " °C";
+            case "auto_speed": {
+                Double bps = rateToBps(num, ul);
+                return bps != null ? formatRate(bps, decimals) : plain(num, u, decimals);
+            }
+            case "bytes_to_mb": return fmtNum(num / (1024.0 * 1024.0), decimals) + " MB";
+            case "bytes_to_gb":
+            case "mb_to_gb": {
+                double v = ("mb_to_gb".equals(c) || ul.contains("mb")) ? num / 1024.0 : num / (1024.0 * 1024.0 * 1024.0);
+                return fmtNum(v, decimals) + " GB";
+            }
+            case "rpm": return fmtNum(num, 0) + " RPM";
+            case "percent": return fmtNum(num, decimals) + " %";
+            case "volts": return fmtNum(num, decimals) + " V";
+            case "watts": return fmtNum(num, decimals) + " W";
+            default: return plain(num, u, decimals);
+        }
+    }
+
+    static double convertNumeric(double num, String unit, String convert) {
+        String ul = unit == null ? "" : unit.toLowerCase(Locale.ROOT);
+        String c = (convert == null || convert.isEmpty()) ? "none" : convert;
+        switch (c) {
+            case "mhz_to_ghz":
+                return ul.contains("ghz") ? num : ul.contains("mhz") ? num / 1000.0 : num > 1000.0 ? num / 1000.0 : num;
+            case "ghz_to_mhz":
+                return ul.contains("mhz") ? num : ul.contains("ghz") ? num * 1000.0 : num < 100.0 ? num * 1000.0 : num;
+            case "c_to_f": return num * 9.0 / 5.0 + 32.0;
+            case "f_to_c": return (num - 32.0) * 5.0 / 9.0;
+            case "auto_speed": {
+                Double bps = rateToBps(num, ul);
+                return bps != null ? bps / (1024.0 * 1024.0) : num;
+            }
+            case "bytes_to_mb": return num / (1024.0 * 1024.0);
+            case "bytes_to_gb":
+            case "mb_to_gb":
+                return ("mb_to_gb".equals(c) || ul.contains("mb")) ? num / 1024.0 : num / (1024.0 * 1024.0 * 1024.0);
+            default: return num;
+        }
+    }
+
+    static boolean isPercentSensor(String unit, String convert) {
+        return "percent".equals(convert) || (unit != null && unit.contains("%"));
+    }
+
+    static Thr bestThreshold(List<Thr> list, double v) {
+        Thr best = null;
+        for (Thr t : list) {
+            if (v >= t.value && (best == null || t.value > best.value)) best = t;
+        }
+        return best;
+    }
+
+    static String chartColorHex(Chart chart, double numeric, Double colorSensorVal) {
+        String base = (chart.color == null || chart.color.isEmpty()) ? "#38bdf8" : chart.color;
+        DynamicColor dc = chart.dyn;
+        if (dc == null || !dc.enabled) return base;
+        double v = (colorSensorVal != null && !dc.colorSensorId.isEmpty()) ? colorSensorVal : numeric;
+        Thr t = bestThreshold(dc.thresholds, v);
+        if (t != null) return String.format(Locale.US, "#%06x", t.color & 0xFFFFFF);
+        return dc.baseColor.isEmpty() ? base : dc.baseColor;
+    }
+
+    static Integer sensorColor(SensorSpec s, double numeric) {
+        if (s == null || !s.sensorColorEnabled) return null;
+        Thr t = bestThreshold(s.sensorColorThresholds, numeric);
+        if (t != null) return t.color;
+        if (!s.sensorColorBase.isEmpty()) return color(s.sensorColorBase, 0);
+        return null;
+    }
+
+    static double niceCeil(double x) {
+        if (!(x > 0.0)) return 1.0;
+        double e = Math.pow(10.0, Math.floor(Math.log10(x)));
+        double f = x / e;
+        double m = f <= 1.0 ? 1.0 : f <= 2.0 ? 2.0 : f <= 5.0 ? 5.0 : 10.0;
+        return m * e;
+    }
+
+    private static boolean isTempUnit(String u, char letter) {
+        String s = u == null ? "" : u.trim();
+        if (s.length() == 1) return Character.toLowerCase(s.charAt(0)) == letter;
+        if (s.length() == 2) {
+            char f = s.charAt(0);
+            return (f == '°' || f == 'º') && Character.toLowerCase(s.charAt(1)) == letter;
+        }
+        if (letter == 'c' && "℃".equals(s)) return true;
+        if (letter == 'f' && "℉".equals(s)) return true;
+        return false;
+    }
+
+    /** Returns {min, max} for gauge/bar widgets; updates the auto-range peak map. */
+    static double[] widgetRange(Chart ch, double value, String unit, Map<String, Double> peaks, String key) {
+        boolean hasMin = !Double.isNaN(ch.rangeMin);
+        boolean hasMax = !Double.isNaN(ch.rangeMax);
+        double min = hasMin ? ch.rangeMin : 0.0;
+        double max;
+        if (hasMax) {
+            max = ch.rangeMax;
+        } else if (isPercentSensor(unit, ch.convert)) {
+            max = 100.0;
+        } else {
+            String cv = (ch.convert == null || ch.convert.isEmpty()) ? "none" : ch.convert;
+            String u = unit == null ? "" : unit.trim();
+            boolean isC = "f_to_c".equals(cv) || (!"c_to_f".equals(cv) && isTempUnit(u, 'c'));
+            boolean isF = "c_to_f".equals(cv) || (!"f_to_c".equals(cv) && isTempUnit(u, 'f'));
+            if (isC) {
+                max = 100.0;
+            } else if (isF) {
+                max = 212.0;
+            } else {
+                Double old = peaks.get(key);
+                double peak = Math.max(Math.max(old == null ? 0.0 : old, value), 0.0);
+                peaks.put(key, peak);
+                max = niceCeil(peak);
+            }
+        }
+        if (!(max > min)) max = min + 1.0;
+        return new double[]{min, max};
+    }
+
+    static String fmtRangeNum(double n) {
+        if (Double.isNaN(n) || Double.isInfinite(n)) return "--";
+        if (n == Math.rint(n)) return String.valueOf((long) n);
+        double r = Math.rint(n * 10.0) / 10.0;
+        if (r == Math.rint(r)) return String.valueOf((long) r);
+        return String.format(Locale.US, "%.1f", r);
+    }
+
+    /** Axis tick label formatting (same as the companion's fmt_tick). */
+    static String fmtTick(double v) {
+        if (v <= 0.0) return "0";
+        if (v >= 10.0) return String.valueOf(Math.round(v));
+        double r = Math.rint(v * 10.0) / 10.0;
+        if (r >= 1.0) {
+            long i = (long) r;
+            int d = (int) Math.round((r - i) * 10.0);
+            return d == 0 ? String.valueOf(i) : (i + "." + d);
+        }
+        long h = Math.round(v * 100.0);
+        if (h == 0) return "0";
+        if (h % 10 == 0) return "0." + (h / 10);
+        return "0." + (h < 10 ? "0" + h : String.valueOf(h));
+    }
+
+    static String tempText(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "--";
+        double r = Math.rint(v * 10.0) / 10.0;
+        if (r == Math.rint(r)) return String.valueOf((long) r);
+        return String.format(Locale.US, "%.1f", r);
+    }
+
+    static String weatherIcon(int code, boolean day) {
+        switch (code) {
+            case 0: return day ? "☀" : "☾";
+            case 1: return "☀";
+            case 2: return "⛅";
+            case 3: return "☁";
+            case 45: case 48: return "≋";
+            case 51: case 53: case 54: case 55: case 56: case 57: return "☂";
+            case 61: case 63: case 65: case 66: case 67: return "☂";
+            case 71: case 73: case 75: case 77: return "❄";
+            case 80: case 81: case 82: return "☂";
+            case 85: case 86: return "❄";
+            case 95: case 96: case 99: return "⚡";
+            default: return "°";
+        }
+    }
+
+    static String weatherText(int code) {
+        switch (code) {
+            case 0: return "Clear sky";
+            case 1: return "Mainly clear";
+            case 2: return "Partly cloudy";
+            case 3: return "Overcast";
+            case 45: case 48: return "Fog";
+            case 51: case 53: case 55: return "Drizzle";
+            case 56: case 57: return "Freezing drizzle";
+            case 61: return "Light rain";
+            case 63: return "Rain";
+            case 65: return "Heavy rain";
+            case 66: case 67: return "Freezing rain";
+            case 71: return "Light snow";
+            case 73: return "Snow";
+            case 75: return "Heavy snow";
+            case 77: return "Snow grains";
+            case 80: case 81: return "Rain showers";
+            case 82: return "Violent rain showers";
+            case 85: case 86: return "Snow showers";
+            case 95: return "Thunderstorm";
+            case 96: case 99: return "Thunderstorm with hail";
+            default: return "";
+        }
+    }
+
+    /** Returns {time, date} strings for the header clock. */
+    String[] clockParts() {
+        Calendar cal = Calendar.getInstance();
+        int h = cal.get(Calendar.HOUR_OF_DAY);
+        int mi = cal.get(Calendar.MINUTE);
+        int se = cal.get(Calendar.SECOND);
+        String tf = clockTimeFormat == null ? "24" : clockTimeFormat;
+        boolean h24 = tf.startsWith("24");
+        boolean withSec = tf.endsWith("s");
+        String time;
+        if (h24) {
+            time = withSec ? String.format(Locale.US, "%02d:%02d:%02d", h, mi, se)
+                    : String.format(Locale.US, "%02d:%02d", h, mi);
+        } else {
+            int h12 = h % 12;
+            if (h12 == 0) h12 = 12;
+            String suffix = h < 12 ? " am" : " pm";
+            time = (withSec ? String.format(Locale.US, "%02d:%02d:%02d", h12, mi, se)
+                    : String.format(Locale.US, "%02d:%02d", h12, mi)) + suffix;
+        }
+        int y = cal.get(Calendar.YEAR);
+        int mo = cal.get(Calendar.MONTH) + 1;
+        int da = cal.get(Calendar.DAY_OF_MONTH);
+        String df = clockDateFormat == null ? "dmy_dot" : clockDateFormat;
+        String date;
+        switch (df) {
+            case "dmy_dot": date = String.format(Locale.US, "%02d.%02d.%04d", da, mo, y); break;
+            case "dmy_slash": date = String.format(Locale.US, "%02d/%02d/%04d", da, mo, y); break;
+            case "mdy_slash": date = String.format(Locale.US, "%02d/%02d/%04d", mo, da, y); break;
+            case "ymd_dash": date = String.format(Locale.US, "%04d-%02d-%02d", y, mo, da); break;
+            case "none": date = ""; break;
+            default: date = String.format(Locale.US, "%02d.%02d.%04d", da, mo, y); break;
+        }
+        return new String[]{time, date};
+    }
+
+    static String cleanText(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '\n' || ch == '\r' || ch == '\t') sb.append(' ');
+            else if (ch >= 32) sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    static float[] metricFontSizes(String key) {
+        if ("sm".equals(key)) return new float[]{10.0f, 12.5f, 9.5f};
+        if ("lg".equals(key)) return new float[]{12.0f, 15.5f, 11.0f};
+        if ("xl".equals(key)) return new float[]{13.0f, 17.5f, 12.0f};
+        return new float[]{11.0f, 13.5f, 10.0f};
+    }
+
+    static float[] chartFontSizes(String key) {
+        if ("sm".equals(key)) return new float[]{8.5f, 11.5f};
+        if ("lg".equals(key)) return new float[]{10.5f, 16.0f};
+        if ("xl".equals(key)) return new float[]{12.0f, 19.0f};
+        return new float[]{9.5f, 13.5f};
+    }
+}
