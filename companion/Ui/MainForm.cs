@@ -467,14 +467,15 @@ public sealed partial class MainForm : Form
         }
         if (settings)
         {
-            if (_settings == null)
+            bool created = _settings == null;
+            if (created)
             {
                 _settings = new SettingsView(this) { Dock = DockStyle.Fill };
                 Controls.Add(_settings);
             }
             _settings.Visible = true;
             _settings.BringToFront();
-            _settings.Rebuild();
+            if (created || rebuildSettings) _settings.Rebuild();
         }
         else if (_settings != null) _settings.Visible = false;
 
@@ -487,12 +488,10 @@ public sealed partial class MainForm : Form
             }
             _cardEditor.Visible = true;
             _cardEditor.BringToFront();
-            if (rebuildEditor || _cardEditor.CardId != EditCardId) _cardEditor.Open(EditCardId, EditPid);
+            if (rebuildEditor || _cardEditor.CardId != EditCardId) _cardEditor.Open(EditCardId, EditPid, true);
             else _cardEditor.SyncLive();
         }
         else if (_cardEditor != null) _cardEditor.Visible = false;
-
-        if (settings && !rebuildSettings) { /* keep controls as they are */ }
 
         UpdateTopBar(true);
         Color bg = Theme.BuildPalette(Layout, null, MaterialDark).Bg;
@@ -555,9 +554,11 @@ public sealed partial class MainForm : Form
 
     public void ShowSettings(int tab)
     {
-        SettingsTab = Math.Clamp(tab, 0, 4);
+        int nextTab = Math.Clamp(tab, 0, 4);
+        bool sameView = ViewKind == "settings" && SettingsTab == nextTab && _settings != null && _settings.Visible;
+        SettingsTab = nextTab;
         ViewKind = "settings";
-        RefreshUi(true, false);
+        RefreshUi(!sameView, false);
     }
 
     public void OpenCardEditor(string cardId, bool fromSettings)
@@ -1306,14 +1307,14 @@ public sealed partial class MainForm : Form
         popup.Show(this);
     }
 
-    public void RerasterizeWallpaperFromPicker()
+    public bool RerasterizeWallpaperFromPicker()
     {
         using var dlg = new OpenFileDialog
         {
             Title = Loc.T("Choose wallpaper photo"),
             Filter = Loc.T("Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All files|*.*"),
         };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        if (dlg.ShowDialog(this) != DialogResult.OK) return false;
         try
         {
             Directory.CreateDirectory(DataDir);
@@ -1322,11 +1323,13 @@ public sealed partial class MainForm : Form
             LoadWallpaper();
             Layout.SetBgStyle(ProfileIndexOpt(), "image");
             MarkEdited();
-            RefreshUi(true, false);
+            RefreshUi(false, false);
+            return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, Loc.T("Could not use that image: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
     }
 

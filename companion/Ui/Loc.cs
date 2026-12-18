@@ -208,6 +208,7 @@ public static class Loc
         ["No game profiles yet. Add one below to give a game its own dashboard."] = "Peliprofiileja ei ole vielä. Lisää profiili alla, niin peli saa oman kojelaudan.",
         ["The profile opens automatically when the running game name or process contains this text (comma separated values are allowed)."] = "Profiili avautuu automaattisesti, kun käynnissä olevan pelin nimi tai prosessi sisältää tämän tekstin (pilkuin erotetut arvot sallitaan).",
         ["Search sensors…"] = "Hae antureita…",
+        ["No matching sensors"] = "Ei vastaavia antureita",
         ["Profile name"] = "Profiilin nimi",
         ["game.exe, game name"] = "peli.exe, pelin nimi",
         ["Screensaver"] = "Näytönsäästäjä",

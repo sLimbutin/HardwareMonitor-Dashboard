@@ -428,6 +428,8 @@ internal sealed class MenuListControl : Control, IWheelScrollable
     public Action Cancel;
     public Func<int, Font> FontFor;
     public Func<int, Color[]> SwatchesFor;
+    public string EmptyText = "";
+    public bool FocusOnHover = true;
     private bool _drag;
     private int _dragOffset;
 
@@ -481,7 +483,12 @@ internal sealed class MenuListControl : Control, IWheelScrollable
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Back);
-        if (Items.Length == 0) return;
+        if (Items.Length == 0)
+        {
+            if (!string.IsNullOrEmpty(EmptyText))
+                UiPaint.Text(g, new RectangleF(8, 0, Width - 16, Height), EmptyText, Font, Pal.Muted, StringAlignment.Center);
+            return;
+        }
         ClampScroll();
         for (int i = 0; i < Items.Length; i++)
         {
@@ -527,7 +534,7 @@ internal sealed class MenuListControl : Control, IWheelScrollable
     protected override void OnMouseEnter(EventArgs e)
     {
         base.OnMouseEnter(e);
-        if (CanFocus) Focus();
+        if (FocusOnHover && CanFocus) Focus();
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -582,7 +589,7 @@ internal sealed class MenuListControl : Control, IWheelScrollable
             EnsureVisible(); Invalidate(); e.Handled = true;
         }
     }
-    private void EnsureVisible()
+    public void EnsureVisible()
     {
         int top = 4 + Selected * RowH;
         if (top - Scroll < 4) Scroll = Math.Max(0, top - 4);
@@ -593,11 +600,13 @@ internal sealed class MenuListControl : Control, IWheelScrollable
 internal static class UiPopupList
 {
     /// <summary>Shows a custom drop-down list under screenAnchor. Closes on outside click, Esc or pick.</summary>
-    public static Form Show(Control owner, Rectangle screenAnchor, string[] items, int selected, Pal pal, Action<int> onPick, Action onClose = null, Func<int, Font> itemFont = null, Func<int, Color[]> swatches = null)
+    public static Form Show(Control owner, Rectangle screenAnchor, string[] items, int selected, Pal pal, Action<int> onPick, Action onClose = null, Func<int, Font> itemFont = null, Func<int, Color[]> swatches = null, bool searchable = false, string searchPlaceholder = "")
     {
         if (items == null || items.Length == 0) return null;
-        int width = Math.Max(screenAnchor.Width, 120);
+        Rectangle wa = Screen.FromControl(owner).WorkingArea;
+        int width = Math.Min(Math.Max(screenAnchor.Width, 120), Math.Max(160, wa.Width - 8));
         int listH = Math.Min(items.Length * MenuListControl.RowH + 8, 330);
+        int searchH = searchable ? 46 : 0;
         Color back = pal.Card;
         var popup = new PopupForm
         {
@@ -606,22 +615,81 @@ internal static class UiPopupList
             StartPosition = FormStartPosition.Manual,
             BackColor = back,
             AutoScaleMode = AutoScaleMode.None,
-            Padding = new Padding(1),
+            Padding = new Padding(searchable ? 0 : 1),
             Width = width + 2,
-            Height = listH + 2,
+            Height = searchH + listH + 2,
         };
+        int[] shownMap = Enumerable.Range(0, items.Length).ToArray();
         var list = new MenuListControl(pal, back)
         {
-            Items = items, Selected = Math.Clamp(selected, 0, items.Length - 1), Dock = DockStyle.Fill,
-            FontFor = itemFont, SwatchesFor = swatches,
+            Items = items, Selected = Math.Clamp(selected, 0, items.Length - 1), Dock = searchable ? DockStyle.None : DockStyle.Fill,
+            FontFor = itemFont, SwatchesFor = swatches, FocusOnHover = !searchable,
+            EmptyText = searchable ? Loc.T("No matching sensors") : "",
         };
+        if (searchable) list.Bounds = new Rectangle(1, searchH, width, listH);
         list.Pick = i =>
         {
+            if (i < 0 || i >= shownMap.Length) return;
+            int orig = shownMap[i];
             try { popup.Close(); } catch { }
-            onPick?.Invoke(i);
+            onPick?.Invoke(orig);
         };
         list.Cancel = () => { try { popup.Close(); } catch { } };
         popup.Controls.Add(list);
+        InputBox searchBox = null;
+        if (searchable)
+        {
+            searchBox = new InputBox("", pal, width - 16, searchPlaceholder)
+            {
+                Location = new Point(9, 7), Width = width - 16, Height = 32,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            };
+            searchBox.SetPal(pal, back);
+            void MoveSel(int step)
+            {
+                if (shownMap.Length == 0) return;
+                list.Selected = Math.Clamp(list.Selected + step, 0, shownMap.Length - 1);
+                list.EnsureVisible();
+                list.Invalidate();
+            }
+            void ApplyFilter(string text)
+            {
+                string[] terms = (text ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                int oldOrig = list.Selected >= 0 && list.Selected < shownMap.Length ? shownMap[list.Selected] : -1;
+                var map = new List<int>(items.Length);
+                for (int i = 0; i < items.Length; i++)
+                {
+                    string item = items[i] ?? "";
+                    bool match = true;
+                    foreach (string term in terms)
+                        if (item.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0) { match = false; break; }
+                    if (match) map.Add(i);
+                }
+                int keepSel = map.IndexOf(oldOrig);
+                shownMap = map.ToArray();
+                list.Items = shownMap.Select(orig => items[orig]).ToArray();
+                list.Selected = shownMap.Length == 0 ? 0 : (keepSel >= 0 ? keepSel : 0);
+                list.Scroll = 0;
+                list.Hover = -1;
+                list.Invalidate();
+                if (shownMap.Length > 0) list.EnsureVisible();
+            }
+            searchBox.TextChanged += (_, _) => ApplyFilter(searchBox.Text);
+            searchBox.Inner.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Down) { MoveSel(1); e.Handled = true; e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Up) { MoveSel(-1); e.Handled = true; e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Enter)
+                {
+                    if (shownMap.Length > 0 && list.Selected >= 0 && list.Selected < shownMap.Length)
+                        list.Pick?.Invoke(list.Selected);
+                    e.Handled = true; e.SuppressKeyPress = true;
+                }
+                else if (e.KeyCode == Keys.Escape) { list.Cancel?.Invoke(); e.Handled = true; e.SuppressKeyPress = true; }
+            };
+            searchBox.Inner.MouseWheel += (_, e) => list.ScrollByWheel(e.Delta);
+            popup.Controls.Add(searchBox);
+        }
         popup.Paint += (_, e) =>
         {
             using var pen = new Pen(pal.SoftChipBorder(), 1f);
@@ -630,18 +698,18 @@ internal static class UiPopupList
         popup.Deactivate += (_, _) => { try { popup.Close(); } catch { } };
         popup.FormClosed += (_, _) => { try { onClose?.Invoke(); } catch { } };
         popup.MouseWheel += (_, e) => list.ScrollByWheel(e.Delta);
-        popup.Shown += (_, _) => { try { popup.Activate(); list.Focus(); } catch { } };
+        popup.Shown += (_, _) => { try { popup.Activate(); if (searchBox != null) searchBox.Focus(); else list.Focus(); } catch { } };
         // Position below the anchor, inside the working area of the screen.
-        Rectangle wa = Screen.FromControl(owner).WorkingArea;
         int x = Math.Clamp(screenAnchor.Left, wa.Left + 4, Math.Max(wa.Left + 4, wa.Right - popup.Width - 4));
         int y = screenAnchor.Bottom + 4;
         if (y + popup.Height > wa.Bottom - 4) y = Math.Max(wa.Top + 4, screenAnchor.Top - popup.Height - 4);
         popup.Location = new Point(x, y);
         Form ownerForm = owner.FindForm();
         if (ownerForm != null) popup.Show(ownerForm);
-        else popup.Show();
+        else         popup.Show();
         popup.Activate();
-        list.Focus();
+        list.EnsureVisible();
+        if (searchBox != null) searchBox.Focus(); else list.Focus();
         return popup;
     }
 }
@@ -658,6 +726,9 @@ public sealed class Dropdown : Control
 
     public Func<int, Font> ItemFont;
     public Func<int, Color[]> SwatchesFor;
+    public bool Searchable;
+    public int PopupMinWidth;
+    public string SearchPlaceholder = "";
     public event EventHandler SelectedIndexChanged;
 
     public Dropdown(string[] items, int selected, Pal pal, int width)
@@ -728,6 +799,7 @@ public sealed class Dropdown : Control
         if (_closedTick != 0 && Environment.TickCount - _closedTick < 180) return;
         Point screen = PointToScreen(new Point(0, Height + 3));
         int minW = Math.Max(Width, 160);
+        if (PopupMinWidth > minW) minW = PopupMinWidth;
         UiPopupList.Show(this, new Rectangle(screen, new Size(minW, 0)), _items, _sel, _pal, i =>
         {
             if (i == _sel) return;
@@ -738,7 +810,7 @@ public sealed class Dropdown : Control
         {
             _closedTick = Environment.TickCount;
             Invalidate();
-        }, ItemFont, SwatchesFor);
+        }, ItemFont, SwatchesFor, Searchable, SearchPlaceholder);
         Invalidate();
     }
 
@@ -1128,6 +1200,15 @@ public sealed class ColorChip : Control
         BackColor = Color.Transparent;
     }
 
+    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
+    public void SetHex(string hex)
+    {
+        string h = string.IsNullOrEmpty(hex) ? "#000000" : hex;
+        if (h == _hex) return;
+        _hex = h;
+        Invalidate();
+    }
+
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
     protected override void OnMouseDown(MouseEventArgs e)
@@ -1162,8 +1243,8 @@ public sealed class ColorChip : Control
 public sealed class ThemeSwatches : Control
 {
     private readonly LayoutModel _layout;
-    private readonly int? _pid;
-    private readonly Pal _pal;
+    private int? _pid;
+    private Pal _pal;
 
     public ThemeSwatches(LayoutModel layout, int? pid, Pal pal)
     {
@@ -1176,6 +1257,9 @@ public sealed class ThemeSwatches : Control
         Height = 30;
         BackColor = Color.Transparent;
     }
+
+    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
+    public void SetPid(int? pid) { _pid = pid; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -1254,7 +1338,7 @@ public sealed class CheckList : Control, IWheelScrollable
     public void Clear() { _rows.Clear(); _scroll = 0; Invalidate(); }
     public void Add(string text, bool on) { _rows.Add((text ?? "", on)); }
     public void SetCheckedAt(int i, bool on) { if (i >= 0 && i < _rows.Count) { _rows[i] = (_rows[i].text, on); Invalidate(); } }
-    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
+    public void SetPal(Pal pal) { _pal = pal; BackColor = Theme.Over(pal.InputBg(), pal.Card); Invalidate(); }
 
     protected override bool IsInputKey(Keys keyData) => keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.PageUp || keyData == Keys.PageDown || base.IsInputKey(keyData);
 
@@ -1371,15 +1455,25 @@ public sealed class CheckList : Control, IWheelScrollable
 
 public sealed class ThemePreview : Control
 {
-    private readonly Pal _pal;
-    private readonly Color _bg, _card, _cardSub, _accent, _text, _muted, _border;
-    private readonly bool _glass;
+    private Pal _pal;
+    private Color _bg, _card, _cardSub, _accent, _text, _muted, _border;
+    private bool _glass;
 
     public ThemePreview(Preset preset, LayoutModel layout, int? pid, Pal pal)
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
             | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         _pal = pal;
+        Width = 600;
+        Height = 150;
+        BackColor = Color.Transparent;
+        Update(preset, layout, pid);
+    }
+
+    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
+
+    public void Update(Preset preset, LayoutModel layout, int? pid)
+    {
         string[] c;
         if (preset != null)
         {
@@ -1403,9 +1497,7 @@ public sealed class ThemePreview : Control
         _text = Theme.ParseHex(c[4], Color.White);
         _muted = Theme.ParseHex(c[5], Color.Gray);
         _border = Theme.ParseHex(c[6], Color.FromArgb(60, 60, 60));
-        Width = 600;
-        Height = 150;
-        BackColor = Color.Transparent;
+        Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1490,8 +1582,8 @@ public sealed class ThemePreview : Control
 
 public sealed class FontPreview : Control
 {
-    private readonly string _family;
-    private readonly Pal _pal;
+    private string _family;
+    private Pal _pal;
 
     public FontPreview(string family, Pal pal)
     {
@@ -1503,6 +1595,15 @@ public sealed class FontPreview : Control
         Height = 96;
         BackColor = Color.Transparent;
     }
+
+    public void SetFamily(string family)
+    {
+        string f = string.IsNullOrEmpty(family) ? "Inter" : family;
+        if (f == _family) return;
+        _family = f;
+        Invalidate();
+    }
+    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {

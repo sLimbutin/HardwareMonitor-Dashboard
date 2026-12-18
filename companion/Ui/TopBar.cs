@@ -108,58 +108,90 @@ public sealed class TopBar : Control
         float cy = Height / 2f;
         using Font brandF = F(true, 15.5f);
         float w1 = Tw(g, "Hardware ", brandF);
+        float w2 = Tw(g, "Monitor", brandF);
         Text(g, new RectangleF(16, 0, 140, Height), "left", "Hardware ", brandF, Pal.Text);
         Text(g, new RectangleF(16 + w1, 0, 140, Height), "left", "Monitor", brandF, Pal.Accent);
+        float brandEnd = 16 + w1 + w2;
 
-        // EDITOR badge
-        var badge = new RectangleF(16 + 148, cy - 9, 50, 18);
-        FillRound(g, badge, 6, Pal.SoftChip());
-        using (Font bf = F(true, 9.0f)) Text(g, badge, "center", Loc.T("EDITOR"), bf, Pal.Muted);
-
-        float bx = 16 + 148 + 58 + 10;
+        // Compact navigation keeps the nav buttons close to the brand when the window is narrow.
+        bool compact = Width < 900;
+        float bx;
+        if (!compact)
+        {
+            var badge = new RectangleF(16 + 148, cy - 9, 50, 18);
+            FillRound(g, badge, 6, Pal.SoftChip());
+            using (Font bf = F(true, 9.0f)) Text(g, badge, "center", Loc.T("EDITOR"), bf, Pal.Muted);
+            bx = 16 + 148 + 58 + 10;
+        }
+        else
+        {
+            bx = brandEnd + 16;
+        }
         _rDash = new RectangleF(bx, cy - 16, 92, 32);
         DrawBtn(g, _rDash, Loc.T("Dashboard"), ViewKind == "dashboard");
         _rSettings = new RectangleF(bx + 94, cy - 16, 86, 32);
         DrawBtn(g, _rSettings, Loc.T("Settings"), ViewKind == "settings");
-        if (ViewKind == "card")
+        float leftEnd = _rSettings.Right;
+        if (ViewKind == "card" && !compact)
         {
             using Font cf = F(true, 12f);
-            Text(g, new RectangleF(bx + 94 + 86 + 12, 0, 140, Height), "left", Loc.T("Card Editor"), cf, Pal.Accent);
+            string title = Loc.T("Card Editor");
+            float cw = Math.Min(Tw(g, title, cf), 140f);
+            TextFit(g, new RectangleF(_rSettings.Right + 12, 0, cw, Height), "left", title, cf, Pal.Accent);
+            leftEnd = _rSettings.Right + 12 + cw;
         }
 
-        // Right cluster (same order as the old app: preview, sensors, host, sync status)
+        // Right cluster (preview, sensors, host, sync status). Drop low-priority chips in a narrow window.
+        _rPreview = RectangleF.Empty;
         float right = Width - 16;
+        using Font syncF = F(true, 11.5f);
+        using Font chipF = F(false, 11f);
+        float syncW = Tw(g, SyncText, syncF) + 38;
+        float hostW = Tw(g, HostText, chipF) + 24;
+        bool hasSensor = !string.IsNullOrEmpty(SensorText);
+        float sensorW = hasSensor ? Tw(g, SensorText, chipF) + 22 : 0;
+        const float previewW = 210;
+        bool drawPreview = ViewKind == "dashboard";
+        bool drawHost = true;
+        bool drawSensor = hasSensor;
+        float TotalWidth()
         {
-            using Font sf = F(true, 11.5f);
-            float w = Tw(g, SyncText, sf) + 38;
-            _rSync = new RectangleF(right - w, cy - 15, w, 30);
+            float w = syncW;
+            if (drawHost) w += 6 + hostW;
+            if (drawSensor) w += 6 + sensorW;
+            if (drawPreview) w += 6 + previewW;
+            return w;
+        }
+        float avail = (Width - 16) - (leftEnd + 12);
+        if (TotalWidth() > avail) drawPreview = false;
+        if (TotalWidth() > avail) drawHost = false;
+        if (TotalWidth() > avail) drawSensor = false;
+        {
+            _rSync = new RectangleF(right - syncW, cy - 15, syncW, 30);
             FillRound(g, _rSync, 15, _hoverSync ? Theme.Mix(Pal.SoftChip(), Pal.Text, 0.06f) : Pal.SoftChip());
             StrokeRound(g, _rSync, 15, Pal.SoftChipBorder(), 1f);
             using var dot = new SolidBrush(SyncColor);
             g.FillEllipse(dot, _rSync.X + 11, cy - 4, 8, 8);
-            Text(g, new RectangleF(_rSync.X + 25, _rSync.Y, _rSync.Width - 28, _rSync.Height), "left", SyncText, sf, Pal.Text);
+            Text(g, new RectangleF(_rSync.X + 25, _rSync.Y, _rSync.Width - 28, _rSync.Height), "left", SyncText, syncF, Pal.Text);
             right = _rSync.X - 6;
         }
+        if (drawHost)
         {
-            using Font hf = F(false, 11f);
-            float w = Tw(g, HostText, hf) + 24;
-            var r = new RectangleF(right - w, cy - 14, w, 28);
+            var r = new RectangleF(right - hostW, cy - 14, hostW, 28);
             StrokeRound(g, r, 14, Pal.SoftChipBorder(), 1f);
-            Text(g, r, "center", HostText, hf, Pal.Muted);
+            Text(g, r, "center", HostText, chipF, Pal.Muted);
             right = r.X - 6;
         }
-        if (!string.IsNullOrEmpty(SensorText))
+        if (drawSensor)
         {
-            using Font sf = F(false, 11f);
-            float w = Tw(g, SensorText, sf) + 22;
-            var r = new RectangleF(right - w, cy - 14, w, 28);
+            var r = new RectangleF(right - sensorW, cy - 14, sensorW, 28);
             StrokeRound(g, r, 14, Pal.SoftChipBorder(), 1f);
-            Text(g, r, "center", SensorText, sf, Pal.Muted);
+            Text(g, r, "center", SensorText, chipF, Pal.Muted);
             right = r.X - 6;
         }
-        if (ViewKind == "dashboard")
+        if (drawPreview)
         {
-            float comboW = 210, comboH = 30;
+            float comboW = previewW, comboH = 30;
             _rPreview = new RectangleF(right - comboW, cy - comboH / 2f, comboW, comboH);
             FillRound(g, _rPreview, Pal.InputRadius(), Pal.InputBg());
             StrokeRound(g, _rPreview, Pal.InputRadius(), Pal.InputBorder(), 1f);

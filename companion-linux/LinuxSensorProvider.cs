@@ -58,11 +58,8 @@ public sealed class LinuxSensorProvider : ISensorProvider
         catch { return new TopProcessSnapshot(); }
     }
 
-    public List<string> RunningApps()
-    {
-        try { return _topProcesses.RunningApps(); }
-        catch { return new List<string>(); }
-    }
+    // Game detection is not available on Linux; do not report Linux processes or kernel threads as games.
+    public List<string> RunningApps() => new();
 
     public void Dispose()
     {

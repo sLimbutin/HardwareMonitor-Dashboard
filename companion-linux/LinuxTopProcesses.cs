@@ -96,30 +96,6 @@ public sealed class LinuxTopProcessReader
         return result;
     }
 
-    public List<string> RunningApps()
-    {
-        var apps = new List<string>();
-        try
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int selfPid = Environment.ProcessId;
-            foreach (string dir in SafeDirs(ProcRoot))
-            {
-                string pidText = Path.GetFileName(dir);
-                if (!int.TryParse(pidText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pid)) continue;
-                if (pid == selfPid) continue;
-                string comm = (ReadFile(Path.Combine(dir, "comm")) ?? "").Trim();
-                if (comm.Length <= 1) continue;
-                if (comm.Equals("HardwareMonitorCompanion", StringComparison.OrdinalIgnoreCase)) continue;
-                if (seen.Add(comm)) apps.Add(comm);
-                if (apps.Count >= 120) break;
-            }
-        }
-        catch { }
-        apps.Sort(StringComparer.OrdinalIgnoreCase);
-        return apps;
-    }
-
     private static List<string> SafeDirs(string path)
     {
         try

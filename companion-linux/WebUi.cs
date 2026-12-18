@@ -10,7 +10,7 @@ public static class WebUi
         string html = ReadResource("webui.html");
         string safeJson = (defaultLayoutJson ?? "{}").Replace("<", "\\u003c");
         return html
-            .Replace("__VERSION__", version ?? "1.8.0")
+            .Replace("__VERSION__", version ?? "1.8.1")
             .Replace("__DEFAULT_LAYOUT__", safeJson);
     }
 

@@ -1,6 +1,7 @@
 // Settings view: Connection, Appearance, Cards, Game Profiles, Import / Export.
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using HardwareMonitor.Bridge;
 
 namespace HardwareMonitor;
@@ -17,6 +18,8 @@ public sealed class SettingsView : UserControl
     private bool _loading;
     private bool _hiddenLoading;
     private bool _inRebuild;
+    private bool _inPlaceUpdate;
+    private bool _resizePending;
     private int _lastBuildWidth = -1;
     private int _lastTab = -1;
 
@@ -35,14 +38,44 @@ public sealed class SettingsView : UserControl
     private Label _lblUpdate;
     private UiButton _btnOpenUpdate;
     private HeaderStylePreview _headerPreview;
+    private Pal _palBuilt;
+    private ThemePreview _themePreview;
+    private ThemeSwatches _themeSwatches;
+    private Dropdown _cardStyleCombo, _bgStyleCombo;
+    private Dropdown _themeCombo, _fontCombo;
+    private int _themeOffset;
+    private NumberBox _numTransparency, _numTextSize;
+    private readonly List<(string key, ColorChip chip)> _colorChips = new();
+    private FontPreview _fontPreview;
+    private Label _lblFontInfo;
+
+    // Cards tab references
+    private readonly List<(string id, UiButton btn)> _pageChips = new();
+    private InputBox _tbPageName;
+    private Label _lblPageTitle;
+    private UiButton _btnPageDefault, _btnPageSetDefault, _btnPageDelete;
+    private FlowLayoutPanel _pageActionFlow;
+    private Sec _cardsListSec;
+    private int _cardsListY;
+    private bool _cardsListBuilt;
+    private Control _cardsSelectorPanel;
+    private int _cardsBodyY;
+    private bool _cardsBodyBuilt;
 
     // Profiles tab references
     private Label _lblGames;
     private int _gamesCountShown = -1;
     private string _gamesTextShown = "";
     private bool _needGamesRebuild;
+    private readonly List<(string id, Label label, UiButton select)> _profileRows = new();
+    private readonly List<Control> _profilesTailPanels = new();
+    private int _profilesTailY;
+    private bool _profilesTailBuilt;
+    private Label _lblSelectedProfileTitle;
 
     private static readonly string[] TABS = { "Connection", "Appearance", "Cards", "Game Profiles", "Import / Export" };
+    private static readonly string[] CARD_STYLE_KEYS = { "solid", "glass", "outline", "liquid", "material", "hud" };
+    private static readonly string[] BG_STYLE_KEYS = { "solid", "gradient", "glow", "aurora", "tonal", "image" };
 
     public SettingsView(MainForm app)
     {
@@ -73,18 +106,26 @@ public sealed class SettingsView : UserControl
         };
         _content.Resize += (_, _) =>
         {
-            if (!_inRebuild && IsHandleCreated && Visible && _content.Width != _lastBuildWidth && _content.Width > 100)
+            if (_inRebuild || _inPlaceUpdate || _resizePending || !IsHandleCreated || !Visible || _content.Width <= 100) return;
+            if (Math.Abs(TargetWidth() - _lastBuildWidth) <= 8) return;
+            _resizePending = true;
+            try
             {
-                int w = TargetWidth();
-                if (Math.Abs(w - _lastBuildWidth) > 8) Rebuild();
+                BeginInvoke(new Action(() =>
+                {
+                    _resizePending = false;
+                    if (_inRebuild || _inPlaceUpdate || !IsHandleCreated || !Visible || _content.Width <= 100) return;
+                    if (Math.Abs(TargetWidth() - _lastBuildWidth) > 8) Rebuild();
+                }));
             }
+            catch { _resizePending = false; }
         };
     }
 
     private Pal P => Theme.BuildPalette(_app.Layout, _app.ProfileIndexOpt(), _app.MaterialDark);
     private int? Pid => _app.ProfileIndexOpt();
 
-    private int TargetWidth() => Math.Clamp(_content.ClientSize.Width - 36, 640, 920);
+    private int TargetWidth() => Math.Clamp(_content.ClientSize.Width - 36, 560, 920);
 
     private string DashboardLabel()
     {
@@ -262,8 +303,16 @@ public sealed class SettingsView : UserControl
     {
         public Panel Panel;
         public TableLayoutPanel Stack;
+        public Label Title;
         public int Width;
         public Pal P;
+    }
+
+    private sealed class TopBarOrderRow
+    {
+        public string Token = "";
+        public Label Pos, Name;
+        public UiButton Left, Right;
     }
 
     private Sec NewSection(string title, string desc, int y)
@@ -280,6 +329,7 @@ public sealed class SettingsView : UserControl
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, w - 32));
         var s = new Sec { Panel = panel, Stack = stack, Width = w - 32, P = p };
         var lblT = MkLabel(title, p.Text, 16f, true);
+        s.Title = lblT;
         lblT.Margin = new Padding(0, 0, 0, 2);
         stack.Controls.Add(lblT);
         if (!string.IsNullOrEmpty(desc))
@@ -299,20 +349,24 @@ public sealed class SettingsView : UserControl
         s.Stack.Size = new Size(s.Width, prefH);
         s.Panel.Height = prefH + 30;
         y += s.Panel.Height + 12;
-        _content.AutoScrollMinSize = new Size(Math.Max(TargetWidth() + 36, _content.ClientSize.Width), y + 8);
+        _content.AutoScrollMinSize = new Size(0, y + 8);
     }
 
     private void AddRow(Sec s, string label, Control c, int labelW = 250)
     {
         Pal p = s.P;
         var row = new Panel { Width = s.Width, Height = Math.Max(36, c.Height + 6), Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
+        string labelText = Loc.T(label);
+        Font lf = F(12.5f);
+        int need = TextRenderer.MeasureText(labelText, lf).Width + 16;
+        int lw = Math.Min(Math.Max(labelW, need), Math.Max(labelW, s.Width - 136));
         var l = new Label
         {
-            Text = Loc.T(label), AutoSize = false, Width = labelW, Height = 34, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
-            ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f), Location = new Point(0, (row.Height - 34) / 2),
+            Text = labelText, AutoSize = false, Width = lw, Height = 34, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            ForeColor = p.Text, BackColor = p.Card, Font = lf, Location = new Point(0, (row.Height - 34) / 2),
         };
-        c.Location = new Point(labelW, Math.Max(0, (row.Height - c.Height) / 2));
-        c.Width = Math.Min(c.Width, Math.Max(120, s.Width - labelW - 6));
+        c.Location = new Point(lw, Math.Max(0, (row.Height - c.Height) / 2));
+        c.Width = Math.Min(c.Width, Math.Max(120, s.Width - lw - 6));
         row.Controls.Add(l);
         row.Controls.Add(c);
         s.Stack.Controls.Add(row);
@@ -344,13 +398,19 @@ public sealed class SettingsView : UserControl
 
     // ── Build ────────────────────────────────────────────────────────────────
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    private const int WM_SETREDRAW = 0x000B;
+
     public void Rebuild()
     {
         if (_inRebuild) return;
         _inRebuild = true;
+        bool redraw = _content.IsHandleCreated && _content.Visible;
         try
         {
             _loading = true;
+            if (redraw) SendMessage(_content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
             _lastBuildWidth = TargetWidth();
             int keepScroll = _lastTab == _app.SettingsTab ? Math.Max(0, -_content.AutoScrollPosition.Y) : 0;
             _lastTab = _app.SettingsTab;
@@ -363,10 +423,48 @@ public sealed class SettingsView : UserControl
             _gamesCountShown = -1;
             _lblUpdate = null;
             _btnOpenUpdate = null;
+            _headerPreview = null;
+            _themePreview = null;
+            _themeSwatches = null;
+            _cardStyleCombo = null;
+            _bgStyleCombo = null;
+            _themeCombo = null;
+            _themeOffset = 0;
+            _numTransparency = _numTextSize = null;
+            _colorChips.Clear();
+            _fontCombo = null;
+            _fontPreview = null;
+            _lblFontInfo = null;
+            _pageChips.Clear();
+            _tbPageName = null;
+            _lblPageTitle = null;
+            _btnPageDefault = _btnPageSetDefault = _btnPageDelete = null;
+            _pageActionFlow = null;
+            _cardsListSec = null;
+            _cardsListY = 0;
+            _cardsListBuilt = false;
+            _cardsSelectorPanel = null;
+            _cardsBodyY = 0;
+            _cardsBodyBuilt = false;
+            _profileRows.Clear();
+            _profilesTailPanels.Clear();
+            _profilesTailY = 0;
+            _profilesTailBuilt = false;
+            _lblSelectedProfileTitle = null;
+            _lblBridge1 = _lblBridge2 = _lblBridge3 = _lblDevice = null;
+            _tbIp = null;
+            _lblFind = _lblTest = null;
+            _tbHiddenSearch = null;
+            _lblHiddenCount = null;
+            _clHidden = null;
+            _lblMacErr = null;
+            _lblGames = null;
             Pal p = P;
+            _palBuilt = p;
             BackColor = p.Bg;
             _content.BackColor = p.Bg;
             _tabPanel.BackColor = p.Bg;
+            _headerPanel.BackColor = p.Bg;
             int y = 14;
             switch (_app.SettingsTab)
             {
@@ -377,11 +475,168 @@ public sealed class SettingsView : UserControl
                 default: BuildImportExport(ref y); break;
             }
             _content.ResumeLayout(true);
+            _content.PerformLayout();
             if (keepScroll > 0) _content.AutoScrollPosition = new Point(0, keepScroll);
             _tabPanel.Invalidate();
             _headerPanel.Invalidate();
         }
-        finally { _loading = false; _inRebuild = false; }
+        finally
+        {
+            if (redraw && _content.IsHandleCreated)
+            {
+                SendMessage(_content.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                _content.Invalidate(true);
+                _content.Update();
+            }
+            _loading = false;
+            _inRebuild = false;
+        }
+    }
+
+    private void ApplyPaletteInPlace()
+    {
+        Pal oldP = _palBuilt;
+        Pal newP = P;
+        if (oldP == null || _inRebuild) return;
+        _palBuilt = newP;
+        BackColor = newP.Bg;
+        _content.BackColor = newP.Bg;
+        _tabPanel.BackColor = newP.Bg;
+        _headerPanel.BackColor = newP.Bg;
+        RethemeControl(_content, oldP, newP);
+        _tabPanel.Invalidate();
+        _headerPanel.Invalidate();
+    }
+
+    private static Color MapPalColor(Color c, Pal op, Pal np)
+    {
+        if (c.A == 0) return c;
+        int a = c.ToArgb();
+        if (a == op.Bg.ToArgb()) return np.Bg;
+        if (a == op.Card.ToArgb()) return np.Card;
+        if (a == op.CardSub.ToArgb()) return np.CardSub;
+        if (a == op.Text.ToArgb()) return np.Text;
+        if (a == op.Muted.ToArgb()) return np.Muted;
+        if (a == op.Accent.ToArgb()) return np.Accent;
+        if (a == op.Danger.ToArgb()) return np.Danger;
+        if (a == op.Warning.ToArgb()) return np.Warning;
+        if (a == op.Success.ToArgb()) return np.Success;
+        if (a == op.Border.ToArgb()) return np.Border;
+        if (a == Theme.Mix(op.Card, op.Text, 0.10f).ToArgb()) return Theme.Mix(np.Card, np.Text, 0.10f);
+        return c;
+    }
+
+    private static void RethemeControl(Control c, Pal oldP, Pal newP)
+    {
+        if (c == null || c.IsDisposed) return;
+        switch (c)
+        {
+            case InputBox ib: ib.SetPal(newP, newP.Card); return;
+            case NumberBox nb: nb.SetPal(newP, newP.Card); return;
+            case Dropdown dd: dd.SetPal(newP); return;
+            case Toggle tg: tg.SetPal(newP); return;
+            case UiButton ub: ub.SetPal(newP); return;
+            case ColorChip cc: cc.SetPal(newP); return;
+            case CheckList cl: cl.SetPal(newP); return;
+            case HeaderStylePreview hp: hp.Palette = newP; hp.Invalidate(); return;
+            case ThemePreview tp: tp.SetPal(newP); return;
+            case ThemeSwatches ts: ts.SetPal(newP); return;
+            case FontPreview fp: fp.SetPal(newP); return;
+        }
+        Color bg = c.BackColor;
+        if (bg.A > 0)
+        {
+            Color nbg = MapPalColor(bg, oldP, newP);
+            if (nbg.ToArgb() != bg.ToArgb()) c.BackColor = nbg;
+        }
+        Color fg = c.ForeColor;
+        Color nfg = MapPalColor(fg, oldP, newP);
+        if (nfg.ToArgb() != fg.ToArgb()) c.ForeColor = nfg;
+        c.Invalidate();
+        foreach (Control child in c.Controls) RethemeControl(child, oldP, newP);
+    }
+
+    private void SetComboIndex(Dropdown cb, int index)
+    {
+        if (cb == null || cb.IsDisposed || index < 0) return;
+        bool was = _loading;
+        _loading = true;
+        try { cb.SelectedIndex = index; } finally { _loading = was; }
+    }
+
+    private void RefreshThemePreview(int? pid)
+    {
+        string curPreset = _app.Layout.GetThemePreset(pid);
+        int idx = Array.FindIndex(Model.PRESETS, pr => pr.Key == curPreset);
+        Preset preset = idx >= 0 ? Model.PRESETS[idx] : null;
+        _themePreview?.Update(preset, _app.Layout, pid);
+        _themeSwatches?.Invalidate();
+    }
+
+    private List<string> ThemePresetNames(int? pid, out int presetIdx, out int offset)
+    {
+        string curPreset = _app.Layout.GetThemePreset(pid);
+        presetIdx = Array.FindIndex(Model.PRESETS, pr => pr.Key == curPreset);
+        var names = new List<string>();
+        if (presetIdx < 0) names.Add(Loc.T("Custom colors"));
+        names.AddRange(Model.PRESETS.Select(pr => PresetLabel(pr.Name)));
+        offset = presetIdx < 0 ? 1 : 0;
+        return names;
+    }
+
+    private void RefreshThemeComboItems(int? pid)
+    {
+        if (_themeCombo == null || _themeCombo.IsDisposed) return;
+        var names = ThemePresetNames(pid, out int presetIdx, out int offset);
+        _themeOffset = offset;
+        bool was = _loading;
+        _loading = true;
+        try { _themeCombo.SetItems(names.ToArray(), presetIdx < 0 ? 0 : presetIdx + offset); }
+        finally { _loading = was; }
+    }
+
+    private void RefreshColorChips(int? pid)
+    {
+        if (_colorChips.Count == 0) return;
+        string[] defaults = Model.PresetColors(Model.PRESETS[0]);
+        foreach (var (key, chip) in _colorChips)
+        {
+            if (chip == null || chip.IsDisposed) continue;
+            int idx = Array.IndexOf(Model.THEME_KEYS, key);
+            if (idx < 0) continue;
+            chip.SetHex(_app.Layout.ThemeColor(pid, key, defaults[idx]));
+        }
+    }
+
+    private void RefreshAppearanceForDashboard()
+    {
+        if (_themeCombo == null || _themePreview == null || _fontCombo == null || _lblFontInfo == null)
+        {
+            Rebuild();
+            return;
+        }
+        int? pid = Pid;
+        RefreshThemeComboItems(pid);
+        RefreshThemePreview(pid);
+        _themeSwatches?.SetPid(pid);
+        RefreshColorChips(pid);
+        SetComboIndex(_cardStyleCombo, Array.IndexOf(CARD_STYLE_KEYS, _app.Layout.GetCardStyle(pid)));
+        SetComboIndex(_bgStyleCombo, Array.IndexOf(BG_STYLE_KEYS, _app.Layout.GetBgStyle(pid)));
+        if (_numTransparency != null) _numTransparency.Value = _app.Layout.GetCardTransparency(pid);
+        string[] fams = GoogleFonts.Names;
+        string curFam = GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid));
+        int famIdx = Array.IndexOf(fams, curFam); if (famIdx < 0) famIdx = 0;
+        SetComboIndex(_fontCombo, famIdx);
+        _fontPreview?.SetFamily(fams[famIdx]);
+        if (_numTextSize != null) _numTextSize.Value = _app.Layout.GetSettingsFontSize(pid);
+        UpdateFontInfo(pid);
+        ApplyPaletteInPlace();
+    }
+
+    private void UpdateFontInfo(int? pid)
+    {
+        if (_lblFontInfo == null || _lblFontInfo.IsDisposed) return;
+        _lblFontInfo.Text = Loc.T("Font family: ") + GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid)) + ". " + Loc.T("Settings text size: ") + _app.Layout.GetSettingsFontSize(pid) + "%.";
     }
 
     private void BuildConnection(ref int y)
@@ -590,8 +845,12 @@ public sealed class SettingsView : UserControl
 
     private Control FieldBox(string label, Control c)
     {
-        var p = new Panel { Width = c.Width + 8, Height = 60, Margin = new Padding(0, 0, 16, 0), BackColor = P.Card };
-        var l = new Label { Text = Loc.T(label), AutoSize = false, Width = c.Width + 8, Height = 22, ForeColor = P.Muted, BackColor = P.Card, Font = F(11.5f, true), Location = new Point(0, 0) };
+        string text = Loc.T(label);
+        Font lf = F(11.5f, true);
+        int tw = TextRenderer.MeasureText(text, lf, new Size(2000, 22), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + 8;
+        int pw = Math.Max(c.Width + 8, tw + 8);
+        var p = new Panel { Width = pw, Height = 60, Margin = new Padding(0, 0, 16, 0), BackColor = P.Card };
+        var l = new Label { Text = text, AutoSize = false, Width = pw, Height = 22, ForeColor = P.Muted, BackColor = P.Card, Font = lf, Location = new Point(0, 0), AutoEllipsis = true };
         c.Location = new Point(0, 24);
         p.Controls.Add(l);
         p.Controls.Add(c);
@@ -604,7 +863,12 @@ public sealed class SettingsView : UserControl
         var panel = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
         var cb = MkCheck(label, val, changed);
         cb.Location = new Point(0, 2);
-        var l = new Label { Text = Loc.T(desc), AutoSize = false, Width = s.Width - 28, Height = 19, ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f), Location = new Point(26, 27) };
+        string descText = Loc.T(desc);
+        Font df = F(11.5f);
+        int descW = Math.Max(120, s.Width - 28);
+        int descH = Math.Max(18, TextRenderer.MeasureText(descText, df, new Size(descW, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 2);
+        var l = new Label { Text = descText, AutoSize = false, Width = descW, Height = descH, ForeColor = p.Muted, BackColor = p.Card, Font = df, Location = new Point(26, 27) };
+        panel.Height = 27 + descH + 3;
         panel.Controls.Add(cb);
         panel.Controls.Add(l);
         s.Stack.Controls.Add(panel);
@@ -612,22 +876,29 @@ public sealed class SettingsView : UserControl
 
     // ── Connection helpers ───────────────────────────────────────────────────
 
+    private static void SetLabel(Label l, string text, Color col)
+    {
+        if (l == null || l.IsDisposed) return;
+        if (l.Text != text) l.Text = text;
+        if (l.ForeColor.ToArgb() != col.ToArgb()) l.ForeColor = col;
+    }
+
     public void RefreshConnectionFields()
     {
         if (_loading) return;
-        if (_tbIp != null && !_tbIp.Focused) _tbIp.Text = _app.IpDraft;
+        if (_tbIp != null && !_tbIp.Focused && _tbIp.Text != _app.IpDraft) _tbIp.Text = _app.IpDraft;
         Pal p = P;
         if (_lblFind != null)
         {
-            if (_app.FindPending) { _lblFind.Text = Loc.T("Searching for the bridge…"); _lblFind.ForeColor = p.Muted; }
-            else if (_app.FindStatusText.Length > 0) { _lblFind.Text = _app.FindStatusText; _lblFind.ForeColor = _app.FindStatusOk ? p.Success : p.Danger; }
-            else _lblFind.Text = "";
+            if (_app.FindPending) SetLabel(_lblFind, Loc.T("Searching for the bridge…"), p.Muted);
+            else if (_app.FindStatusText.Length > 0) SetLabel(_lblFind, _app.FindStatusText, _app.FindStatusOk ? p.Success : p.Danger);
+            else SetLabel(_lblFind, "", p.Muted);
         }
         if (_lblTest != null)
         {
-            if (_app.TestPending) { _lblTest.Text = Loc.T("Testing connection…"); _lblTest.ForeColor = p.Muted; }
-            else if (_app.TestStatusText.Length > 0) { _lblTest.Text = _app.TestStatusText; _lblTest.ForeColor = _app.TestStatusOk ? p.Success : p.Danger; }
-            else _lblTest.Text = "";
+            if (_app.TestPending) SetLabel(_lblTest, Loc.T("Testing connection…"), p.Muted);
+            else if (_app.TestStatusText.Length > 0) SetLabel(_lblTest, _app.TestStatusText, _app.TestStatusOk ? p.Success : p.Danger);
+            else SetLabel(_lblTest, "", p.Muted);
         }
     }
 
@@ -667,7 +938,12 @@ public sealed class SettingsView : UserControl
             _hiddenShownIds.Clear();
             foreach (SensorEntry s in shown)
             {
-                string label = s.Unit.Length > 0 ? $"{s.Group.Trim()} · {s.Name} ({s.Unit})" : $"{s.Group.Trim()} · {s.Name}";
+                string nm = (s.Name ?? "").Trim();
+                string grp = (s.Group ?? "").Trim();
+                string unit = (s.Unit ?? "").Trim();
+                string label = nm.Length > 0 ? nm : grp;
+                if (unit.Length > 0) label += $" ({unit})";
+                if (grp.Length > 0 && nm.Length > 0) label += $" · {grp}";
                 _hiddenShownIds.Add(s.Id);
                 _clHidden.Add(label, !hidden.Contains(s.Id));
             }
@@ -690,18 +966,16 @@ public sealed class SettingsView : UserControl
             {
                 if (_app.Bridge != null && _app.Bridge.Running)
                 {
-                    _lblBridge1.Text = $"● {Loc.T("Server running on port ")}{_app.Bridge.Port} · {Loc.T("sensors: ")}{_app.Bridge.Current().Count}";
-                    _lblBridge1.ForeColor = p.Success;
-                    _lblBridge2.Text = $"{Loc.T("Tablet address: ")}{BridgeServer.PrimaryIp()}:{_app.Bridge.Port}";
-                    _lblBridge3.Text = $"{Loc.Status(_app.Bridge.NativeStatus)} · {Loc.Status(_app.Bridge.PawnioStatus)} · {Loc.Status(_app.Bridge.FpsStatus)}";
+                    SetLabel(_lblBridge1, $"● {Loc.T("Server running on port ")}{_app.Bridge.Port} · {Loc.T("sensors: ")}{_app.Bridge.Current().Count}", p.Success);
+                    SetLabel(_lblBridge2, $"{Loc.T("Tablet address: ")}{BridgeServer.PrimaryIp()}:{_app.Bridge.Port}", p.Text);
+                    SetLabel(_lblBridge3, $"{Loc.Status(_app.Bridge.NativeStatus)} · {Loc.Status(_app.Bridge.PawnioStatus)} · {Loc.Status(_app.Bridge.FpsStatus)}", p.Muted);
                 }
                 else
                 {
                     string err = _app.BridgeError.Length > 0 ? _app.BridgeError : Loc.T("The sensor bridge is not running.");
-                    _lblBridge1.Text = "● " + err;
-                    _lblBridge1.ForeColor = p.Danger;
-                    _lblBridge2.Text = "";
-                    _lblBridge3.Text = "";
+                    SetLabel(_lblBridge1, "● " + err, p.Danger);
+                    SetLabel(_lblBridge2, "", p.Text);
+                    SetLabel(_lblBridge3, "", p.Muted);
                 }
             }
             if (_app.Bridge != null && _clHidden != null)
@@ -756,13 +1030,13 @@ public sealed class SettingsView : UserControl
         if (_needGamesRebuild)
         {
             _needGamesRebuild = false;
-            Rebuild();
+            if (_app.SettingsTab == 3 && _profilesTailBuilt) RefreshProfilesTail();
         }
     }
 
     // ── Appearance ───────────────────────────────────────────────────────────
 
-    private void AddDashboardSelector(ref int y)
+    private Sec AddDashboardSelector(ref int y)
     {
         Pal p = P;
         Sec s = NewSection("Dashboard to edit", "Appearance and card changes apply to the selected dashboard. Connection, clock, brightness, screensaver and kiosk settings are shared by all dashboards.", y);
@@ -773,10 +1047,13 @@ public sealed class SettingsView : UserControl
         {
             _app.EditPid = i == 0 ? "" : _app.Layout.Profiles[i - 1].Id;
             _app.CardsPageId = "";
-            Rebuild();
+            if (_app.SettingsTab == 1 && _themeCombo != null) RefreshAppearanceForDashboard();
+            else if (_app.SettingsTab == 2 && _cardsBodyBuilt) RefreshCardsBody();
+            else Rebuild();
         }, 300);
         AddRow(s, "Dashboard", combo);
         FinishSection(s, ref y);
+        return s;
     }
 
     private void BuildAppearance(ref int y)
@@ -800,40 +1077,46 @@ public sealed class SettingsView : UserControl
         // Theme presets
         {
             Sec s = NewSection("Theme preset", "Ready-made color themes for the selected dashboard. Pick a preset from the list to apply its colors, card style and background. The preview shows the selected theme.", y);
-            string curPreset = _app.Layout.GetThemePreset(pid);
-            int presetIdx = Array.FindIndex(Model.PRESETS, pr => pr.Key == curPreset);
-            var presetNames = new List<string>();
-            if (presetIdx < 0) presetNames.Add("Custom colors");
-            presetNames.AddRange(Model.PRESETS.Select(pr => PresetLabel(pr.Name)));
-            int offset = presetIdx < 0 ? 1 : 0;
+            var presetNames = ThemePresetNames(pid, out int presetIdx, out int themeOffset);
+            _themeOffset = themeOffset;
             Color[] CurrentSwatches()
             {
                 string[] def = Model.PresetColors(Model.PRESETS[0]);
                 var arr = new Color[Model.THEME_KEYS.Length];
-                for (int k = 0; k < arr.Length; k++) arr[k] = Theme.ParseHex(_app.Layout.ThemeColor(pid, Model.THEME_KEYS[k], def[k]), Color.Black);
+                int? curPid = Pid;
+                for (int k = 0; k < arr.Length; k++) arr[k] = Theme.ParseHex(_app.Layout.ThemeColor(curPid, Model.THEME_KEYS[k], def[k]), Color.Black);
                 return arr;
             }
-            var themeCombo = new Dropdown(presetNames.ToArray(), presetIdx < 0 ? 0 : presetIdx + offset, p, 300) { Height = 34 };
-            themeCombo.Font = F(13.5f);
-            themeCombo.SwatchesFor = i =>
+            _themeCombo = new Dropdown(presetNames.ToArray(), presetIdx < 0 ? 0 : presetIdx + themeOffset, p, 300) { Height = 34 };
+            _themeCombo.Font = F(13.5f);
+            _themeCombo.SwatchesFor = i =>
             {
-                int pi = i - offset;
+                int pi = i - _themeOffset;
                 if (pi < 0 || pi >= Model.PRESETS.Length) return CurrentSwatches();
                 return Model.PresetColors(Model.PRESETS[pi]).Select(h => Theme.ParseHex(h, Color.Black)).ToArray();
             };
-            themeCombo.SelectedIndexChanged += (_, _) =>
+            _themeCombo.SelectedIndexChanged += (_, _) =>
             {
                 if (_loading) return;
-                int pi = themeCombo.SelectedIndex - offset;
+                int pi = _themeCombo.SelectedIndex - _themeOffset;
                 if (pi < 0 || pi >= Model.PRESETS.Length) return;
-                _app.Layout.ApplyPreset(pid, Model.PRESETS[pi].Key);
+                int? curPid = Pid;
+                _app.Layout.ApplyPreset(curPid, Model.PRESETS[pi].Key);
                 _app.MarkEdited();
-                Rebuild();
+                RefreshThemeComboItems(curPid);
+                SetComboIndex(_cardStyleCombo, Array.IndexOf(CARD_STYLE_KEYS, _app.Layout.GetCardStyle(curPid)));
+                SetComboIndex(_bgStyleCombo, Array.IndexOf(BG_STYLE_KEYS, _app.Layout.GetBgStyle(curPid)));
+                _themePreview?.Update(Model.PRESETS[pi], _app.Layout, curPid);
+                _themeSwatches?.Invalidate();
+                RefreshColorChips(curPid);
+                ApplyPaletteInPlace();
             };
-            AddRow(s, "Theme", themeCombo);
+            AddRow(s, "Theme", _themeCombo);
             Preset selPreset = presetIdx >= 0 ? Model.PRESETS[presetIdx] : null;
-            AddRow(s, "Preview", new ThemePreview(selPreset, _app.Layout, pid, p) { Height = 150, Width = Math.Max(200, s.Width - 250 - 6) });
-            AddRow(s, "Current colors", new ThemeSwatches(_app.Layout, pid, p));
+            _themePreview = new ThemePreview(selPreset, _app.Layout, pid, p) { Height = 150, Width = Math.Max(200, s.Width - 250 - 6) };
+            AddRow(s, "Preview", _themePreview);
+            _themeSwatches = new ThemeSwatches(_app.Layout, pid, p);
+            AddRow(s, "Current colors", _themeSwatches);
             AddPara(s, "A preset also sets the card style (Glass for glass presets) and the background style. Fine-tune them below, or pick custom colors in Colors.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
@@ -841,18 +1124,43 @@ public sealed class SettingsView : UserControl
         {
             Sec s = NewSection("UI Style", "Liquid Glass: clear glass cards with a bright rim. Material You: colors from your wallpaper and the system dark mode. HUD: dark glass panels with thin borders, colored uppercase titles and clean charts without axes.", y);
             string[] cs = { "Solid", "Glass", "Outline", "Liquid Glass", "Material You", "HUD" };
-            string[] csKeys = { "solid", "glass", "outline", "liquid", "material", "hud" };
-            int csi = Array.IndexOf(csKeys, _app.Layout.GetCardStyle(pid)); if (csi < 0) csi = 0;
-            AddRow(s, "Card style", MkCombo(cs, csi, i => { _app.Layout.SetCardStyle(pid, csKeys[i]); _app.MarkEdited(); Rebuild(); }, 220));
-            string[] bsKeys = { "solid", "gradient", "glow", "aurora", "tonal", "image" };
+            int csi = Array.IndexOf(CARD_STYLE_KEYS, _app.Layout.GetCardStyle(pid)); if (csi < 0) csi = 0;
+            _cardStyleCombo = MkCombo(cs, csi, i =>
+            {
+                int? curPid = Pid;
+                _app.Layout.SetCardStyle(curPid, CARD_STYLE_KEYS[i]);
+                _app.MarkEdited();
+                RefreshThemePreview(curPid);
+                ApplyPaletteInPlace();
+            }, 220);
+            AddRow(s, "Card style", _cardStyleCombo);
             string[] bsLabels = { "Solid", "Gradient", "Glow", "Aurora", "Tonal", "Wallpaper image" };
-            int bsi = Array.IndexOf(bsKeys, _app.Layout.GetBgStyle(pid)); if (bsi < 0) bsi = 0;
-            AddRow(s, "Background style", MkCombo(bsLabels, bsi, i => { _app.Layout.SetBgStyle(pid, bsKeys[i]); _app.MarkEdited(); Rebuild(); }, 220));
-            AddRow(s, "Card transparency (%)", MkNum(_app.Layout.GetCardTransparency(pid), 0, 100, 5, v => { _app.Layout.SetCardTransparency(pid, (int)v); _app.MarkEdited(); }));
+            int bsi = Array.IndexOf(BG_STYLE_KEYS, _app.Layout.GetBgStyle(pid)); if (bsi < 0) bsi = 0;
+            _bgStyleCombo = MkCombo(bsLabels, bsi, i =>
+            {
+                _app.Layout.SetBgStyle(Pid, BG_STYLE_KEYS[i]);
+                _app.MarkEdited();
+            }, 220);
+            AddRow(s, "Background style", _bgStyleCombo);
+            _numTransparency = MkNum(_app.Layout.GetCardTransparency(pid), 0, 100, 5, v =>
+            {
+                _app.Layout.SetCardTransparency(Pid, (int)v);
+                _app.MarkEdited();
+                ApplyPaletteInPlace();
+            });
+            AddRow(s, "Card transparency (%)", _numTransparency);
             AddFlow(s,
-                MkBtn("Choose wallpaper image…", () => _app.RerasterizeWallpaperFromPicker(), "tonal"),
+                MkBtn("Choose wallpaper image…", () =>
+                {
+                    if (!_app.RerasterizeWallpaperFromPicker()) return;
+                    int? curPid = Pid;
+                    SetComboIndex(_bgStyleCombo, Array.IndexOf(BG_STYLE_KEYS, _app.Layout.GetBgStyle(curPid)));
+                    RefreshThemePreview(curPid);
+                    ApplyPaletteInPlace();
+                }, "tonal"),
                 MkBtn("Remove wallpaper", () =>
                 {
+                    int? curPid = Pid;
                     try
                     {
                         string wp = ThemeExtra.WallpaperPath(_app.DataDir);
@@ -860,12 +1168,13 @@ public sealed class SettingsView : UserControl
                     }
                     catch { }
                     _app.LoadWallpaper();
-                    if (_app.Layout.GetBgStyle(pid) == "image") _app.Layout.SetBgStyle(pid, "solid");
+                    if (_app.Layout.GetBgStyle(curPid) == "image") _app.Layout.SetBgStyle(curPid, "solid");
                     _app.MarkEdited();
-                    _app.Toast("Wallpaper removed");
-                    Rebuild();
+                    _app.Toast(Loc.T("Wallpaper removed"));
+                    SetComboIndex(_bgStyleCombo, Array.IndexOf(BG_STYLE_KEYS, _app.Layout.GetBgStyle(curPid)));
+                    RefreshThemePreview(curPid);
+                    ApplyPaletteInPlace();
                 }, "secondary"));
-            AddPara(s, Loc.T("Font family: ") + GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid)) + ". " + Loc.T("Settings text size: ") + _app.Layout.GetSettingsFontSize(pid) + "%.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // Colors
@@ -878,9 +1187,16 @@ public sealed class SettingsView : UserControl
                 string capturedKey = key;
                 var btn = MkColorBtn(cur, hex =>
                 {
-                    _app.Layout.ThemeMut(pid)[capturedKey] = hex;
+                    int? curPid = Pid;
+                    _app.Layout.ThemeMut(curPid)[capturedKey] = hex;
+                    _app.Layout.SetThemePreset(curPid, "");
                     _app.MarkEdited();
+                    RefreshThemeComboItems(curPid);
+                    RefreshThemePreview(curPid);
+                    RefreshColorChips(curPid);
+                    ApplyPaletteInPlace();
                 });
+                _colorChips.Add((key, btn));
                 AddRow(s, Model.THEME_LABELS[i], btn);
             }
             FinishSection(s, ref y);
@@ -891,19 +1207,34 @@ public sealed class SettingsView : UserControl
             string[] fams = GoogleFonts.Names;
             string curFam = GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid));
             int famIdx = Array.IndexOf(fams, curFam); if (famIdx < 0) famIdx = 0;
-            var cbFam = new Dropdown(fams, famIdx, p, 280) { Height = 34 };
-            cbFam.Font = F(13.5f);
-            cbFam.ItemFont = i => GoogleFonts.CreateFont(fams[i], 13.5f, false);
-            cbFam.SelectedIndexChanged += (_, _) =>
+            _fontCombo = new Dropdown(fams, famIdx, p, 280) { Height = 34 };
+            _fontCombo.Font = F(13.5f);
+            _fontCombo.ItemFont = i => GoogleFonts.CreateFont(fams[i], 13.5f, false);
+            _fontCombo.SelectedIndexChanged += (_, _) =>
             {
                 if (_loading) return;
-                _app.Layout.SetFontFamily(pid, fams[cbFam.SelectedIndex]);
+                int? curPid = Pid;
+                string fam = fams[_fontCombo.SelectedIndex];
+                _app.Layout.SetFontFamily(curPid, fam);
                 _app.MarkEdited();
-                Rebuild();
+                _fontPreview?.SetFamily(fam);
+                UpdateFontInfo(curPid);
             };
-            AddRow(s, "Font", cbFam);
-            AddRow(s, "Preview", new FontPreview(fams[cbFam.SelectedIndex], p) { Height = 96, Width = Math.Max(200, s.Width - 250 - 6) });
-            AddRow(s, "Text size (%)", MkNum(_app.Layout.GetSettingsFontSize(pid), 50, 200, 5, v => { _app.Layout.SetSettingsFontSize(pid, (int)v); _app.MarkEdited(); }));
+            AddRow(s, "Font", _fontCombo);
+            _fontPreview = new FontPreview(fams[famIdx], p) { Height = 96, Width = Math.Max(200, s.Width - 250 - 6) };
+            AddRow(s, "Preview", _fontPreview);
+            _lblFontInfo = MkLabel("", p.Muted, 11.5f, false, s.Width - 8);
+            _lblFontInfo.Margin = new Padding(0, 2, 0, 2);
+            s.Stack.Controls.Add(_lblFontInfo);
+            UpdateFontInfo(pid);
+            _numTextSize = MkNum(_app.Layout.GetSettingsFontSize(pid), 50, 200, 5, v =>
+            {
+                int? curPid = Pid;
+                _app.Layout.SetSettingsFontSize(curPid, (int)v);
+                _app.MarkEdited();
+                UpdateFontInfo(curPid);
+            });
+            AddRow(s, "Text size (%)", _numTextSize);
             AddPara(s, "Text size range: 50% to 200%. The same value is sent to the tablet.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
@@ -943,16 +1274,28 @@ public sealed class SettingsView : UserControl
                     _headerPreview.Invalidate();
                 }
             }
-            void MoveItem(string token, int dir)
+            var orderRows = new List<TopBarOrderRow>();
+            void RefreshOrderRows()
             {
-                var list = _app.Layout.TopBarOrderList();
-                int idx = list.IndexOf(token);
+                for (int k = 0; k < orderRows.Count; k++)
+                {
+                    TopBarOrderRow row = orderRows[k];
+                    row.Pos.Text = Loc.T("Position ") + (k + 1);
+                    row.Name.Text = Loc.T(Model.TopBarItemLabel(row.Token));
+                    row.Left.Enabled = k > 0;
+                    row.Right.Enabled = k < orderRows.Count - 1;
+                }
+            }
+            void MoveItem(TopBarOrderRow row, int dir)
+            {
+                int idx = orderRows.IndexOf(row);
                 int j = idx + dir;
-                if (idx < 0 || j < 0 || j >= list.Count) return;
-                (list[idx], list[j]) = (list[j], list[idx]);
-                _app.Layout.TopBarOrder = string.Join(",", list);
+                if (idx < 0 || j < 0 || j >= orderRows.Count) return;
+                (orderRows[idx].Token, orderRows[j].Token) = (orderRows[j].Token, orderRows[idx].Token);
+                _app.Layout.TopBarOrder = string.Join(",", orderRows.Select(r => r.Token));
                 _app.MarkEdited();
-                Rebuild();
+                RefreshOrderRows();
+                RefreshPreview();
             }
             AddRow(s, "Height", MkNum(_app.Layout.TopBarHeight, 48, 110, 2, v => { _app.Layout.TopBarHeight = (int)v; _app.MarkEdited(); RefreshPreview(); }));
             AddRow(s, "Side padding", MkNum(_app.Layout.TopBarPadding, 8, 56, 2, v => { _app.Layout.TopBarPadding = (int)v; _app.MarkEdited(); RefreshPreview(); }));
@@ -985,10 +1328,16 @@ public sealed class SettingsView : UserControl
             for (int oi = 0; oi < orderList.Count; oi++)
             {
                 string token = orderList[oi];
+                var posRow = new Panel { Width = s.Width, Height = 36, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
+                var posLbl = new Label
+                {
+                    Text = Loc.T("Position ") + (oi + 1), AutoSize = false, Width = 250, Height = 34, TextAlign = ContentAlignment.MiddleLeft,
+                    ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f), Location = new Point(0, 1), AutoEllipsis = true,
+                };
                 var rowFlow = new FlowLayoutPanel
                 {
                     FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = false, Width = 260, Height = 34,
-                    BackColor = p.Card, Margin = new Padding(0), Padding = new Padding(0),
+                    BackColor = p.Card, Margin = new Padding(0), Padding = new Padding(0), Location = new Point(250, 1),
                 };
                 var lblItem = MkLabel(Loc.T(Model.TopBarItemLabel(token)), p.Text, 12.5f, true);
                 lblItem.AutoSize = false;
@@ -996,16 +1345,22 @@ public sealed class SettingsView : UserControl
                 lblItem.Height = 32;
                 lblItem.TextAlign = ContentAlignment.MiddleLeft;
                 lblItem.Margin = new Padding(0, 0, 8, 0);
-                var bLeft = MkBtn("◀", () => MoveItem(token, -1), "secondary", 40);
+                var entry = new TopBarOrderRow { Token = token, Pos = posLbl, Name = lblItem };
+                var bLeft = MkBtn("◀", () => MoveItem(entry, -1), "secondary", 40);
                 bLeft.Enabled = oi > 0;
                 bLeft.Margin = new Padding(0, 0, 6, 0);
-                var bRight = MkBtn("▶", () => MoveItem(token, 1), "secondary", 40);
+                var bRight = MkBtn("▶", () => MoveItem(entry, 1), "secondary", 40);
                 bRight.Enabled = oi < orderList.Count - 1;
                 bRight.Margin = new Padding(0, 0, 0, 0);
+                entry.Left = bLeft;
+                entry.Right = bRight;
                 rowFlow.Controls.Add(lblItem);
                 rowFlow.Controls.Add(bLeft);
                 rowFlow.Controls.Add(bRight);
-                AddRow(s, Loc.T("Position ") + (oi + 1), rowFlow);
+                posRow.Controls.Add(posLbl);
+                posRow.Controls.Add(rowFlow);
+                s.Stack.Controls.Add(posRow);
+                orderRows.Add(entry);
             }
             FinishSection(s, ref y);
         }
@@ -1013,9 +1368,196 @@ public sealed class SettingsView : UserControl
 
     // ── Cards ────────────────────────────────────────────────────────────────
 
+    private PageDef CurrentCardsPage() => _app.Layout.FindPage(Pid, _app.CardsPageId);
+
+    private void UpdatePageChips()
+    {
+        int? pid = Pid;
+        string def = _app.Layout.GetDefaultPageId(pid);
+        foreach (var (id, btn) in _pageChips)
+        {
+            if (btn == null || btn.IsDisposed) continue;
+            PageDef pg = _app.Layout.FindPage(pid, id);
+            btn.Kind = id == _app.CardsPageId ? "tonal" : "secondary";
+            string label = (id == def ? "★ " : "") + Loc.T(pg?.Name ?? "");
+            if (btn.Text != label)
+            {
+                btn.Text = label;
+                btn.Width = UiButton.Measure(label, btn.Font);
+            }
+        }
+    }
+
+    private void UpdatePageActionButtons()
+    {
+        int? pid = Pid;
+        PageDef pg = CurrentCardsPage();
+        if (pg == null) return;
+        string def = _app.Layout.GetDefaultPageId(pid);
+        if (_btnPageDefault != null) _btnPageDefault.Visible = pg.Id == def;
+        if (_btnPageSetDefault != null) _btnPageSetDefault.Visible = pg.Id != def;
+        if (_btnPageDelete != null) _btnPageDelete.Visible = _app.Layout.PagesOf(pid).Count > 1;
+        _pageActionFlow?.PerformLayout();
+    }
+
+    private void SelectCardsPage(string pageId)
+    {
+        if (string.IsNullOrEmpty(pageId)) return;
+        _app.CardsPageId = pageId;
+        if (_app.SettingsTab != 2 || _tbPageName == null || _lblPageTitle == null)
+        {
+            Rebuild();
+            return;
+        }
+        PageDef pg = CurrentCardsPage();
+        if (pg == null) { Rebuild(); return; }
+        _loading = true;
+        try { _tbPageName.Text = Loc.T(pg.Name); } finally { _loading = false; }
+        _lblPageTitle.Text = Loc.T("Selected page: ") + Loc.T(pg.Name);
+        UpdatePageActionButtons();
+        UpdatePageChips();
+        RefreshCardsListSection();
+    }
+
+    private void SetDefaultCardsPage()
+    {
+        PageDef pg = CurrentCardsPage();
+        if (pg == null) return;
+        _app.Layout.SetDefaultPageId(Pid, pg.Id);
+        _app.MarkEdited();
+        UpdatePageActionButtons();
+        UpdatePageChips();
+    }
+
+    private void DeleteCardsPage()
+    {
+        int? pid = Pid;
+        PageDef active = CurrentCardsPage();
+        if (active == null) return;
+        var pages = _app.Layout.PagesOf(pid);
+        var res = MessageBox.Show(this, string.Format(Loc.T("Delete \"{0}\"?\n\nCards on this page will move to the default page."), active.Name), Loc.T("Delete page"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+        if (res != DialogResult.OK) return;
+        string def = _app.Layout.GetDefaultPageId(pid);
+        if (def == active.Id) def = pages.FirstOrDefault(pg => pg.Id != active.Id)?.Id ?? "";
+        foreach (CardSpec c in _app.Layout.CardsOf(pid)) if (c.PageId == active.Id) c.PageId = def;
+        pages.RemoveAll(pg => pg.Id == active.Id);
+        if (def.Length > 0) _app.Layout.SetDefaultPageId(pid, def);
+        _app.CardsPageId = def;
+        _app.MarkEdited();
+        Rebuild();
+    }
+
+    private Sec BuildCardsListSection(ref int y, int? pid, string pageId)
+    {
+        Sec s = NewSection("Cards on this page", "Use the arrows to change the order in which cards fill the 12-column grid. Edit opens the full card editor.", y);
+        Pal p = s.P;
+        List<int> idxs = _app.Layout.CardsForPage(pid, pageId);
+        if (idxs.Count == 0) AddPara(s, "No cards on this page yet. Add a card above, or select another page.", p.Muted, 12f);
+        for (int pos = 0; pos < idxs.Count; pos++)
+        {
+            int ci = idxs[pos];
+            CardSpec card = _app.Layout.CardsOf(pid)[ci];
+            string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : DashCanvas.CleanText(card.Title))}";
+            string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}  ·  {card.Charts.Count} {Loc.T("charts")}  ·  {card.Sensors.Count} {Loc.T("sensors")}";
+            var row = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
+            var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 314, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
+            var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 314, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
+            row.Controls.Add(l1); row.Controls.Add(l2);
+            int rx = s.Width - 306;
+            string cardId = card.Id;
+            int capturedPos = pos;
+            var bEdit = MkBtn("Edit", () => _app.OpenCardEditor(cardId, true), "primary", 86); bEdit.Location = new Point(rx, 6); rx += 90;
+            var bUp = MkBtn("▲", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos - 1); _app.StructureChanged(); }, "secondary", 34); bUp.Location = new Point(rx, 6); bUp.Enabled = pos > 0; rx += 38;
+            var bDown = MkBtn("▼", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos + 1); _app.StructureChanged(); }, "secondary", 34); bDown.Location = new Point(rx, 6); bDown.Enabled = pos + 1 < idxs.Count; rx += 38;
+            var bDel = MkBtn("✕", () =>
+            {
+                var res = MessageBox.Show(this, string.Format(Loc.T("Remove \"{0}\" from this dashboard?"), string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : card.Title), Loc.T("Delete card"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                if (res != DialogResult.OK) return;
+                _app.Layout.CardsOf(pid).RemoveAll(c => c.Id == cardId);
+                _app.StructureChanged();
+            }, "danger", 34); bDel.Location = new Point(rx, 6);
+            row.Controls.Add(bEdit); row.Controls.Add(bUp); row.Controls.Add(bDown); row.Controls.Add(bDel);
+            s.Stack.Controls.Add(row);
+        }
+        FinishSection(s, ref y);
+        return s;
+    }
+
+    private void RefreshCardsListSection()
+    {
+        if (!_cardsListBuilt || _cardsListSec == null || _cardsListSec.Panel == null || _cardsListSec.Panel.IsDisposed) return;
+        bool wasInPlace = _inPlaceUpdate;
+        _inPlaceUpdate = true;
+        try
+        {
+            Control old = _cardsListSec.Panel;
+            _content.Controls.Remove(old);
+            old.Dispose();
+            int y = _cardsListY;
+            _cardsListSec = BuildCardsListSection(ref y, Pid, _app.CardsPageId);
+            _content.PerformLayout();
+        }
+        finally { _inPlaceUpdate = wasInPlace; }
+    }
+
+    private void RefreshCardsBody()
+    {
+        if (_app.SettingsTab != 2 || !_cardsBodyBuilt || _cardsSelectorPanel == null || _cardsSelectorPanel.IsDisposed)
+        {
+            Rebuild();
+            return;
+        }
+        bool redraw = _content.IsHandleCreated && _content.Visible;
+        int keepScroll = Math.Max(0, -_content.AutoScrollPosition.Y);
+        bool wasInPlace = _inPlaceUpdate;
+        _inPlaceUpdate = true;
+        _content.SuspendLayout();
+        try
+        {
+            if (redraw) SendMessage(_content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            foreach (Control c in _content.Controls.Cast<Control>().ToList())
+            {
+                if (c == _cardsSelectorPanel) continue;
+                _content.Controls.Remove(c);
+                c.Dispose();
+            }
+            _pageChips.Clear();
+            _tbPageName = null;
+            _lblPageTitle = null;
+            _btnPageDefault = _btnPageSetDefault = _btnPageDelete = null;
+            _pageActionFlow = null;
+            _cardsListSec = null;
+            _cardsListY = 0;
+            _cardsListBuilt = false;
+            ApplyPaletteInPlace();
+            int y = _cardsBodyY;
+            BuildCardsBody(ref y);
+        }
+        finally
+        {
+            _content.ResumeLayout(true);
+            if (keepScroll > 0) _content.AutoScrollPosition = new Point(0, keepScroll);
+            if (redraw && _content.IsHandleCreated)
+            {
+                SendMessage(_content.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                _content.Invalidate(true);
+                _content.Update();
+            }
+            _inPlaceUpdate = wasInPlace;
+        }
+    }
+
     private void BuildCards(ref int y)
     {
-        AddDashboardSelector(ref y);
+        Sec dash = AddDashboardSelector(ref y);
+        _cardsSelectorPanel = dash.Panel;
+        _cardsBodyY = y;
+        _cardsBodyBuilt = true;
+        BuildCardsBody(ref y);
+    }
+
+    private void BuildCardsBody(ref int y)
+    {
         Pal p = P;
         int? pid = Pid;
         var pages = _app.Layout.PagesOf(pid);
@@ -1032,8 +1574,10 @@ public sealed class SettingsView : UserControl
             foreach (PageDef pg in pages)
             {
                 string label = (pg.Id == defaultPage ? "★ " : "") + Loc.T(pg.Name);
-                PageDef captured = pg;
-                fl.Controls.Add(MkBtn(label, () => { _app.CardsPageId = captured.Id; Rebuild(); }, pg.Id == pageId ? "tonal" : "secondary"));
+                string capturedId = pg.Id;
+                var b = MkBtn(label, () => SelectCardsPage(capturedId), pg.Id == pageId ? "tonal" : "secondary");
+                _pageChips.Add((pg.Id, b));
+                fl.Controls.Add(b);
             }
             s.Stack.Controls.Add(fl);
             AddFlow(s, MkBtn("+ Add page", () =>
@@ -1050,42 +1594,45 @@ public sealed class SettingsView : UserControl
         PageDef active = _app.Layout.FindPage(pid, pageId);
         if (active != null)
         {
-            PageDef activeCopy = active;
             bool isDefault = active.Id == defaultPage;
             Sec s = NewSection(Loc.T("Selected page: ") + Loc.T(active.Name), null, y);
-            var tbName = MkText(Loc.T(active.Name), 280, "Page name");
-            tbName.TextChanged += (_, _) =>
+            _lblPageTitle = s.Title;
+            _tbPageName = MkText(Loc.T(active.Name), 280, "Page name");
+            _tbPageName.TextChanged += (_, _) =>
             {
                 if (_loading) return;
-                string v = tbName.Text.Trim();
-                if (v.Length > 0) { activeCopy.Name = v; _app.MarkEdited(); }
-            };
-            AddRow(s, "Page name", tbName);
-            var btns = new List<Control>();
-            if (isDefault) btns.Add(MkBtn("★ Default page", () => { }, "tonal"));
-            else btns.Add(MkBtn("Set as default", () => { _app.Layout.SetDefaultPageId(pid, activeCopy.Id); _app.MarkEdited(); Rebuild(); }, "secondary"));
-            if (pages.Count > 1)
-            {
-                btns.Add(MkBtn("Delete page", () =>
+                PageDef cur = CurrentCardsPage();
+                if (cur == null) return;
+                string v = _tbPageName.Text.Trim();
+                if (v.Length > 0)
                 {
-                    var res = MessageBox.Show(this, string.Format(Loc.T("Delete \"{0}\"?\n\nCards on this page will move to the default page."), activeCopy.Name), Loc.T("Delete page"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                    if (res != DialogResult.OK) return;
-                    string def = _app.Layout.GetDefaultPageId(pid);
-                    if (def == activeCopy.Id) def = pages.FirstOrDefault(pg => pg.Id != activeCopy.Id)?.Id ?? "";
-                    foreach (CardSpec c in _app.Layout.CardsOf(pid)) if (c.PageId == activeCopy.Id) c.PageId = def;
-                    _app.Layout.PagesOf(pid).RemoveAll(pg => pg.Id == activeCopy.Id);
-                    if (def.Length > 0) _app.Layout.SetDefaultPageId(pid, def);
-                    _app.CardsPageId = def;
+                    cur.Name = v;
                     _app.MarkEdited();
-                    Rebuild();
-                }, "danger"));
-            }
-            AddFlow(s, btns.ToArray());
+                    if (_lblPageTitle != null) _lblPageTitle.Text = Loc.T("Selected page: ") + Loc.T(cur.Name);
+                    UpdatePageChips();
+                }
+            };
+            AddRow(s, "Page name", _tbPageName);
+            _pageActionFlow = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Width = s.Width, BackColor = p.Card, Margin = new Padding(0, 4, 0, 2), Padding = new Padding(0),
+            };
+            _btnPageDefault = MkBtn("★ Default page", () => { }, "tonal");
+            _btnPageDefault.Visible = isDefault;
+            _btnPageSetDefault = MkBtn("Set as default", SetDefaultCardsPage, "secondary");
+            _btnPageSetDefault.Visible = !isDefault;
+            _btnPageDelete = MkBtn("Delete page", DeleteCardsPage, "danger");
+            _btnPageDelete.Visible = pages.Count > 1;
+            _pageActionFlow.Controls.Add(_btnPageDefault);
+            _pageActionFlow.Controls.Add(_btnPageSetDefault);
+            _pageActionFlow.Controls.Add(_btnPageDelete);
+            s.Stack.Controls.Add(_pageActionFlow);
             AddDivider(s);
             AddRow(s, "Auto-rotate pages every (seconds, 0 = off)", MkNum(_app.Layout.GetPageRotateSec(pid), 0, 3600, 5, v =>
             {
                 int val = v == 0 ? 0 : Math.Max((int)v, 5);
-                _app.Layout.SetPageRotateSec(pid, val);
+                _app.Layout.SetPageRotateSec(Pid, val);
                 _app.MarkEdited();
             }));
             AddPara(s, "Auto-rotation moves to the next page after the given number of seconds. Values below 5 seconds are raised to 5.", p.Muted, 11f);
@@ -1094,60 +1641,220 @@ public sealed class SettingsView : UserControl
         // Add cards
         {
             Sec s = NewSection("Add cards", "New cards are added to the selected page. Open the card editor to choose sensors, charts, layout and colors.", y);
-            string currentPage = pageId;
             AddFlow(s, MkBtn("+ Add Card", () =>
             {
-                if (_app.Layout.PagesOf(pid).Count == 0)
+                int? pidNow = Pid;
+                var pagesNow = _app.Layout.PagesOf(pidNow);
+                string pgid = _app.CardsPageId;
+                if (_app.Layout.FindPage(pidNow, pgid) == null)
                 {
-                    string pgid = Model.NewId("page_");
-                    _app.Layout.PagesOf(pid).Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
-                    _app.Layout.SetDefaultPageId(pid, pgid);
-                    currentPage = pgid;
+                    pgid = pagesNow.Count == 0 ? Model.NewId("page_") : _app.Layout.GetDefaultPageId(pidNow);
+                    if (pagesNow.Count == 0)
+                    {
+                        pagesNow.Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
+                        _app.Layout.SetDefaultPageId(pidNow, pgid);
+                    }
                     _app.CardsPageId = pgid;
                 }
-                CardSpec card = CardSpec.NewAdded(currentPage);
-                _app.Layout.CardsOf(pid).Add(card);
+                CardSpec card = CardSpec.NewAdded(pgid);
+                _app.Layout.CardsOf(pidNow).Add(card);
                 _app.MarkEdited();
                 _app.OpenCardEditor(card.Id, true);
             }, "primary"));
             FinishSection(s, ref y);
         }
         // Cards list
-        {
-            Sec s = NewSection("Cards on this page", "Use the arrows to change the order in which cards fill the 12-column grid. Edit opens the full card editor.", y);
-            List<int> idxs = _app.Layout.CardsForPage(pid, pageId);
-            if (idxs.Count == 0) AddPara(s, "No cards on this page yet. Add a card above, or select another page.", p.Muted, 12f);
-            for (int pos = 0; pos < idxs.Count; pos++)
-            {
-                int ci = idxs[pos];
-                CardSpec card = _app.Layout.CardsOf(pid)[ci];
-                string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : DashCanvas.CleanText(card.Title))}";
-                string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}  ·  {card.Charts.Count} {Loc.T("charts")}  ·  {card.Sensors.Count} {Loc.T("sensors")}";
-                var row = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
-                var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 314, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
-                var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 314, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
-                row.Controls.Add(l1); row.Controls.Add(l2);
-                int rx = s.Width - 306;
-                string cardId = card.Id;
-                int capturedPos = pos;
-                var bEdit = MkBtn("Edit", () => _app.OpenCardEditor(cardId, true), "primary", 86); bEdit.Location = new Point(rx, 6); rx += 90;
-                var bUp = MkBtn("▲", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos - 1); _app.StructureChanged(); }, "secondary", 34); bUp.Location = new Point(rx, 6); bUp.Enabled = pos > 0; rx += 38;
-                var bDown = MkBtn("▼", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos + 1); _app.StructureChanged(); }, "secondary", 34); bDown.Location = new Point(rx, 6); bDown.Enabled = pos + 1 < idxs.Count; rx += 38;
-                var bDel = MkBtn("✕", () =>
-                {
-                    var res = MessageBox.Show(this, string.Format(Loc.T("Remove \"{0}\" from this dashboard?"), string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : card.Title), Loc.T("Delete card"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                    if (res != DialogResult.OK) return;
-                    _app.Layout.CardsOf(pid).RemoveAll(c => c.Id == cardId);
-                    _app.StructureChanged();
-                }, "danger", 34); bDel.Location = new Point(rx, 6);
-                row.Controls.Add(bEdit); row.Controls.Add(bUp); row.Controls.Add(bDown); row.Controls.Add(bDel);
-                s.Stack.Controls.Add(row);
-            }
-            FinishSection(s, ref y);
-        }
+        _cardsListY = y;
+        _cardsListSec = BuildCardsListSection(ref y, pid, pageId);
+        _cardsListBuilt = true;
     }
 
     // ── Game profiles ────────────────────────────────────────────────────────
+
+    private string ProfileRowText(Profile pr)
+    {
+        string match = string.IsNullOrEmpty(pr.Match) ? Loc.T("no executable") : pr.Match;
+        return $"{DashCanvas.CleanText(pr.Name)}  ·  {pr.Cards.Count} {Loc.T("cards")}  ·  {Loc.T("exe: ")}{match}";
+    }
+
+    private void RefreshProfileRows()
+    {
+        Pal p = P;
+        string selId = _app.EditPid ?? "";
+        foreach (var (id, lbl, btn) in _profileRows)
+        {
+            if (lbl == null || lbl.IsDisposed) continue;
+            Profile pr = _app.Layout.Profiles.FirstOrDefault(x => x.Id == id);
+            if (pr == null) continue;
+            bool active = selId.Length > 0 && id == selId;
+            lbl.Text = ProfileRowText(pr);
+            lbl.ForeColor = active ? p.Accent : p.Text;
+            lbl.Font = F(12.5f, active);
+            if (btn != null && !btn.IsDisposed)
+            {
+                btn.Kind = active ? "tonal" : "secondary";
+                btn.Text = Loc.T(active ? "Selected" : "Select");
+            }
+        }
+    }
+
+    private void RefreshProfileRowText(string profileId)
+    {
+        Profile pr = _app.Layout.Profiles.FirstOrDefault(x => x.Id == profileId);
+        if (pr == null) return;
+        foreach (var (id, lbl, _) in _profileRows)
+        {
+            if (id == profileId && lbl != null && !lbl.IsDisposed) lbl.Text = ProfileRowText(pr);
+        }
+    }
+
+    private void SelectProfile(string profileId)
+    {
+        if (_app.EditPid == profileId) return;
+        _app.EditPid = profileId;
+        _app.CardsPageId = "";
+        if (_app.PreviewPid != "auto") _app.PreviewPid = profileId;
+        ApplyPaletteInPlace();
+        RefreshProfileRows();
+        RefreshProfilesTail();
+    }
+
+    private void RefreshProfilesTail()
+    {
+        if (_app.SettingsTab != 3 || !_profilesTailBuilt) return;
+        bool redraw = _content.IsHandleCreated && _content.Visible;
+        int keepScroll = Math.Max(0, -_content.AutoScrollPosition.Y);
+        bool wasInPlace = _inPlaceUpdate;
+        _inPlaceUpdate = true;
+        _content.SuspendLayout();
+        try
+        {
+            if (redraw) SendMessage(_content.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            foreach (Control c in _profilesTailPanels.ToList())
+            {
+                _content.Controls.Remove(c);
+                c.Dispose();
+            }
+            _profilesTailPanels.Clear();
+            _lblSelectedProfileTitle = null;
+            int y = _profilesTailY;
+            BuildProfilesTail(ref y);
+        }
+        finally
+        {
+            _content.ResumeLayout(true);
+            if (keepScroll > 0) _content.AutoScrollPosition = new Point(0, keepScroll);
+            if (redraw && _content.IsHandleCreated)
+            {
+                SendMessage(_content.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                _content.Invalidate(true);
+                _content.Update();
+            }
+            _inPlaceUpdate = wasInPlace;
+        }
+    }
+
+    private void BuildProfilesTail(ref int y)
+    {
+        Pal p = P;
+        if (Pid.HasValue)
+        {
+            Profile pr = _app.Layout.Profiles[Pid.Value];
+            string profileId = pr.Id;
+            Sec s = NewSection(Loc.T("Selected profile: ") + DashCanvas.CleanText(pr.Name), null, y);
+            _lblSelectedProfileTitle = s.Title;
+            _profilesTailPanels.Add(s.Panel);
+            var tbName = MkText(pr.Name, 280, "Profile name");
+            tbName.TextChanged += (_, _) =>
+            {
+                if (_loading) return;
+                string v = tbName.Text.Trim();
+                if (v.Length > 0)
+                {
+                    pr.Name = v;
+                    _app.MarkEdited();
+                    RefreshProfileRowText(profileId);
+                    if (_lblSelectedProfileTitle != null) _lblSelectedProfileTitle.Text = Loc.T("Selected profile: ") + DashCanvas.CleanText(pr.Name);
+                }
+            };
+            AddRow(s, "Name", tbName);
+            var tbMatch = MkText(pr.Match, 280, "game.exe, game name");
+            tbMatch.TextChanged += (_, _) =>
+            {
+                if (_loading) return;
+                pr.Match = tbMatch.Text.Trim();
+                _app.MarkEdited();
+                RefreshProfileRowText(profileId);
+            };
+            AddRow(s, "Match (game name or process)", tbMatch);
+            var appItems = new List<string> { Loc.T("— Choose a running app —") };
+            foreach (string gm in _app.Games.Games) if (!appItems.Contains(gm, StringComparer.OrdinalIgnoreCase)) appItems.Add(gm);
+            if (!string.IsNullOrEmpty(pr.Match) && !appItems.Contains(pr.Match, StringComparer.OrdinalIgnoreCase)) appItems.Add(pr.Match);
+            int appSel = 0;
+            for (int i = 1; i < appItems.Count; i++) if (string.Equals(appItems[i], pr.Match, StringComparison.OrdinalIgnoreCase)) { appSel = i; break; }
+            var cbApp = MkCombo(appItems.ToArray(), appSel, i =>
+            {
+                if (i <= 0) return;
+                pr.Match = appItems[i];
+                tbMatch.Text = pr.Match;
+                _app.MarkEdited();
+                RefreshProfileRowText(profileId);
+            }, 300);
+            AddRow(s, "Running app", cbApp);
+            AddFlow(s,
+                MkBtn("Browse executable…", () =>
+                {
+                    using var dlg = new OpenFileDialog { Title = Loc.T("Choose game executable"), Filter = Loc.T("Programs (*.exe)|*.exe|All files|*.*") };
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    pr.Match = Path.GetFileName(dlg.FileName);
+                    tbMatch.Text = pr.Match;
+                    _app.MarkEdited();
+                    RefreshProfileRowText(profileId);
+                    if (!appItems.Contains(pr.Match, StringComparer.OrdinalIgnoreCase)) appItems.Add(pr.Match);
+                    bool was = _loading;
+                    _loading = true;
+                    try { cbApp.SetItems(appItems.ToArray(), appItems.Count - 1); } finally { _loading = was; }
+                }, "secondary"),
+                MkBtn("Refresh running apps", () => { _needGamesRebuild = true; _app.RequestGames(); RefreshGames(); }, "tonal"));
+            AddPara(s, "The profile opens automatically when the running fullscreen process matches this executable or name (comma separated values are allowed). RTSS reports the fullscreen app.", p.Muted, 11f);
+            AddFlow(s,
+                MkBtn("Copy main look", () => { _app.Layout.CopyLookTo(pr); _app.MarkEdited(); ApplyPaletteInPlace(); }, "tonal"),
+                MkBtn("Edit cards", () => { _app.CardsPageId = ""; _app.ShowSettings(2); }, "secondary"),
+                MkBtn("Delete profile", () =>
+                {
+                    var res = MessageBox.Show(this, string.Format(Loc.T("Delete profile \"{0}\" and its cards?"), pr.Name), Loc.T("Delete profile"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    if (res != DialogResult.OK) return;
+                    _app.Layout.Profiles.RemoveAll(x => x.Id == profileId);
+                    _app.EditPid = "";
+                    if (_app.PreviewPid == profileId) _app.PreviewPid = "auto";
+                    _app.MarkEdited();
+                    _app.UpdateTopBar(true);
+                    Rebuild();
+                }, "danger"));
+            FinishSection(s, ref y);
+        }
+        {
+            Sec s = NewSection("Add game profile", "Creates a new dashboard with one page named Main and the same look as the main dashboard. Choose its game in the profile list.", y);
+            _profilesTailPanels.Add(s.Panel);
+            AddFlow(s, MkBtn("+ Add game profile", () =>
+            {
+                Profile pnew = Profile.NewAdded(_app.Layout.Profiles.Count + 1);
+                _app.Layout.CopyLookTo(pnew);
+                if (pnew.Pages.Count == 0)
+                {
+                    string pgid = Model.NewId("page_");
+                    pnew.Pages.Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
+                    pnew.DefaultPageId = pgid;
+                }
+                _app.Layout.Profiles.Add(pnew);
+                _app.EditPid = pnew.Id;
+                _app.CardsPageId = "";
+                _app.MarkEdited();
+                Rebuild();
+            }, "primary"));
+            FinishSection(s, ref y);
+        }
+    }
 
     private void BuildProfiles(ref int y)
     {
@@ -1176,107 +1883,28 @@ public sealed class SettingsView : UserControl
                 foreach (Profile pr in _app.Layout.Profiles)
                 {
                     string pidStr = pr.Id;
-                    string match = string.IsNullOrEmpty(pr.Match) ? Loc.T("no executable") : pr.Match;
                     var row = new Panel { Width = s.Width, Height = 42, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
                     bool active = sel != null && sel.Id == pr.Id;
                     var l = new Label
                     {
-                        Text = $"{DashCanvas.CleanText(pr.Name)}  ·  {pr.Cards.Count} {Loc.T("cards")}  ·  {Loc.T("exe: ")}{match}",
+                        Text = ProfileRowText(pr),
                         AutoSize = false, Width = s.Width - 250, Height = 34, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
                         ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = F(12.5f, active), AutoEllipsis = true,
                     };
-                    var bSel = MkBtn(active ? "Selected" : "Select", () => { _app.EditPid = pidStr; _app.CardsPageId = ""; if (_app.PreviewPid != "auto") _app.PreviewPid = pidStr; Rebuild(); }, active ? "tonal" : "secondary", 86);
+                    var bSel = MkBtn(active ? "Selected" : "Select", () => SelectProfile(pidStr), active ? "tonal" : "secondary", 86);
                     bSel.Location = new Point(s.Width - 236, 4);
                     var bCards = MkBtn("Edit cards", () => { _app.EditPid = pidStr; _app.CardsPageId = ""; _app.ShowSettings(2); }, "secondary", 130);
                     bCards.Location = new Point(s.Width - 146, 4);
                     row.Controls.Add(l); row.Controls.Add(bSel); row.Controls.Add(bCards);
                     s.Stack.Controls.Add(row);
+                    _profileRows.Add((pidStr, l, bSel));
                 }
             }
             FinishSection(s, ref y);
         }
-        if (Pid.HasValue)
-        {
-            Profile pr = _app.Layout.Profiles[Pid.Value];
-            string profileId = pr.Id;
-            Sec s = NewSection(Loc.T("Selected profile: ") + DashCanvas.CleanText(pr.Name), null, y);
-            var tbName = MkText(pr.Name, 280, "Profile name");
-            tbName.TextChanged += (_, _) =>
-            {
-                if (_loading) return;
-                string v = tbName.Text.Trim();
-                if (v.Length > 0) { pr.Name = v; _app.MarkEdited(); }
-            };
-            AddRow(s, "Name", tbName);
-            var tbMatch = MkText(pr.Match, 280, "game.exe, game name");
-            tbMatch.TextChanged += (_, _) =>
-            {
-                if (_loading) return;
-                pr.Match = tbMatch.Text.Trim();
-                _app.MarkEdited();
-            };
-            AddRow(s, "Match (game name or process)", tbMatch);
-            var appItems = new List<string> { Loc.T("— Choose a running app —") };
-            foreach (string gm in _app.Games.Games) if (!appItems.Contains(gm, StringComparer.OrdinalIgnoreCase)) appItems.Add(gm);
-            if (!string.IsNullOrEmpty(pr.Match) && !appItems.Contains(pr.Match, StringComparer.OrdinalIgnoreCase)) appItems.Add(pr.Match);
-            int appSel = 0;
-            for (int i = 1; i < appItems.Count; i++) if (string.Equals(appItems[i], pr.Match, StringComparison.OrdinalIgnoreCase)) { appSel = i; break; }
-            var cbApp = MkCombo(appItems.ToArray(), appSel, i =>
-            {
-                if (i <= 0) return;
-                pr.Match = appItems[i];
-                tbMatch.Text = pr.Match;
-                _app.MarkEdited();
-            }, 300);
-            AddRow(s, "Running app", cbApp);
-            AddFlow(s,
-                MkBtn("Browse executable…", () =>
-                {
-                    using var dlg = new OpenFileDialog { Title = Loc.T("Choose game executable"), Filter = Loc.T("Programs (*.exe)|*.exe|All files|*.*") };
-                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-                    pr.Match = Path.GetFileName(dlg.FileName);
-                    tbMatch.Text = pr.Match;
-                    _app.MarkEdited();
-                    Rebuild();
-                }, "secondary"),
-                MkBtn("Refresh running apps", () => { _needGamesRebuild = true; _app.RequestGames(); RefreshGames(); }, "tonal"));
-            AddPara(s, "The profile opens automatically when the running fullscreen process matches this executable or name (comma separated values are allowed). RTSS reports the fullscreen app.", p.Muted, 11f);
-            AddFlow(s,
-                MkBtn("Copy main look", () => { _app.Layout.CopyLookTo(pr); _app.MarkEdited(); Rebuild(); }, "tonal"),
-                MkBtn("Edit cards", () => { _app.CardsPageId = ""; _app.ShowSettings(2); }, "secondary"),
-                MkBtn("Delete profile", () =>
-                {
-                    var res = MessageBox.Show(this, string.Format(Loc.T("Delete profile \"{0}\" and its cards?"), pr.Name), Loc.T("Delete profile"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
-                    if (res != DialogResult.OK) return;
-                    _app.Layout.Profiles.RemoveAll(x => x.Id == profileId);
-                    _app.EditPid = "";
-                    if (_app.PreviewPid == profileId) _app.PreviewPid = "auto";
-                    _app.MarkEdited();
-                    _app.UpdateTopBar(true);
-                    Rebuild();
-                }, "danger"));
-            FinishSection(s, ref y);
-        }
-        {
-            Sec s = NewSection("Add game profile", "Creates a new dashboard with one page named Main and the same look as the main dashboard. Choose its game in the profile list.", y);
-            AddFlow(s, MkBtn("+ Add game profile", () =>
-            {
-                Profile pnew = Profile.NewAdded(_app.Layout.Profiles.Count + 1);
-                _app.Layout.CopyLookTo(pnew);
-                if (pnew.Pages.Count == 0)
-                {
-                    string pgid = Model.NewId("page_");
-                    pnew.Pages.Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
-                    pnew.DefaultPageId = pgid;
-                }
-                _app.Layout.Profiles.Add(pnew);
-                _app.EditPid = pnew.Id;
-                _app.CardsPageId = "";
-                _app.MarkEdited();
-                Rebuild();
-            }, "primary"));
-            FinishSection(s, ref y);
-        }
+        _profilesTailY = y;
+        _profilesTailBuilt = true;
+        BuildProfilesTail(ref y);
         RefreshGames();
     }
 

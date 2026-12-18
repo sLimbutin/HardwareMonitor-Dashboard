@@ -7,9 +7,9 @@
     <Nullable>disable</Nullable>
     <AssemblyName>HardwareMonitorCompanion</AssemblyName>
     <RootNamespace>HardwareMonitor</RootNamespace>
-    <Version>1.8.0</Version>
-    <AssemblyVersion>1.8.0.0</AssemblyVersion>
-    <FileVersion>1.8.0.0</FileVersion>
+    <Version>1.8.1</Version>
+    <AssemblyVersion>1.8.1.0</AssemblyVersion>
+    <FileVersion>1.8.1.0</FileVersion>
     <Product>Hardware Monitor</Product>
     <Company>Hardware Monitor</Company>
     <DebugType>none</DebugType>

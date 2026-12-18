@@ -8,7 +8,7 @@ namespace HardwareMonitor;
 
 internal static class Program
 {
-    private const string AppVersion = "1.8.0";
+    private static readonly string AppVersion = UpdateChecker.CurrentVersion();
 
     private sealed class Options
     {
@@ -22,6 +22,7 @@ internal static class Program
         public bool PrintSensors;
         public string CheckUpdateApi;
         public bool CheckUpdate;
+        public bool NoAutoUpdate;
         public bool Help;
         public bool Version;
     }
@@ -70,6 +71,9 @@ internal static class Program
                 case "--update-api":
                     o.CheckUpdateApi = Next();
                     break;
+                case "--no-auto-update":
+                    o.NoAutoUpdate = true;
+                    break;
                 case "--help":
                 case "-h":
                     o.Help = true;
@@ -98,7 +102,8 @@ internal static class Program
         Console.WriteLine("  --demo-game <name>      Game name shown in demo mode");
         Console.WriteLine("  --print-sensors         Read the local Linux sensors, print them and exit");
         Console.WriteLine("  --check-update          Check GitHub for a newer release and exit");
-        Console.WriteLine("  --update-api <url>      Use a custom release feed URL with --check-update");
+        Console.WriteLine("  --no-auto-update       Do not check for or install updates automatically at startup");
+        Console.WriteLine("  --update-api <url>      Use a custom release feed URL with --check-update or automatic updates");
         Console.WriteLine("  --exit-after <ms>       Stop after the given number of milliseconds");
         Console.WriteLine("  --version               Print the version and exit");
         Console.WriteLine("  --help                  Show this help");
@@ -278,6 +283,8 @@ internal static class Program
         {
             try { server.Stop(); } catch { }
         };
+        if (!o.DemoSensors && !o.ExitAfterMs.HasValue && !o.NoAutoUpdate && !LinuxUpdateInstaller.IsDisabledByEnv())
+            LinuxUpdateInstaller.Start(AppVersion, o.CheckUpdateApi, argv, () => stop.Set());
         try
         {
             using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>

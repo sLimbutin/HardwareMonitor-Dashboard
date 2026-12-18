@@ -125,12 +125,19 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
 
     private int TargetWidth() => Math.Max(420, _scroll.ClientSize.Width - 40);
 
-    public void Open(string cardId, string profileId)
+    public void Open(string cardId, string profileId, bool keepState = false)
     {
-        CardId = cardId ?? "";
-        _profileId = profileId ?? "";
-        _selChart = -1;
-        _selSensor = -1;
+        string nextCard = cardId ?? "";
+        string nextProfile = profileId ?? "";
+        bool same = nextCard == CardId && nextProfile == _profileId;
+        CardId = nextCard;
+        _profileId = nextProfile;
+        if (!keepState || !same)
+        {
+            _selChart = -1;
+            _selSensor = -1;
+            _scrollY = 0;
+        }
         _lastWidth = -1;
         Rebuild();
     }
@@ -270,7 +277,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         s.Panel.Height = prefH + 30;
         _y += s.Panel.Height + 12;
         _content.Height = _y + 8;
-        LayoutScroll();
+        if (!_inRebuild) LayoutScroll();
     }
 
     private void AddRow(Sec s, string label, Control c, int labelW = 190)
@@ -278,13 +285,17 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         Pal p = s.P;
         int h = Math.Max(34, c.Height + 6);
         var row = new Panel { Width = s.Width, Height = h, Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
+        string labelText = Loc.T(label);
+        Font lf = UiFonts.Get(12.5f);
+        int need = TextRenderer.MeasureText(labelText, lf).Width + 16;
+        int lw = Math.Min(Math.Max(labelW, need), Math.Max(labelW, s.Width - 110));
         var l = new Label
         {
-            Text = Loc.T(label), AutoSize = false, Width = labelW, Height = 32, TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f), Location = new Point(0, (h - 32) / 2),
+            Text = labelText, AutoSize = false, Width = lw, Height = 32, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            ForeColor = p.Text, BackColor = p.Card, Font = lf, Location = new Point(0, (h - 32) / 2),
         };
-        c.Location = new Point(labelW, Math.Max(0, (h - c.Height) / 2));
-        c.Width = Math.Min(c.Width, Math.Max(100, s.Width - labelW - 6));
+        c.Location = new Point(lw, Math.Max(0, (h - c.Height) / 2));
+        c.Width = Math.Min(c.Width, Math.Max(100, s.Width - lw - 6));
         row.Controls.Add(l); row.Controls.Add(c);
         s.Stack.Controls.Add(row);
     }
@@ -309,8 +320,12 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
 
     private Control FieldBox(string label, Control c)
     {
-        var p = new Panel { Width = c.Width + 8, Height = 56, Margin = new Padding(0, 0, 14, 0), BackColor = P.Card };
-        var l = new Label { Text = Loc.T(label), AutoSize = false, Width = c.Width + 8, Height = 20, ForeColor = P.Muted, BackColor = P.Card, Font = UiFonts.Get(11f, true), Location = new Point(0, 0) };
+        string text = Loc.T(label);
+        Font lf = UiFonts.Get(11f, true);
+        int tw = TextRenderer.MeasureText(text, lf, new Size(2000, 20), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width + 8;
+        int pw = Math.Max(c.Width + 8, tw + 8);
+        var p = new Panel { Width = pw, Height = 56, Margin = new Padding(0, 0, 14, 0), BackColor = P.Card };
+        var l = new Label { Text = text, AutoSize = false, Width = pw, Height = 20, ForeColor = P.Muted, BackColor = P.Card, Font = lf, Location = new Point(0, 0), AutoEllipsis = true };
         c.Location = new Point(0, 22);
         p.Controls.Add(l); p.Controls.Add(c);
         return p;
@@ -329,7 +344,6 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             _lastWidth = TargetWidth();
             _lastCatalogCount = _app.Sensors.Catalog.Count;
             _y = 14;
-            _scrollY = 0;
             _content.Top = 0;
             _content.SuspendLayout();
             foreach (Control c in _content.Controls.Cast<Control>().ToList()) c.Dispose();
@@ -365,6 +379,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             {
                 var s = NewSection("Card not found", "The card was removed or the layout changed. Go back and pick another card.");
                 FinishSection(s);
+                LayoutScroll();
                 return;
             }
             if (_selChart < 0 || _selChart >= card.Charts.Count) _selChart = card.Charts.Count > 0 ? 0 : -1;
@@ -420,15 +435,24 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         var list = _app.Sensors.Catalog
             .GroupBy(x => x.Id).Select(g => g.First())
             .OrderBy(x => x.Group, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(x => (x.Id, $"{x.Group.Trim()} · {x.Name}" + (string.IsNullOrEmpty(x.Unit) ? "" : $" ({x.Unit})")))
+            .Select(x =>
+            {
+                string name = (x.Name ?? "").Trim();
+                string group = (x.Group ?? "").Trim();
+                string unit = (x.Unit ?? "").Trim();
+                string label = name.Length > 0 ? name : group;
+                if (unit.Length > 0) label += $" ({unit})";
+                if (group.Length > 0 && name.Length > 0) label += $" · {group}";
+                return (x.Id, label);
+            })
             .ToList();
         return list;
     }
 
-    private Dropdown SensorCombo(string currentId, Action<string> changed, int width = 300)
+    private Dropdown SensorCombo(string currentId, Action<string> changed, int width = 300, string noneLabel = "— No sensor —")
     {
         var opts = SensorChoices();
-        var labels = new List<string> { "— No sensor —" };
+        var labels = new List<string> { Loc.T(noneLabel) };
         var ids = new List<string> { "" };
         labels.AddRange(opts.Select(o => o.label));
         ids.AddRange(opts.Select(o => o.id));
@@ -440,7 +464,14 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             sel = 1;
         }
         if (sel < 0) sel = 0;
-        return MkCombo(labels.ToArray(), sel, i => changed(ids[i]), width);
+        var cb = new Dropdown(labels.ToArray(), sel, P, width)
+        {
+            Searchable = true,
+            PopupMinWidth = 620,
+            SearchPlaceholder = Loc.T("Search sensors…"),
+        };
+        cb.SelectedIndexChanged += (_, _) => { if (!_loading) changed(ids[cb.SelectedIndex]); };
+        return cb;
     }
 
     private void BuildChartsSection(CardSpec card)
@@ -569,15 +600,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             DynamicColor dc = chart.DynamicColor;
             AddFlow(s, MkCheck("Enable dynamic color", dc.Enabled, v => { dc.Enabled = v; _app.MarkEdited(); }));
             AddRow(s, "Base color", MkColorBtn(string.IsNullOrEmpty(dc.BaseColor) ? chart.Color : dc.BaseColor, hx => { dc.BaseColor = hx; _app.MarkEdited(); }));
-            var opts = SensorChoices();
-            var labels = new List<string> { "— None —" };
-            var ids = new List<string> { "" };
-            labels.AddRange(opts.Select(o => o.label));
-            ids.AddRange(opts.Select(o => o.id));
-            int sel = ids.IndexOf(dc.ColorSensorId ?? "");
-            if (sel < 0 && !string.IsNullOrEmpty(dc.ColorSensorId)) { labels.Insert(1, Loc.T("Missing: ") + dc.ColorSensorId); ids.Insert(1, dc.ColorSensorId); sel = 1; }
-            if (sel < 0) sel = 0;
-            AddRow(s, "Color sensor", MkCombo(labels.ToArray(), sel, i => { dc.ColorSensorId = ids[i]; _app.MarkEdited(); }, 300));
+            AddRow(s, "Color sensor", SensorCombo(dc.ColorSensorId, id => { dc.ColorSensorId = id; _app.MarkEdited(); }, 300, "— None —"));
             int cci = Array.IndexOf(Model.CONVERTS, dc.ColorSensorConvert); if (cci < 0) cci = 0;
             AddRow(s, "Color sensor convert", MkCombo(Model.CONVERT_LABELS, cci, i => { dc.ColorSensorConvert = Model.CONVERTS[i]; _app.MarkEdited(); }, 200));
             BuildThresholds(s, dc.Thresholds);
