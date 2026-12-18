@@ -2,7 +2,7 @@ param([switch]$SkipBuild)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
-$version = "1.4.1"
+$version = "1.5.0"
 
 # 1. Publish the C# companion as a self-contained single-file Windows x64 app.
 $pub = Join-Path $here "companion\publish"

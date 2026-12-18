@@ -120,6 +120,8 @@ final class Layout {
     double chartTension = 0.8;
     String clockTimeFormat = "24";
     String clockDateFormat = "dmy_dot";
+    String clockStyle = "classic";
+    String weatherStyle = "inline";
     String defaultPageId = "page_main";
     boolean weatherEnabled = true;
     boolean kioskMode = false;
@@ -176,6 +178,12 @@ final class Layout {
             l.chartTension = clampD(dbl(o, "chartTension", 0.8), 0.0, 1.0);
             l.clockTimeFormat = str(o, "clockTimeFormat", "24");
             l.clockDateFormat = str(o, "clockDateFormat", "dmy_dot");
+            l.clockStyle = str(o, "clockStyle", "classic");
+            l.weatherStyle = str(o, "weatherStyle", "inline");
+            if (!l.clockStyle.equals("classic") && !l.clockStyle.equals("card") && !l.clockStyle.equals("minimal")
+                    && !l.clockStyle.equals("bold") && !l.clockStyle.equals("neon")) l.clockStyle = "classic";
+            if (!l.weatherStyle.equals("inline") && !l.weatherStyle.equals("compact") && !l.weatherStyle.equals("card")
+                    && !l.weatherStyle.equals("stacked") && !l.weatherStyle.equals("text")) l.weatherStyle = "inline";
             l.weatherEnabled = boolv(o, "weatherEnabled", true);
             l.kioskMode = boolv(o, "kioskMode", false);
             l.cardStyle = str(o, "cardStyle", "solid");

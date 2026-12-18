@@ -26,6 +26,7 @@ The companion app:
 - **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so the tablet shows the same background picture.
 - **Card editor** – edit a card's title, grid size, charts, sensors, colors, thresholds and more with a live card preview. The editor scrolls with the mouse wheel or the scrollbar, so all sensor settings and color rules are easy to reach.
 - **Google Fonts** – 52 Google Font families are built into the companion and tablet apps. Pick a font in Settings → Appearance with a live preview; old system font names map to matching Google fonts. Text size scales from 50% to 200%.
+- **Clock and weather styles** – pick a clock style (Classic, Card, Minimal, Bold accent, Neon) and a weather style (Inline, Compact, Card, Stacked, Text only) in Settings → Appearance. The tablet applies the same styles.
 - **Hidden sensors** – hide any sensor from the editor and from the tablet in Settings → Connection.
 - **Tablet sync** – the tablet polls the bridge for pending layouts and confirms them. The last tablet layout is stored in `tablet-layout.json`, the same file the old bridge used, so existing tablets keep working.
 - **Device detection and 1:1 match** – the Android app reads the tablet model, Android version and screen resolution and posts them to the bridge (`/api/v1/device`, saved in `device.json`). The companion sets the layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
@@ -87,7 +88,7 @@ Bridge HTTP routes: `/`, `/status`, `/api/v1/sensors` (also `/sensors`), `/api/v
 
 The tablet app in `android/` is a standard Android app written in Java. It uses only the Android framework (no NDK, no external libraries, no AndroidX) and draws the dashboard with the Android canvas.
 
-- Shows the dashboard from the bridge layout (pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock and an optional battery indicator) with the monitor-and-pulse launcher icon.
+- Shows the dashboard from the bridge layout (pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock and an optional battery indicator) with the monitor-and-pulse launcher icon. The header clock and weather use the styles selected in the companion.
 - **Full look support** – applies the theme colors, card style (solid, glass, liquid, HUD, material, outline), card transparency, background style (solid, gradient, glow, aurora, tonal, wallpaper image), font family (52 bundled Google Fonts), font size (50%–200%) and page rotation of the main dashboard and of each game profile. The custom wallpaper from the companion is downloaded and cached on the tablet.
 - **Tablet settings** – battery indicator, screensaver (large clock with pixel shift after the bridge has been offline for the set time, tap to wake), active / screensaver / night-schedule brightness, alert beep when a sensor crosses its alert threshold, and start on tablet boot.
 - **Connection status pill** – the pill at the top center of the header shows the connection status (Searching…, Connecting…, Connected · N sensors, No bridge). The pill is also the dashboard IP setting: tap it to open the small **Bridge connection** popup with the PC bridge address (IP:port), **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live connection status and the tablet device info.
@@ -97,7 +98,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.4.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.5.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -159,6 +160,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 
 ## Project status
 
+- **v1.5.0** – clock styles (Classic, Card, Minimal, Bold accent, Neon) and weather styles (Inline, Compact, Card, Stacked, Text only) in Settings → Appearance; the companion and tablet apps draw the selected styles.
 - **v1.4.1** – mouse wheel scrolling works over dropdown menus, the hidden sensors list, Settings and the Card Editor; dropdowns and the hidden sensors list have a draggable scrollbar.
 - **v1.4.0** – 52 Google Fonts with a live preview in the companion and tablet apps; font size range 50%–200%; theme previews and color swatches; larger Settings text; scrollable Card Editor.
 - **v1.3.0** – the companion app has a custom-drawn UI (dropdown menus, checkboxes, input and number boxes, color chips) with theme presets in a dropdown list; the tablet applies all dashboard and profile look settings plus the shared custom wallpaper; the connection pill moved to the top center of the screen; the tablet gets battery, screensaver, brightness schedule, alert beep and start-on-boot support; paint and network optimizations on both apps.

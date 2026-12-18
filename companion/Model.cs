@@ -196,6 +196,8 @@ public sealed class LayoutModel
     public double ChartTension = 0.4;
     public string ClockTimeFormat = "24";
     public string ClockDateFormat = "dmy_dot";
+    public string ClockStyle = "classic";
+    public string WeatherStyle = "inline";
     public bool BatteryEnabled;
     public bool WeatherEnabled = true;
     public bool ScreensaverEnabled = true;
@@ -255,6 +257,8 @@ public sealed class LayoutModel
         ChartTension = 0.4;
         ClockTimeFormat = "24";
         ClockDateFormat = "dmy_dot";
+        ClockStyle = "classic";
+        WeatherStyle = "inline";
         BatteryEnabled = false;
         WeatherEnabled = true;
         ScreensaverEnabled = true;
@@ -442,6 +446,8 @@ public sealed class LayoutModel
         BridgeIp = BridgeIp.TrimEnd('/');
         if (!Model.ValidCardStyle(CardStyle)) CardStyle = "solid";
         if (!Model.ValidBgStyle(BgStyle)) BgStyle = "solid";
+        if (Array.IndexOf(Model.CLOCK_STYLES, ClockStyle) < 0) ClockStyle = "classic";
+        if (Array.IndexOf(Model.WEATHER_STYLES, WeatherStyle) < 0) WeatherStyle = "inline";
         var baseCols = Model.PresetColors(Model.PRESETS[0]);
         for (int i = 0; i < Model.THEME_KEYS.Length; i++)
         {
@@ -564,6 +570,8 @@ public sealed class LayoutModel
         c.ChartTension = ChartTension;
         c.ClockTimeFormat = ClockTimeFormat;
         c.ClockDateFormat = ClockDateFormat;
+        c.ClockStyle = ClockStyle;
+        c.WeatherStyle = WeatherStyle;
         c.BatteryEnabled = BatteryEnabled;
         c.WeatherEnabled = WeatherEnabled;
         c.ScreensaverEnabled = ScreensaverEnabled;
@@ -685,6 +693,8 @@ public sealed class LayoutModel
         l.ChartTension = Model.JDouble(o, "chartTension", l.ChartTension);
         l.ClockTimeFormat = Model.JStr(o, "clockTimeFormat", l.ClockTimeFormat);
         l.ClockDateFormat = Model.JStr(o, "clockDateFormat", l.ClockDateFormat);
+        l.ClockStyle = Model.JStr(o, "clockStyle", l.ClockStyle);
+        l.WeatherStyle = Model.JStr(o, "weatherStyle", l.WeatherStyle);
         l.BatteryEnabled = Model.JBool(o, "batteryEnabled", l.BatteryEnabled);
         l.WeatherEnabled = Model.JBool(o, "weatherEnabled", l.WeatherEnabled);
         l.ScreensaverEnabled = Model.JBool(o, "screensaverEnabled", l.ScreensaverEnabled);
@@ -749,6 +759,8 @@ public sealed class LayoutModel
         o["chartTension"] = Model.JsonNumber(ChartTension);
         o["clockTimeFormat"] = ClockTimeFormat ?? "";
         o["clockDateFormat"] = ClockDateFormat ?? "";
+        o["clockStyle"] = ClockStyle ?? "";
+        o["weatherStyle"] = WeatherStyle ?? "";
         o["batteryEnabled"] = BatteryEnabled;
         o["weatherEnabled"] = WeatherEnabled;
         o["screensaverEnabled"] = ScreensaverEnabled;
@@ -825,6 +837,10 @@ public static class Model
     public static readonly string[] TIME_FORMAT_LABELS = { "24h — 14:05", "24h + seconds — 14:05:32", "12h — 02:05 PM", "12h + seconds — 02:05:32 PM" };
     public static readonly string[] DATE_FORMATS = { "dmy_dot", "dmy_slash", "mdy_slash", "ymd_dash", "none" };
     public static readonly string[] DATE_FORMAT_LABELS = { "DD.MM.YYYY", "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "Hidden" };
+    public static readonly string[] CLOCK_STYLES = { "classic", "card", "minimal", "bold", "neon" };
+    public static readonly string[] CLOCK_STYLE_LABELS = { "Classic", "Card", "Minimal", "Bold accent", "Neon" };
+    public static readonly string[] WEATHER_STYLES = { "inline", "compact", "card", "stacked", "text" };
+    public static readonly string[] WEATHER_STYLE_LABELS = { "Inline", "Compact", "Card", "Stacked", "Text only" };
     public static readonly string[] DISPLAY_TYPES = { "chart", "gauge", "bar" };
     public static readonly string[] DISPLAY_TYPE_LABELS = { "Chart", "Gauge", "Bar" };
     public static readonly int[] HISTORY_MINUTES = { 0, 1, 5, 15, 60, 180, 360, 1440 };
