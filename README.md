@@ -101,7 +101,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.7.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.7.2.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -163,6 +163,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 
 ## Project status
 
+- **v1.7.2** – top bar redesign: items are measured and spaced evenly, battery no longer reserves empty space, and clock, weather and battery each have 8 styles. You can reorder clock, weather, battery and game from the companion settings, and set a separate battery scale and item gap. On the tablet, tap the weather in the top bar to open full details with feels-like temperature, humidity, wind, rain, pressure, hourly forecast and daily forecast.
 - **v1.7.1** – game profiles now select the executable from running apps or a file browser; RTSS only checks whether the profile's process is running full screen. Fixed the profile editor not opening, finished Finnish translations in the companion and tablet apps, and fixed truncated buttons in Finnish.
 - **v1.7.0** – overhauled dashboard top bar with detailed settings (height, padding, background, brand text and size, profile pill, clock/weather scales, game pill styles); the companion and tablet apps follow the device language (English and Finnish).
 - **v1.6.0** – live preview of the header clock, weather and battery styles in Settings → Appearance; battery indicator styles (Icon, Pill, Bar, Text only, Segments); larger weather text on the tablet.

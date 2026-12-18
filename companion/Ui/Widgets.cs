@@ -1679,6 +1679,23 @@ public sealed class HeaderStylePreview : Control
             ? Sensors.Weather
             : new WeatherData { Valid = true, Temp = 21, Code = 2, Day = true, City = "Helsinki" };
         string game = Sensors != null && !string.IsNullOrEmpty(Sensors.Game) ? Sensors.Game : "Demo Game";
-        HeaderDraw.DrawTopBar(ctx, Palette, Layout, Width, false, timeTxt, dateTxt, w, game, "Demo", BatteryLevel, BatteryCharging);
+        LayoutModel drawLayout = Layout;
+        float need = HeaderDraw.MeasureTopBar(ctx, Layout, timeTxt, dateTxt, w, game, "Demo", BatteryLevel);
+        if (need > Width + 1f)
+        {
+            drawLayout = Layout.CloneShallow();
+            for (int pass = 0; pass < 5 && need > Width + 1f; pass++)
+            {
+                float f = Math.Clamp(Width / need, 0.5f, 1f);
+                drawLayout.TopBarClockScale = Math.Max(70, (int)MathF.Round(drawLayout.TopBarClockScale * f));
+                drawLayout.TopBarWeatherScale = Math.Max(70, (int)MathF.Round(drawLayout.TopBarWeatherScale * f));
+                drawLayout.TopBarBatteryScale = Math.Max(70, (int)MathF.Round(drawLayout.TopBarBatteryScale * f));
+                drawLayout.TopBarGap = Math.Max(4, (int)MathF.Round(drawLayout.TopBarGap * f));
+                drawLayout.TopBarBrandSize = Math.Max(10, (int)MathF.Round(drawLayout.TopBarBrandSize * f));
+                drawLayout.TopBarPadding = Math.Max(8, (int)MathF.Round(drawLayout.TopBarPadding * f));
+                need = HeaderDraw.MeasureTopBar(ctx, drawLayout, timeTxt, dateTxt, w, game, "Demo", BatteryLevel);
+            }
+        }
+        HeaderDraw.DrawTopBar(ctx, Palette, drawLayout, Width, false, timeTxt, dateTxt, w, game, "Demo", BatteryLevel, BatteryCharging);
     }
 }

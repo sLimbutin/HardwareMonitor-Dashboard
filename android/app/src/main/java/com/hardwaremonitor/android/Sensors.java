@@ -22,13 +22,34 @@ final class SensorVal {
     }
 }
 
+final class WeatherHour {
+    String time = "";
+    double tempC = Double.NaN;
+    int code = -1;
+    int precipProb = 0;
+}
+
+final class WeatherDay {
+    String date = "";
+    int code = -1;
+    double minC = Double.NaN;
+    double maxC = Double.NaN;
+}
+
 final class WeatherInfo {
     boolean valid = false;
     double tempC = Double.NaN;
     double tempF = Double.NaN;
+    double feelsC = Double.NaN;
+    double humidity = Double.NaN;
+    double windKmh = Double.NaN;
+    double precipMm = Double.NaN;
+    double pressureHpa = Double.NaN;
     int code = -1;
     boolean day = true;
     String city = "";
+    final List<WeatherHour> hours = new ArrayList<>();
+    final List<WeatherDay> days = new ArrayList<>();
 }
 
 final class Snapshot {

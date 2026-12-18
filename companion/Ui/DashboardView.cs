@@ -374,13 +374,16 @@ public sealed class DashboardView : Control
 /// clock, weather, battery and game pill. Used by the live dashboard and the Settings preview.</summary>
 public static class HeaderDraw
 {
+    private static float ClampScale(int v) => Math.Clamp(v, 70, 160) / 100f;
+
     public static void DrawTopBar(DashCanvas ctx, Pal pal, LayoutModel layout, float vw, bool strokeOn,
         string timeTxt, string dateTxt, WeatherData weather, string game, string profileName,
         int batteryLevel = -1, bool batteryCharging = false)
     {
         if (layout == null) return;
-        float h = layout.TopBarHeight;
-        float pad = layout.TopBarPadding;
+        float h = Math.Clamp(layout.TopBarHeight, 48, 120);
+        float pad = Math.Clamp(layout.TopBarPadding, 8, 56);
+        float gap = Math.Clamp(layout.TopBarGap, 4, 40);
         float cy = h / 2f;
         if (layout.TopBarBackground)
         {
@@ -398,14 +401,14 @@ public static class HeaderDraw
             {
                 float bs = Math.Clamp(layout.TopBarBrandSize, 10, 40);
                 float barW = MathF.Max(3f, bs * 0.22f);
-                float barH = bs * 1.35f;
-                ctx.FillRound(ctx.VR(pad, cy - barH / 2f, barW, barH), barW / 2f, pal.Accent);
+                float barH = MathF.Min(h - 10f, bs * 1.3f);
+                ctx.FillRound(ctx.VR(pad, cy - barH / 2f, barW, barH), barW / 2f * ctx.S, pal.Accent);
                 float tx = pad + barW + 10f;
                 if (layout.TopBarBrandAccent)
                 {
                     int sp = brand.LastIndexOf(' ');
-                    string first = sp > 0 ? brand.Substring(0, sp + 1) : brand;
-                    string last = sp > 0 ? brand.Substring(sp + 1) : "";
+                    string first = sp > 0 ? brand[..(sp + 1)] : brand;
+                    string last = sp > 0 ? brand[(sp + 1)..] : "";
                     float fw = ctx.VWidth(first, true, bs);
                     ctx.Text(ctx.VR(tx, cy - bs * 0.85f, fw + 6f, bs * 1.7f), "left", first, bs, true, pal.Text, strokeOn);
                     if (last.Length > 0)
@@ -425,254 +428,520 @@ public static class HeaderDraw
             string prefix = layout.TopBarProfilePrefix ?? "";
             if (prefix == "Profile · ") prefix = Loc.T(prefix);
             string pn = prefix + profileName;
-            float pSize = 11.5f;
+            float hk = Math.Clamp(h / 68f, 0.75f, 1.5f);
+            float pSize = MathF.Min(14f, 11.5f * hk);
+            float pillH = MathF.Min(28f, 24f * hk);
             float pw = ctx.VWidth(pn, true, pSize) + 26f;
-            var pr = ctx.VR(leftCursor, cy - 12f, pw, 24f);
-            ctx.FillRound(pr, 12f * ctx.S, Theme.Alpha(pal.Accent, 0.16f));
-            ctx.StrokeRound(pr, 12f * ctx.S, Theme.Alpha(pal.Accent, 0.42f), 1f);
+            var pr = ctx.VR(leftCursor, cy - pillH / 2f, pw, pillH);
+            ctx.FillRound(pr, pillH / 2f * ctx.S, Theme.Alpha(pal.Accent, 0.16f));
+            ctx.StrokeRound(pr, pillH / 2f * ctx.S, Theme.Alpha(pal.Accent, 0.42f), 1f);
             ctx.Text(pr, "center", pn, pSize, true, pal.Accent, strokeOn);
+            leftCursor += pw + gap;
         }
 
-        float rightEdge = vw - pad;
-        if (layout.TopBarShowClock)
+        var order = layout.TopBarOrderList();
+        var items = new List<(string token, float w)>();
+        foreach (string token in order)
         {
-            float clockLeft = DrawClock(ctx, pal, layout, vw, strokeOn, timeTxt, dateTxt);
-            rightEdge = clockLeft - 18f;
+            float w = 0f;
+            if (token == "clock" && layout.TopBarShowClock) w = MeasureClock(ctx, layout, timeTxt, dateTxt);
+            else if (token == "weather" && layout.WeatherEnabled && weather != null && weather.Valid) w = MeasureWeather(ctx, layout, weather);
+            else if (token == "battery" && layout.BatteryEnabled && batteryLevel >= 0) w = MeasureBattery(ctx, layout, batteryLevel);
+            else if (token == "game" && layout.TopBarShowGame && !string.IsNullOrWhiteSpace(game)) w = MeasureGame(ctx, layout, game.Trim());
+            if (w > 0f) items.Add((token, w));
         }
-        float batteryLeft = DrawBattery(ctx, pal, layout, batteryLevel, batteryCharging, rightEdge, strokeOn);
-        if (batteryLeft < rightEdge) rightEdge = batteryLeft - 14f;
-        float weatherLeft = DrawWeather(ctx, pal, layout, weather, rightEdge, strokeOn);
-        if (weatherLeft < rightEdge) rightEdge = weatherLeft - 22f;
-        if (layout.TopBarShowGame && !string.IsNullOrWhiteSpace(game))
-            DrawGame(ctx, pal, layout, rightEdge, game.Trim(), strokeOn);
+        if (items.Count == 0) return;
+        float sum = 0f;
+        foreach (var it in items) sum += it.w;
+        float avail = MathF.Max(0f, vw - pad - leftCursor - gap);
+        if (items.Count > 1 && sum + gap * (items.Count - 1) > avail)
+        {
+            float fitGap = (avail - sum) / (items.Count - 1);
+            gap = Math.Clamp(fitGap, 2f, gap);
+        }
+        float total = sum + gap * (items.Count - 1);
+        float x = vw - pad - total;
+        if (x < leftCursor + gap) x = leftCursor + gap;
+        foreach (var it in items)
+        {
+            switch (it.token)
+            {
+                case "clock": DrawClock(ctx, pal, layout, x, it.w, strokeOn, timeTxt, dateTxt); break;
+                case "weather": DrawWeather(ctx, pal, layout, weather, x, it.w, strokeOn); break;
+                case "battery": DrawBattery(ctx, pal, layout, batteryLevel, batteryCharging, x, it.w, strokeOn); break;
+                case "game": DrawGame(ctx, pal, layout, x, it.w, game.Trim(), strokeOn); break;
+            }
+            x += it.w + gap;
+        }
     }
 
-    public static float DrawClock(DashCanvas ctx, Pal pal, LayoutModel layout, float vw, bool strokeOn, string timeTxt, string dateTxt)
+    public static float MeasureTopBar(DashCanvas ctx, LayoutModel layout, string timeTxt, string dateTxt,
+        WeatherData weather, string game, string profileName, int batteryLevel = -1)
     {
-        string style = layout != null ? (layout.ClockStyle ?? "classic") : "classic";
-        float k = layout != null ? Math.Clamp(layout.TopBarClockScale, 70, 160) / 100f : 1f;
-        float h = layout != null ? layout.TopBarHeight : 68f;
-        float pad = layout != null ? layout.TopBarPadding : 24f;
-        float right = vw - pad;
+        if (layout == null) return 0f;
+        float h = Math.Clamp(layout.TopBarHeight, 48, 120);
+        float pad = Math.Clamp(layout.TopBarPadding, 8, 56);
+        float gap = Math.Clamp(layout.TopBarGap, 4, 40);
+        float left = pad;
+        if (layout.TopBarShowBrand)
+        {
+            string brand = (layout.TopBarBrandText ?? "").Trim();
+            if (brand.Length > 0)
+            {
+                float bs = Math.Clamp(layout.TopBarBrandSize, 10, 40);
+                float barW = MathF.Max(3f, bs * 0.22f);
+                float tx = pad + barW + 10f;
+                left = tx + ctx.VWidth(brand, true, bs) + 16f;
+            }
+        }
+        if (layout.TopBarShowProfile && !string.IsNullOrWhiteSpace(profileName))
+        {
+            string prefix = layout.TopBarProfilePrefix ?? "";
+            if (prefix == "Profile · ") prefix = Loc.T(prefix);
+            string pn = prefix + profileName;
+            float hk = Math.Clamp(h / 68f, 0.75f, 1.5f);
+            float pSize = MathF.Min(14f, 11.5f * hk);
+            left += ctx.VWidth(pn, true, pSize) + 26f + gap;
+        }
+        float sum = 0f;
+        int n = 0;
+        foreach (string token in layout.TopBarOrderList())
+        {
+            float w = 0f;
+            if (token == "clock" && layout.TopBarShowClock) w = MeasureClock(ctx, layout, timeTxt, dateTxt);
+            else if (token == "weather" && layout.WeatherEnabled && weather != null && weather.Valid) w = MeasureWeather(ctx, layout, weather);
+            else if (token == "battery" && layout.BatteryEnabled && batteryLevel >= 0) w = MeasureBattery(ctx, layout, batteryLevel);
+            else if (token == "game" && layout.TopBarShowGame && !string.IsNullOrWhiteSpace(game)) w = MeasureGame(ctx, layout, game.Trim());
+            if (w > 0f) { sum += w; n++; }
+        }
+        return left + sum + gap * Math.Max(0, n - 1) + pad;
+    }
+
+    // ── Clock ────────────────────────────────────────────────────────────────
+
+    private static void ClockSizes(LayoutModel l, out float time, out float date, out float boxH)
+    {
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float k = ClampScale(l.TopBarClockScale) * Math.Clamp(h / 68f, 0.75f, 1.5f);
+        string style = l.ClockStyle ?? "classic";
+        float maxH = h - 8f;
+        float baseH = style switch
+        {
+            "card" or "badge" => 54f,
+            "pill" => 32f,
+            "stacked" => 40f,
+            "minimal" => 36f,
+            "bold" => 58f,
+            "neon" => 56f,
+            _ => 52f,
+        };
+        boxH = MathF.Min(maxH, baseH * k);
+        float fit = MathF.Min(1f, boxH / (baseH * k));
+        float s = k * MathF.Max(0.55f, fit);
+        switch (style)
+        {
+            case "card": case "badge": time = 26f * s; date = 11f * s; break;
+            case "pill": time = 18f * s; date = 11f * s; break;
+            case "stacked": time = 24f * s; date = 11f * s; break;
+            case "minimal": time = 28f * s; date = 0f; break;
+            case "bold": time = 34f * s; date = 12f * s; break;
+            case "neon": time = 28f * s; date = 11.5f * s; break;
+            default: time = 28f * s; date = 11.5f * s; break;
+        }
+    }
+
+    private static float MeasureClock(DashCanvas ctx, LayoutModel l, string time, string date)
+    {
+        ClockSizes(l, out float ts, out float ds, out _);
+        string style = l.ClockStyle ?? "classic";
+        float tw = ctx.VWidth(time, true, ts);
+        float dw = string.IsNullOrEmpty(date) ? 0f : ctx.VWidth(date, false, ds);
+        if (style == "minimal") return tw + 4f;
+        if (style == "card" || style == "badge") return MathF.Max(tw, dw) + 28f;
+        if (style == "pill") return tw + (dw > 0 ? 8f + dw : 0f) + 24f;
+        if (style == "stacked") return 12f + MathF.Max(tw, dw);
+        return MathF.Max(tw, dw) + 4f;
+    }
+
+    private static void DrawClock(DashCanvas ctx, Pal pal, LayoutModel l, float x, float w, bool strokeOn, string time, string date)
+    {
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
         float cy = h / 2f;
+        ClockSizes(l, out float ts, out float ds, out float boxH);
+        string style = l.ClockStyle ?? "classic";
+        float top = cy - boxH / 2f;
         if (style == "minimal")
         {
-            float dp = 28f * k;
-            float w = ctx.VWidth(timeTxt, true, dp) + 4f * k;
-            float x = right - w;
-            ctx.Text(ctx.VR(x, cy - 18f * k, w, 36f * k), "right", timeTxt, dp, true, pal.Text, strokeOn);
-            return x;
+            ctx.Text(ctx.VR(x, cy - ts * 0.65f, w, ts * 1.3f), "right", time, ts, true, pal.Text, strokeOn);
+            return;
         }
         if (style == "card")
         {
-            float timeDp = 26f * k, dateDp = 11f * k;
-            float tw = ctx.VWidth(timeTxt, true, timeDp);
-            float dw = ctx.VWidth(dateTxt, false, dateDp);
-            float w = MathF.Max(tw, dw) + 32f * k;
-            float x = right - w;
-            float top = cy - 27f * k;
-            var r = ctx.VR(x, top, w, 54f * k);
-            ctx.FillRound(r, 12f * k * ctx.S, Theme.Alpha(pal.Card, 0.78f));
-            ctx.StrokeRound(r, 12f * k * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
-            ctx.Text(ctx.VR(x + 16f * k, top + 4f * k, w - 32f * k, 32f * k), "right", timeTxt, timeDp, true, pal.Text, strokeOn);
-            if (!string.IsNullOrEmpty(dateTxt))
-                ctx.Text(ctx.VR(x + 16f * k, top + 34f * k, w - 32f * k, 16f * k), "right", dateTxt, dateDp, false, pal.Muted, strokeOn);
-            return x;
+            var r = ctx.VR(x, top, w, boxH);
+            ctx.FillRound(r, 12f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
+            ctx.StrokeRound(r, 12f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
+            ctx.Text(ctx.VR(x + 12f, top + 4f, w - 24f, boxH * 0.55f), "right", time, ts, true, pal.Text, strokeOn);
+            if (!string.IsNullOrEmpty(date))
+                ctx.Text(ctx.VR(x + 12f, top + boxH * 0.52f, w - 24f, boxH * 0.38f), "right", date, ds, false, pal.Muted, strokeOn);
+            return;
         }
-        if (style == "bold")
+        if (style == "badge")
         {
-            float timeDp = 34f * k, dateDp = 12f * k;
-            float tw = ctx.VWidth(timeTxt, true, timeDp);
-            float dw = ctx.VWidth(dateTxt, false, dateDp);
-            float w = MathF.Max(tw, dw) + 4f * k;
-            float x = right - w;
-            float top = cy - 29f * k;
-            ctx.Text(ctx.VR(x, top, w, 42f * k), "right", timeTxt, timeDp, true, pal.Accent, strokeOn);
-            if (!string.IsNullOrEmpty(dateTxt))
-                ctx.Text(ctx.VR(x, top + 40f * k, w, 18f * k), "right", dateTxt, dateDp, false, pal.Muted, strokeOn);
-            return x;
+            var r = ctx.VR(x, top, w, boxH);
+            ctx.FillRound(r, 12f * ctx.S, pal.Accent);
+            ctx.Text(ctx.VR(x + 10f, top + 4f, w - 20f, boxH * 0.55f), "center", time, ts, true, pal.OnAccent, strokeOn);
+            if (!string.IsNullOrEmpty(date))
+                ctx.Text(ctx.VR(x + 10f, top + boxH * 0.52f, w - 20f, boxH * 0.38f), "center", date, ds, false, Theme.Alpha(pal.OnAccent, 0.85f), strokeOn);
+            return;
         }
-        if (style == "neon")
+        if (style == "pill")
         {
-            float w = 190f * k;
-            float x = right - w;
-            float top = cy - 27f * k;
-            ctx.Text(ctx.VR(x, top, w, 36f * k), "right", timeTxt, 28f * k, true, pal.Accent, strokeOn);
-            if (!string.IsNullOrEmpty(dateTxt))
-                ctx.Text(ctx.VR(x, top + 34f * k, w, 20f * k), "right", dateTxt, 11.5f * k, false, pal.Muted, strokeOn);
-            ctx.FillRound(ctx.VR(x + w - 96f * k, top + 54f * k, 96f * k, 2f * k), 1f * k * ctx.S, Theme.Alpha(pal.Accent, 0.85f));
-            return x;
-        }
-        float cw = 190f * k;
-        float cx = right - cw;
-        float ctop = cy - 27f * k;
-        ctx.Text(ctx.VR(cx, ctop, cw, 36f * k), "right", timeTxt, 28f * k, true, pal.Text, strokeOn);
-        if (!string.IsNullOrEmpty(dateTxt))
-            ctx.Text(ctx.VR(cx, ctop + 34f * k, cw, 20f * k), "right", dateTxt, 11.5f * k, false, pal.Muted, strokeOn);
-        return cx;
-    }
-
-    public static float DrawWeather(DashCanvas ctx, Pal pal, LayoutModel layout, WeatherData w, float rightEdge, bool strokeOn)
-    {
-        if (layout == null || !layout.WeatherEnabled || w == null || !w.Valid) return rightEdge;
-        float k = Math.Clamp(layout.TopBarWeatherScale, 70, 160) / 100f;
-        float h = layout.TopBarHeight;
-        float cy = h / 2f;
-        string icon = Model.WeatherIcon(w.Code, w.Day);
-        string temp = Model.TempText(w.Temp) + "°C";
-        string desc = Model.WeatherText(w.Code);
-        string city = (w.City ?? "").Trim();
-        string style = layout.WeatherStyle ?? "inline";
-        float iconDp = 30f * k, tempDp = 22f * k, descDp = 15f * k, cityDp = 14f * k;
-        float cwTemp = ctx.VWidth(temp, true, tempDp);
-        float cwDesc = ctx.VWidth(desc, false, descDp);
-        float cwCity = string.IsNullOrEmpty(city) ? 0 : ctx.VWidth(city, false, cityDp);
-        float top = cy - 27f * k;
-        if (style == "compact")
-        {
-            float total = 34f * k + 6f * k + cwTemp;
-            float x0 = rightEdge - total;
-            ctx.Text(ctx.VR(x0, top + 4f * k, 34f * k, 38f * k), "center", icon, iconDp, false, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0 + 40f * k, top + 2f * k, cwTemp + 4f, 32f * k), "left", temp, tempDp, true, pal.Text, strokeOn);
-            return x0;
-        }
-        if (style == "text")
-        {
-            float total = MathF.Max(cwTemp + 10f * k + cwDesc, cwCity);
-            float x0 = rightEdge - total;
-            ctx.Text(ctx.VR(x0, top + 2f * k, cwTemp + 4f, 32f * k), "left", temp, tempDp, true, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0 + cwTemp + 9f * k, top + 6f * k, cwDesc + 4f, 28f * k), "left", desc, descDp, false, pal.Muted, strokeOn);
-            if (!string.IsNullOrEmpty(city))
-                ctx.Text(ctx.VR(x0, top + 28f * k, MathF.Max(160f * k, cwCity + 4f), 22f * k), "left", city, cityDp, false, pal.Muted, strokeOn);
-            return x0;
-        }
-        if (style == "card")
-        {
-            float content = MathF.Max(34f * k + 6f * k + cwTemp + 10f * k + cwDesc, 42f * k + cwCity);
-            float boxW = content + 28f * k;
-            float x0 = rightEdge - boxW;
-            var r = ctx.VR(x0, top, boxW, 54f * k);
-            ctx.FillRound(r, 12f * k * ctx.S, Theme.Alpha(pal.Card, 0.78f));
-            ctx.StrokeRound(r, 12f * k * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
-            ctx.Text(ctx.VR(x0 + 14f * k, top + 4f * k, 34f * k, 38f * k), "center", icon, iconDp, false, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0 + 50f * k, top + 2f * k, cwTemp + 4f, 32f * k), "left", temp, tempDp, true, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0 + 50f * k + cwTemp + 9f * k, top + 6f * k, cwDesc + 4f, 28f * k), "left", desc, descDp, false, pal.Muted, strokeOn);
-            if (!string.IsNullOrEmpty(city))
-                ctx.Text(ctx.VR(x0 + 50f * k, top + 28f * k, MathF.Max(160f * k, cwCity + 4f), 22f * k), "left", city, cityDp, false, pal.Muted, strokeOn);
-            return x0;
+            var r = ctx.VR(x, top, w, boxH);
+            ctx.FillRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
+            ctx.StrokeRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
+            float tw = ctx.VWidth(time, true, ts);
+            float dw = string.IsNullOrEmpty(date) ? 0f : ctx.VWidth(date, false, ds);
+            float content = tw + (dw > 0 ? 8f + dw : 0f);
+            float cx = x + (w - content) / 2f;
+            ctx.Text(ctx.VR(cx, top, tw + 4f, boxH), "left", time, ts, true, pal.Text, strokeOn);
+            if (dw > 0)
+                ctx.Text(ctx.VR(cx + tw + 8f, top, dw + 4f, boxH), "left", date, ds, false, pal.Muted, strokeOn);
+            return;
         }
         if (style == "stacked")
         {
-            float sIcon = 22f * k, sTemp = 19f * k, sDesc = 13.5f * k, sCity = 13f * k;
-            float sTempW = ctx.VWidth(temp, true, sTemp);
-            float sDescW = ctx.VWidth(desc, false, sDesc);
-            float sCityW = string.IsNullOrEmpty(city) ? 0 : ctx.VWidth(city, false, sCity);
-            float boxW = MathF.Max(34f * k, MathF.Max(sTempW, MathF.Max(sDescW, sCityW))) + 10f * k;
-            float x0 = rightEdge - boxW;
-            float st = cy - 34f * k;
-            ctx.Text(ctx.VR(x0, st, boxW, 24f * k), "center", icon, sIcon, false, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0, st + 20f * k, boxW, 24f * k), "center", temp, sTemp, true, pal.Text, strokeOn);
-            ctx.Text(ctx.VR(x0, st + 38f * k, boxW, 18f * k), "center", desc, sDesc, false, pal.Muted, strokeOn);
-            if (!string.IsNullOrEmpty(city))
-                ctx.Text(ctx.VR(x0, st + 52f * k, boxW, 16f * k), "center", city, sCity, false, pal.Muted, strokeOn);
-            return x0;
+            float barW = 3f;
+            ctx.FillRound(ctx.VR(x, cy - boxH / 2f, barW, boxH), barW / 2f * ctx.S, pal.Accent);
+            float tx = x + barW + 8f;
+            float tw = w - barW - 8f;
+            ctx.Text(ctx.VR(tx, top, tw, boxH * 0.55f), "left", time, ts, true, pal.Text, strokeOn);
+            if (!string.IsNullOrEmpty(date))
+                ctx.Text(ctx.VR(tx, top + boxH * 0.52f, tw, boxH * 0.38f), "left", date, ds, false, pal.Muted, strokeOn);
+            return;
         }
-        float totalV = 34f * k + 6f * k + cwTemp + 10f * k + cwDesc;
-        float ix = rightEdge - totalV;
-        ctx.Text(ctx.VR(ix, top + 4f * k, 34f * k, 38f * k), "center", icon, iconDp, false, pal.Text, strokeOn);
-        ctx.Text(ctx.VR(ix + 40f * k, top + 2f * k, cwTemp + 4f, 32f * k), "left", temp, tempDp, true, pal.Text, strokeOn);
-        ctx.Text(ctx.VR(ix + 40f * k + cwTemp + 9f * k, top + 6f * k, cwDesc + 4f, 28f * k), "left", desc, descDp, false, pal.Muted, strokeOn);
-        if (!string.IsNullOrEmpty(city))
-            ctx.Text(ctx.VR(ix + 40f * k, top + 28f * k, 180f * k, 22f * k), "left", city, cityDp, false, pal.Muted, strokeOn);
-        return ix;
+        if (style == "bold")
+        {
+            ctx.Text(ctx.VR(x, top, w, boxH * 0.62f), "right", time, ts, true, pal.Accent, strokeOn);
+            if (!string.IsNullOrEmpty(date))
+                ctx.Text(ctx.VR(x, top + boxH * 0.58f, w, boxH * 0.34f), "right", date, ds, false, pal.Muted, strokeOn);
+            return;
+        }
+        if (style == "neon")
+        {
+            ctx.Text(ctx.VR(x, top, w, boxH * 0.62f), "right", time, ts, true, pal.Accent, strokeOn);
+            if (!string.IsNullOrEmpty(date))
+                ctx.Text(ctx.VR(x, top + boxH * 0.58f, w, boxH * 0.30f), "right", date, ds, false, pal.Muted, strokeOn);
+            ctx.FillRound(ctx.VR(x + w - 96f, top + boxH - 2f, 96f, 2f), 1f * ctx.S, Theme.Alpha(pal.Accent, 0.85f));
+            return;
+        }
+        ctx.Text(ctx.VR(x, top, w, boxH * 0.62f), "right", time, ts, true, pal.Text, strokeOn);
+        if (!string.IsNullOrEmpty(date))
+            ctx.Text(ctx.VR(x, top + boxH * 0.58f, w, boxH * 0.34f), "right", date, ds, false, pal.Muted, strokeOn);
     }
 
-    public static float DrawBattery(DashCanvas ctx, Pal pal, LayoutModel layout, int level, bool charging, float rightEdge, bool strokeOn)
+    // ── Weather ──────────────────────────────────────────────────────────────
+
+    private static void WeatherSizes(LayoutModel l, out float icon, out float temp, out float desc, out float city, out float boxH)
     {
-        if (layout == null || !layout.BatteryEnabled || level < 0) return rightEdge;
-        level = Math.Clamp(level, 0, 100);
-        string style = layout.BatteryStyle ?? "icon";
-        float cy = layout.TopBarHeight / 2f;
-        Color col = level <= 15 && !charging ? pal.Danger : charging ? pal.Success : pal.Accent;
-        string pct = level + "%";
-        if (style == "pill")
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float k = ClampScale(l.TopBarWeatherScale) * Math.Clamp(h / 68f, 0.75f, 1.5f);
+        string style = l.WeatherStyle ?? "inline";
+        float baseH = style == "pill" ? 30f : (style == "card" || style == "banner") ? 54f : 52f;
+        boxH = MathF.Min(h - 8f, baseH * k);
+        float fit = MathF.Min(1f, boxH / (baseH * k));
+        float s = k * MathF.Max(0.55f, fit);
+        icon = 30f * s; temp = 22f * s; desc = 14f * s; city = 12.5f * s;
+        if (style == "pill") { icon *= 0.8f; temp *= 0.82f; desc *= 0.85f; }
+        if (style == "stacked") { icon = 22f * s; temp = 19f * s; desc = 13.5f * s; city = 12.5f * s; }
+    }
+
+    private static float MeasureWeather(DashCanvas ctx, LayoutModel l, WeatherData w)
+    {
+        WeatherSizes(l, out float icon, out float temp, out float desc, out float city, out _);
+        string style = l.WeatherStyle ?? "inline";
+        string tempTxt = Model.TempText(w.Temp) + "°C";
+        string descTxt = Model.WeatherText(w.Code);
+        string cityTxt = (w.City ?? "").Trim();
+        float tw = ctx.VWidth(tempTxt, true, temp);
+        float dw = ctx.VWidth(descTxt, false, desc);
+        float cw = string.IsNullOrEmpty(cityTxt) ? 0f : ctx.VWidth(cityTxt, false, city);
+        float iw = icon * 0.95f;
+        if (style == "minimal") return iw + 6f + tw;
+        if (style == "compact") return iw + 6f + tw + 8f + dw;
+        if (style == "text") return MathF.Max(tw + 8f + dw, cw);
+        if (style == "card") return 12f + iw + 8f + MathF.Max(tw + 8f + dw, cw) + 12f;
+        if (style == "banner") return 10f + 4f + 10f + iw + 8f + MathF.Max(tw + 8f + dw, cw) + 12f;
+        if (style == "pill") return 12f + iw + 6f + tw + 8f + dw + 12f;
+        if (style == "stacked") return MathF.Max(MathF.Max(iw, tw), MathF.Max(dw, cw)) + 10f;
+        return iw + 6f + MathF.Max(tw + 8f + dw, cw);
+    }
+
+    private static void DrawWeather(DashCanvas ctx, Pal pal, LayoutModel l, WeatherData w, float x, float wd, bool strokeOn)
+    {
+        if (l == null || !l.WeatherEnabled || w == null || !w.Valid) return;
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float cy = h / 2f;
+        WeatherSizes(l, out float icon, out float temp, out float desc, out float city, out float boxH);
+        string style = l.WeatherStyle ?? "inline";
+        string iconTxt = Model.WeatherIcon(w.Code, w.Day);
+        string tempTxt = Model.TempText(w.Temp) + "°C";
+        string descTxt = Model.WeatherText(w.Code);
+        string cityTxt = (w.City ?? "").Trim();
+        float tw = ctx.VWidth(tempTxt, true, temp);
+        float dw = ctx.VWidth(descTxt, false, desc);
+        float cw = string.IsNullOrEmpty(cityTxt) ? 0f : ctx.VWidth(cityTxt, false, city);
+        float iw = icon * 0.95f;
+        float top = cy - boxH / 2f;
+        float lineTop = top + boxH * 0.06f;
+        float lineH = boxH * 0.52f;
+        float subTop = top + boxH * 0.56f;
+        float subH = boxH * 0.38f;
+        if (style == "minimal")
         {
-            float w = 72f, h = 24f;
-            float x = rightEdge - w;
-            float y = cy - h / 2f;
-            var r = ctx.VR(x, y, w, h);
-            ctx.FillRound(r, 12f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
-            ctx.StrokeRound(r, 12f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
-            float innerW = MathF.Max(0f, (w - 4f) * level / 100f);
-            if (innerW > 0.5f) ctx.FillRound(ctx.VR(x + 2f, y + 2f, innerW, h - 4f), 10f * ctx.S, Theme.Alpha(col, 0.55f));
-            ctx.Text(ctx.VR(x, y, w, h), "center", pct, 12.5f, true, pal.Text, strokeOn);
-            return x;
+            ctx.Text(ctx.VR(x, cy - temp * 0.7f, iw, temp * 1.4f), "center", iconTxt, icon, false, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x + iw + 6f, cy - temp * 0.7f, tw + 4f, temp * 1.4f), "left", tempTxt, temp, true, pal.Text, strokeOn);
+            return;
         }
-        if (style == "bar")
+        if (style == "compact")
         {
-            float w = 88f;
-            float x = rightEdge - w;
-            ctx.Text(ctx.VR(x, cy - 21f, w, 16f), "left", pct, 12.5f, true, pal.Text, strokeOn);
-            ctx.FillRound(ctx.VR(x, cy - 3.5f, w, 7f), 3.5f * ctx.S, Theme.Alpha(pal.Border, 0.65f));
-            float fw = MathF.Max(0f, w * level / 100f);
-            if (fw > 0.5f) ctx.FillRound(ctx.VR(x, cy - 3.5f, fw, 7f), 3.5f * ctx.S, col);
-            return x;
+            ctx.Text(ctx.VR(x, cy - temp * 0.7f, iw, temp * 1.4f), "center", iconTxt, icon, false, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x + iw + 6f, cy - temp * 0.7f, tw + 4f, temp * 1.4f), "left", tempTxt, temp, true, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x + iw + 6f + tw + 8f, cy - desc * 0.7f, dw + 4f, desc * 1.4f), "left", descTxt, desc, false, pal.Muted, strokeOn);
+            return;
         }
         if (style == "text")
         {
-            float w = ctx.VWidth(pct, true, 14f) + 4f;
-            float x = rightEdge - w;
-            ctx.Text(ctx.VR(x, cy - 10f, w, 20f), "right", pct, 14f, true, col, strokeOn);
-            return x;
+            ctx.Text(ctx.VR(x, lineTop, tw + 4f, lineH), "left", tempTxt, temp, true, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x + tw + 8f, lineTop, dw + 4f, lineH), "left", descTxt, desc, false, pal.Muted, strokeOn);
+            if (!string.IsNullOrEmpty(cityTxt))
+                ctx.Text(ctx.VR(x, subTop, wd, subH), "left", cityTxt, city, false, pal.Muted, strokeOn);
+            return;
+        }
+        if (style == "card" || style == "banner")
+        {
+            var r = ctx.VR(x, top, wd, boxH);
+            if (style == "banner")
+            {
+                ctx.FillRound(r, 12f * ctx.S, Theme.Alpha(pal.Accent, 0.18f));
+                ctx.StrokeRound(r, 12f * ctx.S, Theme.Alpha(pal.Accent, 0.45f), 1f);
+                ctx.FillRound(ctx.VR(x + 10f, top + 8f, 4f, boxH - 16f), 2f * ctx.S, pal.Accent);
+            }
+            else
+            {
+                ctx.FillRound(r, 12f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
+                ctx.StrokeRound(r, 12f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
+            }
+            float ix = style == "banner" ? x + 24f : x + 12f;
+            float tx = ix + iw + 8f;
+            ctx.Text(ctx.VR(ix, top + boxH * 0.16f, iw, boxH * 0.68f), "center", iconTxt, icon, false, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(tx, lineTop, tw + 4f, lineH), "left", tempTxt, temp, true, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(tx + tw + 8f, lineTop, dw + 4f, lineH), "left", descTxt, desc, false, pal.Muted, strokeOn);
+            if (!string.IsNullOrEmpty(cityTxt))
+                ctx.Text(ctx.VR(tx, subTop, wd - (tx - x) - 8f, subH), "left", cityTxt, city, false, pal.Muted, strokeOn);
+            return;
+        }
+        if (style == "pill")
+        {
+            var r = ctx.VR(x, top, wd, boxH);
+            ctx.FillRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
+            ctx.StrokeRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
+            float ix = x + 12f;
+            ctx.Text(ctx.VR(ix, top, iw, boxH), "center", iconTxt, icon, false, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(ix + iw + 6f, top, tw + 4f, boxH), "left", tempTxt, temp, true, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(ix + iw + 6f + tw + 8f, top, dw + 4f, boxH), "left", descTxt, desc, false, pal.Muted, strokeOn);
+            return;
+        }
+        if (style == "stacked")
+        {
+            float colW = wd;
+            ctx.Text(ctx.VR(x, top, colW, boxH * 0.30f), "center", iconTxt, icon, false, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x, top + boxH * 0.27f, colW, boxH * 0.28f), "center", tempTxt, temp, true, pal.Text, strokeOn);
+            ctx.Text(ctx.VR(x, top + boxH * 0.53f, colW, boxH * 0.22f), "center", descTxt, desc, false, pal.Muted, strokeOn);
+            if (!string.IsNullOrEmpty(cityTxt))
+                ctx.Text(ctx.VR(x, top + boxH * 0.74f, colW, boxH * 0.20f), "center", cityTxt, city, false, pal.Muted, strokeOn);
+            return;
+        }
+        // inline
+        ctx.Text(ctx.VR(x, top + boxH * 0.16f, iw, boxH * 0.68f), "center", iconTxt, icon, false, pal.Text, strokeOn);
+        float tx2 = x + iw + 6f;
+        ctx.Text(ctx.VR(tx2, lineTop, tw + 4f, lineH), "left", tempTxt, temp, true, pal.Text, strokeOn);
+        ctx.Text(ctx.VR(tx2 + tw + 8f, lineTop, dw + 4f, lineH), "left", descTxt, desc, false, pal.Muted, strokeOn);
+        if (!string.IsNullOrEmpty(cityTxt))
+            ctx.Text(ctx.VR(tx2, subTop, wd - (tx2 - x), subH), "left", cityTxt, city, false, pal.Muted, strokeOn);
+    }
+
+    // ── Battery ──────────────────────────────────────────────────────────────
+
+    private static void BatterySizes(LayoutModel l, out float pctSize, out float batW, out float batH, out float boxH, out float s)
+    {
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float k = ClampScale(l.TopBarBatteryScale) * Math.Clamp(h / 68f, 0.75f, 1.5f);
+        string style = l.BatteryStyle ?? "icon";
+        float baseH = style == "ring" || style == "stacked" ? 34f : style == "bar" ? 30f : style == "pill" ? 24f : 24f;
+        boxH = MathF.Min(h - 8f, baseH * k);
+        float fit = MathF.Min(1f, boxH / (baseH * k));
+        s = k * MathF.Max(0.55f, fit);
+        pctSize = 13f * s;
+        batH = 14f * s;
+        batW = 28f * s;
+        if (style == "ring") pctSize = 12f * s;
+        else if (style == "bar" || style == "pill" || style == "segments") pctSize = 12.5f * s;
+        else if (style == "stacked") pctSize = 12f * s;
+    }
+
+    private static float MeasureBattery(DashCanvas ctx, LayoutModel l, int level)
+    {
+        BatterySizes(l, out float ps, out float bw, out _, out _, out float s);
+        string style = l.BatteryStyle ?? "icon";
+        string pct = Math.Clamp(level, 0, 100) + "%";
+        float tw = ctx.VWidth(pct, true, ps);
+        if (style == "text") return tw + 4f;
+        if (style == "pill") return MathF.Max(64f * s, tw + 24f * s);
+        if (style == "bar") return MathF.Max(84f * s, tw + 4f);
+        if (style == "segments") return 4f * 13f * s + 3f * 3f * s + 7f * s + tw + 4f * s;
+        if (style == "ring") return MathF.Min(Math.Clamp(l.TopBarHeight, 48, 120) - 10f, 34f * s);
+        if (style == "dot") return 8f * s + 6f * s + tw + 4f;
+        if (style == "stacked") return MathF.Max(bw + 3f * s, tw + 4f);
+        return bw + 3f * s + 6f * s + tw + 4f;
+    }
+
+    private static void DrawBattery(DashCanvas ctx, Pal pal, LayoutModel l, int level, bool charging, float x, float w, bool strokeOn)
+    {
+        if (l == null || !l.BatteryEnabled || level < 0) return;
+        level = Math.Clamp(level, 0, 100);
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float cy = h / 2f;
+        BatterySizes(l, out float ps, out float bw, out float bh, out float boxH, out float s);
+        string style = l.BatteryStyle ?? "icon";
+        Color col = level <= 15 && !charging ? pal.Danger : charging ? pal.Success : pal.Accent;
+        string pct = level + "%";
+        float top = cy - boxH / 2f;
+        if (style == "pill")
+        {
+            var r = ctx.VR(x, top, w, boxH);
+            ctx.FillRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Card, 0.78f));
+            ctx.StrokeRound(r, boxH / 2f * ctx.S, Theme.Alpha(pal.Border, 0.9f), 1f);
+            float innerW = MathF.Max(0f, (w - 4f * s) * level / 100f);
+            if (innerW > 0.5f)
+                ctx.FillRound(ctx.VR(x + 2f * s, top + 2f * s, innerW, boxH - 4f * s), (boxH - 4f * s) / 2f * ctx.S, Theme.Alpha(col, 0.55f));
+            ctx.Text(ctx.VR(x, top, w, boxH), "center", pct, ps, true, pal.Text, strokeOn);
+            return;
+        }
+        if (style == "bar")
+        {
+            ctx.Text(ctx.VR(x, top, w, boxH * 0.55f), "left", pct, ps, true, pal.Text, strokeOn);
+            float barH = 7f * s;
+            float barY = top + boxH * 0.62f;
+            ctx.FillRound(ctx.VR(x, barY, w, barH), barH / 2f * ctx.S, Theme.Alpha(pal.Border, 0.65f));
+            float fw = MathF.Max(0f, w * level / 100f);
+            if (fw > 0.5f) ctx.FillRound(ctx.VR(x, barY, fw, barH), barH / 2f * ctx.S, col);
+            return;
+        }
+        if (style == "text")
+        {
+            ctx.Text(ctx.VR(x, cy - ps * 0.8f, w, ps * 1.6f), "right", pct, ps, true, col, strokeOn);
+            return;
         }
         if (style == "segments")
         {
-            float segW = 13f, segH = 13f, gap = 3f;
-            float segTotal = segW * 4 + gap * 3;
-            float tw = ctx.VWidth(pct, true, 12.5f);
-            float w = segTotal + 7f + tw + 4f;
-            float x = rightEdge - w;
+            float segW = 13f * s, segH = 13f * s, gap = 3f * s;
             int lit = (int)MathF.Ceiling(level / 25f);
             for (int i = 0; i < 4; i++)
             {
-                var sr = ctx.VR(x + i * (segW + gap), cy - 6.5f, segW, segH);
-                ctx.FillRound(sr, 3f * ctx.S, i < lit ? col : Theme.Alpha(pal.Border, 0.55f));
+                var sr = ctx.VR(x + i * (segW + gap), cy - segH / 2f, segW, segH);
+                ctx.FillRound(sr, 3f * s * ctx.S, i < lit ? col : Theme.Alpha(pal.Border, 0.55f));
             }
-            ctx.Text(ctx.VR(x + segTotal + 7, cy - 10f, tw + 4, 20f), "left", pct, 12.5f, true, pal.Text, strokeOn);
-            return x;
+            float tx = x + 4f * segW + 3f * gap + 7f * s;
+            ctx.Text(ctx.VR(tx, cy - ps * 0.8f, w - (tx - x), ps * 1.6f), "left", pct, ps, true, pal.Text, strokeOn);
+            return;
         }
-        float iw = 78f;
-        float ix = rightEdge - iw;
-        float batW = 28f, batH = 13f;
-        float by = cy - batH / 2f;
-        Color icol = level <= 15 && !charging ? pal.Danger : pal.Muted;
-        ctx.StrokeRound(ctx.VR(ix, by, batW, batH), 4f * ctx.S, icol, 1.4f);
-        ctx.FillRound(ctx.VR(ix + batW + 0.5f, by + 4f, 3f, batH - 8f), 1.5f * ctx.S, icol);
-        float inner = MathF.Max(0f, (batW - 5f) * level / 100f);
-        if (inner > 0.5f) ctx.FillRound(ctx.VR(ix + 2.5f, by + 2.5f, inner, batH - 5f), 1.5f * ctx.S, charging ? pal.Success : icol);
-        ctx.Text(ctx.VR(ix + batW + 7f, cy - 10f, 44f, 20f), "left", pct, 12.5f, true, icol, strokeOn);
-        return ix;
+        if (style == "ring")
+        {
+            float d = MathF.Min(h - 10f, 34f * s);
+            var rect = ctx.VR(x, cy - d / 2f, d, d);
+            float stroke = MathF.Max(2f, 3f * s) * ctx.S;
+            using (var bgPen = new Pen(Theme.Alpha(pal.Border, 0.55f), stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                ctx.G.DrawArc(bgPen, rect, -90f, 360f);
+            if (level > 0)
+            {
+                using var pen = new Pen(col, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                ctx.G.DrawArc(pen, rect, -90f, 360f * level / 100f);
+            }
+            ctx.Text(ctx.VR(x, cy - ps * 0.8f, d, ps * 1.6f), "center", pct, ps, true, pal.Text, strokeOn);
+            return;
+        }
+        if (style == "dot")
+        {
+            float dotD = 8f * s;
+            ctx.FillCircle(ctx.O.X + (x + dotD / 2f) * ctx.S, ctx.O.Y + cy * ctx.S, dotD / 2f * ctx.S, col);
+            ctx.Text(ctx.VR(x + dotD + 6f * s, cy - ps * 0.8f, w - dotD - 6f * s, ps * 1.6f), "left", pct, ps, true, pal.Text, strokeOn);
+            return;
+        }
+        if (style == "stacked")
+        {
+            float ix = x + (w - (bw + 3f * s)) / 2f;
+            float by = top + boxH * 0.04f;
+            DrawBatteryIcon(ctx, pal, ix, by, bw, bh, s, level, charging, col);
+            ctx.Text(ctx.VR(x, top + boxH * 0.54f, w, boxH * 0.42f), "center", pct, ps, true, col, strokeOn);
+            return;
+        }
+        // icon
+        DrawBatteryIcon(ctx, pal, x, cy - bh / 2f, bw, bh, s, level, charging, col);
+        float tx2 = x + bw + 3f * s + 6f * s;
+        ctx.Text(ctx.VR(tx2, cy - ps * 0.8f, w - (tx2 - x), ps * 1.6f), "left", pct, ps, true, col, strokeOn);
     }
 
-    public static float DrawGame(DashCanvas ctx, Pal pal, LayoutModel layout, float rightEdge, string game, bool strokeOn)
+    private static void DrawBatteryIcon(DashCanvas ctx, Pal pal, float x, float y, float bw, float bh, float s, int level, bool charging, Color col)
     {
-        string style = layout != null ? (layout.TopBarGameStyle ?? "pill") : "pill";
-        float cy = (layout != null ? layout.TopBarHeight : 68f) / 2f;
-        float gw = ctx.VWidth(game, true, 11.5f) + 34f;
-        float x = rightEdge - gw;
-        var gr = ctx.VR(x, cy - 13f, gw, 26f);
+        Color icol = level <= 15 && !charging ? pal.Danger : pal.Muted;
+        ctx.StrokeRound(ctx.VR(x, y, bw, bh), 4f * s * ctx.S, icol, MathF.Max(1f, 1.4f * s * ctx.S));
+        ctx.FillRound(ctx.VR(x + bw + 0.5f * s, y + bh * 0.3f, 3f * s, bh * 0.4f), 1.5f * s * ctx.S, icol);
+        float inner = MathF.Max(0f, (bw - 5f * s) * level / 100f);
+        if (inner > 0.5f)
+            ctx.FillRound(ctx.VR(x + 2.5f * s, y + 2.5f * s, inner, bh - 5f * s), 1.5f * s * ctx.S, charging ? pal.Success : icol);
+    }
+
+    // ── Game pill ────────────────────────────────────────────────────────────
+
+    private static float GameFont(LayoutModel l)
+    {
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float hk = Math.Clamp(h / 68f, 0.75f, 1.5f);
+        return MathF.Min(14f, 11.5f * hk);
+    }
+
+    private static float MeasureGame(DashCanvas ctx, LayoutModel l, string game)
+    {
+        float fs = GameFont(l);
+        float tw = ctx.VWidth(game, true, fs);
+        string style = l.TopBarGameStyle ?? "pill";
+        if (style == "text") return 7f * (fs / 12f) + 6f * (fs / 12f) + tw + 4f;
+        return tw + 34f * (fs / 12f);
+    }
+
+    private static void DrawGame(DashCanvas ctx, Pal pal, LayoutModel l, float x, float w, string game, bool strokeOn)
+    {
+        float h = Math.Clamp(l.TopBarHeight, 48, 120);
+        float cy = h / 2f;
+        float fs = GameFont(l);
+        float u = fs / 12f;
+        string style = l.TopBarGameStyle ?? "pill";
+        float pillH = MathF.Min(h - 8f, 26f * u);
+        var gr = ctx.VR(x, cy - pillH / 2f, w, pillH);
         if (style == "pill")
         {
-            ctx.FillRound(gr, 13f * ctx.S, Theme.Alpha(pal.Card, 0.55f));
-            ctx.StrokeRound(gr, 13f * ctx.S, Theme.Alpha(pal.Text, 0.12f), 1f);
+            ctx.FillRound(gr, pillH / 2f * ctx.S, Theme.Alpha(pal.Card, 0.55f));
+            ctx.StrokeRound(gr, pillH / 2f * ctx.S, Theme.Alpha(pal.Text, 0.12f), 1f);
         }
         else if (style == "outline")
         {
-            ctx.StrokeRound(gr, 13f * ctx.S, Theme.Alpha(pal.Accent, 0.55f), 1f);
+            ctx.StrokeRound(gr, pillH / 2f * ctx.S, Theme.Alpha(pal.Accent, 0.55f), 1f);
         }
-        ctx.FillCircle(gr.X + 13f * ctx.S, gr.Y + gr.Height / 2f, 3.5f * ctx.S, pal.Success);
-        ctx.Text(new RectangleF(gr.X + 21f * ctx.S, gr.Y, gr.Width - 24f * ctx.S, gr.Height), "left", game, 11.5f, true, pal.Text, strokeOn);
-        return x;
+        float dotR = 3.5f * u;
+        float dotX = x + (style == "text" ? dotR : 13f * u);
+        ctx.FillCircle(ctx.O.X + dotX * ctx.S, ctx.O.Y + cy * ctx.S, dotR * ctx.S, pal.Success);
+        float tx = style == "text" ? dotX + dotR + 6f * u : x + 21f * u;
+        ctx.Text(ctx.VR(tx, cy - fs * 0.75f, w - (tx - x) - 2f * u, fs * 1.5f), "left", game, fs, true, pal.Text, strokeOn);
     }
 }
 

@@ -133,6 +133,9 @@ final class Layout {
     boolean topBarShowClock = true;
     int topBarClockScale = 100;
     int topBarWeatherScale = 100;
+    int topBarBatteryScale = 100;
+    int topBarGap = 16;
+    String topBarOrder = "game,weather,battery,clock";
     boolean topBarShowGame = true;
     String topBarGameStyle = "pill";
     int topBarHeight = 68;
@@ -209,6 +212,9 @@ final class Layout {
             l.topBarShowClock = boolv(o, "topBarShowClock", true);
             l.topBarClockScale = clamp(intv(o, "topBarClockScale", 100), 70, 160);
             l.topBarWeatherScale = clamp(intv(o, "topBarWeatherScale", 100), 70, 160);
+            l.topBarBatteryScale = clamp(intv(o, "topBarBatteryScale", 100), 70, 160);
+            l.topBarGap = clamp(intv(o, "topBarGap", 16), 4, 40);
+            l.topBarOrder = normalizeTopBarOrder(str(o, "topBarOrder", "game,weather,battery,clock"));
             l.topBarShowGame = boolv(o, "topBarShowGame", true);
             l.topBarGameStyle = str(o, "topBarGameStyle", "pill");
             l.topBarHeight = clamp(intv(o, "topBarHeight", 68), 48, 110);
@@ -221,11 +227,14 @@ final class Layout {
             if (l.topBarBrandText == null || l.topBarBrandText.trim().isEmpty()) l.topBarBrandText = "Hardware Monitor";
             if (l.topBarProfilePrefix == null) l.topBarProfilePrefix = "";
             if (!l.clockStyle.equals("classic") && !l.clockStyle.equals("card") && !l.clockStyle.equals("minimal")
-                    && !l.clockStyle.equals("bold") && !l.clockStyle.equals("neon")) l.clockStyle = "classic";
+                    && !l.clockStyle.equals("bold") && !l.clockStyle.equals("neon") && !l.clockStyle.equals("pill")
+                    && !l.clockStyle.equals("badge") && !l.clockStyle.equals("stacked")) l.clockStyle = "classic";
             if (!l.weatherStyle.equals("inline") && !l.weatherStyle.equals("compact") && !l.weatherStyle.equals("card")
-                    && !l.weatherStyle.equals("stacked") && !l.weatherStyle.equals("text")) l.weatherStyle = "inline";
+                    && !l.weatherStyle.equals("stacked") && !l.weatherStyle.equals("text") && !l.weatherStyle.equals("pill")
+                    && !l.weatherStyle.equals("banner") && !l.weatherStyle.equals("minimal")) l.weatherStyle = "inline";
             if (!l.batteryStyle.equals("icon") && !l.batteryStyle.equals("pill") && !l.batteryStyle.equals("bar")
-                    && !l.batteryStyle.equals("text") && !l.batteryStyle.equals("segments")) l.batteryStyle = "icon";
+                    && !l.batteryStyle.equals("text") && !l.batteryStyle.equals("segments") && !l.batteryStyle.equals("ring")
+                    && !l.batteryStyle.equals("dot") && !l.batteryStyle.equals("stacked")) l.batteryStyle = "icon";
             l.weatherEnabled = boolv(o, "weatherEnabled", true);
             l.kioskMode = boolv(o, "kioskMode", false);
             l.cardStyle = str(o, "cardStyle", "solid");
@@ -907,5 +916,25 @@ final class Layout {
         if ("lg".equals(key)) return new float[]{10.5f, 16.0f};
         if ("xl".equals(key)) return new float[]{12.0f, 19.0f};
         return new float[]{9.5f, 13.5f};
+    }
+
+    static final String[] TOP_BAR_ITEMS = {"clock", "weather", "battery", "game"};
+
+    static String normalizeTopBarOrder(String raw) {
+        List<String> seen = new ArrayList<>();
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                String t = part.trim().toLowerCase(Locale.ROOT);
+                if (java.util.Arrays.asList(TOP_BAR_ITEMS).contains(t) && !seen.contains(t)) seen.add(t);
+            }
+        }
+        for (String t : TOP_BAR_ITEMS) if (!seen.contains(t)) seen.add(t);
+        return android.text.TextUtils.join(",", seen);
+    }
+
+    List<String> topBarOrderList() {
+        List<String> out = new ArrayList<>();
+        for (String part : normalizeTopBarOrder(topBarOrder).split(",")) if (!part.isEmpty()) out.add(part);
+        return out;
     }
 }

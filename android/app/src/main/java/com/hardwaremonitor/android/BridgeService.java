@@ -605,10 +605,40 @@ final class BridgeService {
         if (t < -100 || t > 100 || c < 0) return wi;
         wi.valid = true;
         wi.tempC = t;
-        wi.tempF = w.has("f") ? w.optDouble("f", Double.NaN) : Double.NaN;
         wi.code = c;
         wi.day = !w.has("d") || w.isNull("d") || w.optDouble("d", 1.0) != 0.0;
         wi.city = w.optString("city", "");
+        wi.feelsC = w.has("f") && !w.isNull("f") ? w.optDouble("f", Double.NaN) : Double.NaN;
+        wi.humidity = w.has("h") && !w.isNull("h") ? w.optDouble("h", Double.NaN) : Double.NaN;
+        wi.windKmh = w.has("w") && !w.isNull("w") ? w.optDouble("w", Double.NaN) : Double.NaN;
+        wi.precipMm = w.has("pr") && !w.isNull("pr") ? w.optDouble("pr", Double.NaN) : Double.NaN;
+        wi.pressureHpa = w.has("p") && !w.isNull("p") ? w.optDouble("p", Double.NaN) : Double.NaN;
+        JSONArray hours = w.optJSONArray("hours");
+        if (hours != null) {
+            for (int i = 0; i < hours.length(); i++) {
+                JSONArray a = hours.optJSONArray(i);
+                if (a == null || a.length() < 3) continue;
+                WeatherHour h = new WeatherHour();
+                h.time = a.optString(0, "");
+                h.tempC = a.optDouble(1, Double.NaN);
+                h.code = a.optInt(2, -1);
+                h.precipProb = a.length() > 3 ? a.optInt(3, -1) : -1;
+                if (Double.isFinite(h.tempC) && h.code >= 0) wi.hours.add(h);
+            }
+        }
+        JSONArray days = w.optJSONArray("days");
+        if (days != null) {
+            for (int i = 0; i < days.length(); i++) {
+                JSONArray a = days.optJSONArray(i);
+                if (a == null || a.length() < 4) continue;
+                WeatherDay d = new WeatherDay();
+                d.date = a.optString(0, "");
+                d.code = a.optInt(1, -1);
+                d.minC = a.optDouble(2, Double.NaN);
+                d.maxC = a.optDouble(3, Double.NaN);
+                if (Double.isFinite(d.minC) && Double.isFinite(d.maxC) && d.code >= 0) wi.days.add(d);
+            }
+        }
         return wi;
     }
 

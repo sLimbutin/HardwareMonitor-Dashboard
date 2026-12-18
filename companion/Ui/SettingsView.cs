@@ -846,7 +846,7 @@ public sealed class SettingsView : UserControl
             _headerPreview = new HeaderStylePreview
             {
                 Layout = _app.Layout, Palette = P, Sensors = _app.Sensors,
-                Width = s.Width, Height = 88, Margin = new Padding(0, 2, 0, 8),
+                Width = s.Width, Height = Math.Max(88, _app.Layout.TopBarHeight + 20), Margin = new Padding(0, 2, 0, 8),
             };
             s.Stack.Controls.Add(_headerPreview);
             int ti = Array.IndexOf(Model.TIME_FORMATS, _app.Layout.ClockTimeFormat); if (ti < 0) ti = 0;
@@ -862,12 +862,31 @@ public sealed class SettingsView : UserControl
             AddFlow(s,
                 MkCheck("Weather in the header", _app.Layout.WeatherEnabled, v => { _app.Layout.WeatherEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }),
                 MkCheck("Battery indicator", _app.Layout.BatteryEnabled, v => { _app.Layout.BatteryEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }));
+            AddPara(s, "On the tablet, tap the weather in the top bar to open full details: feels like, humidity, wind, rain, pressure, hourly and daily forecast.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // Top bar
         {
             Sec s = NewSection("Top bar", "Customize the dashboard top bar: background, brand, profile pill, clock, weather, battery and game pill. These settings are shared by all dashboards.", y);
-            void RefreshPreview() => _headerPreview?.Invalidate();
+            void RefreshPreview()
+            {
+                if (_headerPreview != null)
+                {
+                    _headerPreview.Height = Math.Max(88, _app.Layout.TopBarHeight + 20);
+                    _headerPreview.Invalidate();
+                }
+            }
+            void MoveItem(string token, int dir)
+            {
+                var list = _app.Layout.TopBarOrderList();
+                int idx = list.IndexOf(token);
+                int j = idx + dir;
+                if (idx < 0 || j < 0 || j >= list.Count) return;
+                (list[idx], list[j]) = (list[j], list[idx]);
+                _app.Layout.TopBarOrder = string.Join(",", list);
+                _app.MarkEdited();
+                Rebuild();
+            }
             AddRow(s, "Height", MkNum(_app.Layout.TopBarHeight, 48, 110, 2, v => { _app.Layout.TopBarHeight = (int)v; _app.MarkEdited(); RefreshPreview(); }));
             AddRow(s, "Side padding", MkNum(_app.Layout.TopBarPadding, 8, 56, 2, v => { _app.Layout.TopBarPadding = (int)v; _app.MarkEdited(); RefreshPreview(); }));
             AddFlow(s,
@@ -890,8 +909,37 @@ public sealed class SettingsView : UserControl
                 MkCheck("Show game pill", _app.Layout.TopBarShowGame, v => { _app.Layout.TopBarShowGame = v; _app.MarkEdited(); RefreshPreview(); }));
             AddRow(s, "Clock scale (%)", MkNum(_app.Layout.TopBarClockScale, 70, 160, 5, v => { _app.Layout.TopBarClockScale = (int)v; _app.MarkEdited(); RefreshPreview(); }));
             AddRow(s, "Weather scale (%)", MkNum(_app.Layout.TopBarWeatherScale, 70, 160, 5, v => { _app.Layout.TopBarWeatherScale = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Battery scale (%)", MkNum(_app.Layout.TopBarBatteryScale, 70, 160, 5, v => { _app.Layout.TopBarBatteryScale = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Item gap", MkNum(_app.Layout.TopBarGap, 4, 40, 1, v => { _app.Layout.TopBarGap = (int)v; _app.MarkEdited(); RefreshPreview(); }));
             int gsi = Array.IndexOf(Model.GAME_STYLES, _app.Layout.TopBarGameStyle); if (gsi < 0) gsi = 0;
             AddRow(s, "Game pill style", MkCombo(Model.GAME_STYLE_LABELS, gsi, i => { _app.Layout.TopBarGameStyle = Model.GAME_STYLES[i]; _app.MarkEdited(); RefreshPreview(); }, 280));
+            AddPara(s, "Order of the right side items, from left to right. Use the arrows to move an item.", p.Muted, 11.5f);
+            var orderList = _app.Layout.TopBarOrderList();
+            for (int oi = 0; oi < orderList.Count; oi++)
+            {
+                string token = orderList[oi];
+                var rowFlow = new FlowLayoutPanel
+                {
+                    FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoSize = false, Width = 260, Height = 34,
+                    BackColor = p.Card, Margin = new Padding(0), Padding = new Padding(0),
+                };
+                var lblItem = MkLabel(Loc.T(Model.TopBarItemLabel(token)), p.Text, 12.5f, true);
+                lblItem.AutoSize = false;
+                lblItem.Width = 150;
+                lblItem.Height = 32;
+                lblItem.TextAlign = ContentAlignment.MiddleLeft;
+                lblItem.Margin = new Padding(0, 0, 8, 0);
+                var bLeft = MkBtn("◀", () => MoveItem(token, -1), "secondary", 40);
+                bLeft.Enabled = oi > 0;
+                bLeft.Margin = new Padding(0, 0, 6, 0);
+                var bRight = MkBtn("▶", () => MoveItem(token, 1), "secondary", 40);
+                bRight.Enabled = oi < orderList.Count - 1;
+                bRight.Margin = new Padding(0, 0, 0, 0);
+                rowFlow.Controls.Add(lblItem);
+                rowFlow.Controls.Add(bLeft);
+                rowFlow.Controls.Add(bRight);
+                AddRow(s, Loc.T("Position ") + (oi + 1), rowFlow);
+            }
             FinishSection(s, ref y);
         }
     }

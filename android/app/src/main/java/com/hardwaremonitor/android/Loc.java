@@ -57,6 +57,17 @@ final class Loc {
         FI.put("View: ", "Näkymä: ");
         FI.put(" · layout rev ", " · asetteluversio ");
 
+        // Weather details popup
+        FI.put("Weather", "Sää");
+        FI.put("Feels like", "Tuntuu kuin");
+        FI.put("Humidity", "Kosteus");
+        FI.put("Wind", "Tuuli");
+        FI.put("Precipitation", "Sade");
+        FI.put("Pressure", "Paine");
+        FI.put("Hourly forecast", "Tuntiennuste");
+        FI.put("Daily forecast", "Päiväennuste");
+        FI.put("No weather data", "Ei säätietoja");
+
         // Weather descriptions
         FI.put("Clear sky", "Selkeä taivas");
         FI.put("Mainly clear", "Pääosin selkeä");

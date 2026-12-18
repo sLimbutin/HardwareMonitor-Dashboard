@@ -33,12 +33,16 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -66,6 +70,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private BroadcastReceiver batteryReceiver;
 
     private AlertDialog dialog;
+    private AlertDialog weatherDialog;
     private EditText hostEdit;
     private TextView statusView;
     private TextView noteView;
@@ -551,6 +556,234 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     @Override
     public void onConnectionTap() {
         showSettings();
+    }
+
+    // ── Weather details popup (opened by tapping the weather in the top bar) ──
+
+    private GradientDrawable roundedBg(int color, int radiusDp, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) g.setStroke(Math.max(1, dp(1)), strokeColor);
+        return g;
+    }
+
+    private TextView weatherLabel(String text, int color, float sp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private void addWeatherStat(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(5), 0, dp(5));
+        TextView l = weatherLabel(label, 0xFF94A3B8, 13f, false);
+        row.addView(l, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = weatherLabel(value, 0xFFF8FAFC, 13f, true);
+        v.setGravity(Gravity.END);
+        row.addView(v);
+        parent.addView(row);
+    }
+
+    private String weatherDayLabel(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        try {
+            SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+            Date d = in.parse(raw);
+            if (d == null) return raw;
+            Locale loc = "fi".equals(Loc.lang) ? new Locale("fi", "FI") : Locale.ENGLISH;
+            return new SimpleDateFormat("EEE d.M.", loc).format(d);
+        } catch (Exception e) {
+            return raw;
+        }
+    }
+
+    private String fmt1(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "--";
+        return String.format(Locale.US, "%.1f", v);
+    }
+
+    @Override
+    public void onWeatherTap() {
+        if (weatherDialog != null && weatherDialog.isShowing()) return;
+        Snapshot snap = view.getSnapshot();
+        WeatherInfo w = snap == null ? null : snap.weather;
+        if (w == null || !w.valid) return;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(16), dp(20), dp(14));
+        root.setBackgroundColor(0x00000000);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = weatherLabel(Layout.weatherIcon(w.code, w.day), 0xFFF0FDFA, 34f, false);
+        head.addView(icon);
+        LinearLayout headCol = new LinearLayout(this);
+        headCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hclp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hclp.leftMargin = dp(12);
+        String city = w.city == null ? "" : w.city.trim();
+        String titleTxt = Loc.t("Weather") + (city.isEmpty() ? "" : " · " + city);
+        headCol.addView(weatherLabel(titleTxt, 0xFFF0FDFA, 18f, true));
+        headCol.addView(weatherLabel(Layout.weatherText(w.code), 0xFF9CA3AF, 13f, false));
+        head.addView(headCol, hclp);
+        root.addView(head);
+
+        LinearLayout tempRow = new LinearLayout(this);
+        tempRow.setOrientation(LinearLayout.HORIZONTAL);
+        tempRow.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.topMargin = dp(10);
+        TextView bigTemp = weatherLabel(Layout.tempText(w.tempC) + "°C", 0xFF67E8F9, 38f, true);
+        tempRow.addView(bigTemp);
+        if (Double.isFinite(w.feelsC)) {
+            TextView feels = weatherLabel(Loc.t("Feels like") + " " + Layout.tempText(w.feelsC) + "°C", 0xFFCBD5E1, 13f, false);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.leftMargin = dp(12);
+            flp.bottomMargin = dp(6);
+            tempRow.addView(feels, flp);
+        }
+        root.addView(tempRow, trlp);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        slp.topMargin = dp(6);
+        root.addView(scroll, slp);
+
+        boolean hasStats = Double.isFinite(w.feelsC) || Double.isFinite(w.humidity) || Double.isFinite(w.windKmh)
+                || Double.isFinite(w.precipMm) || Double.isFinite(w.pressureHpa);
+        if (hasStats) {
+            LinearLayout stats = new LinearLayout(this);
+            stats.setOrientation(LinearLayout.VERTICAL);
+            stats.setBackground(roundedBg(0xFF1E293B, 12, 0xFF334155));
+            stats.setPadding(dp(14), dp(8), dp(14), dp(8));
+            if (Double.isFinite(w.feelsC)) addWeatherStat(stats, Loc.t("Feels like"), Layout.tempText(w.feelsC) + "°C");
+            if (Double.isFinite(w.humidity)) addWeatherStat(stats, Loc.t("Humidity"), Math.round(w.humidity) + " %");
+            if (Double.isFinite(w.windKmh)) addWeatherStat(stats, Loc.t("Wind"), fmt1(w.windKmh) + " km/h");
+            if (Double.isFinite(w.precipMm)) addWeatherStat(stats, Loc.t("Precipitation"), fmt1(w.precipMm) + " mm");
+            if (Double.isFinite(w.pressureHpa)) addWeatherStat(stats, Loc.t("Pressure"), Math.round(w.pressureHpa) + " hPa");
+            content.addView(stats);
+        }
+
+        if (!w.hours.isEmpty()) {
+            TextView ht = weatherLabel(Loc.t("Hourly forecast"), 0xFFF0FDFA, 14f, true);
+            LinearLayout.LayoutParams htlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            htlp.topMargin = dp(14);
+            htlp.bottomMargin = dp(6);
+            content.addView(ht, htlp);
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout hrow = new LinearLayout(this);
+            hrow.setOrientation(LinearLayout.HORIZONTAL);
+            for (WeatherHour h : w.hours) {
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setBackground(roundedBg(0xFF1E293B, 10, 0xFF334155));
+                card.setPadding(dp(10), dp(8), dp(10), dp(8));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(8);
+                card.addView(weatherLabel(h.time, 0xFF94A3B8, 11f, false));
+                TextView hi = weatherLabel(Layout.weatherIcon(h.code, true), 0xFFF8FAFC, 20f, false);
+                hi.setPadding(0, dp(3), 0, dp(2));
+                card.addView(hi);
+                card.addView(weatherLabel(Layout.tempText(h.tempC) + "°", 0xFFF8FAFC, 14f, true));
+                if (h.precipProb >= 0) {
+                    TextView hp = weatherLabel(h.precipProb + "%", 0xFF67E8F9, 10.5f, false);
+                    hp.setPadding(0, dp(2), 0, 0);
+                    card.addView(hp);
+                }
+                hrow.addView(card, clp);
+            }
+            hs.addView(hrow);
+            content.addView(hs);
+        }
+
+        if (!w.days.isEmpty()) {
+            TextView dt = weatherLabel(Loc.t("Daily forecast"), 0xFFF0FDFA, 14f, true);
+            LinearLayout.LayoutParams dtlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dtlp.topMargin = dp(14);
+            dtlp.bottomMargin = dp(6);
+            content.addView(dt, dtlp);
+            LinearLayout dcol = new LinearLayout(this);
+            dcol.setOrientation(LinearLayout.VERTICAL);
+            dcol.setBackground(roundedBg(0xFF1E293B, 12, 0xFF334155));
+            dcol.setPadding(dp(14), dp(4), dp(14), dp(4));
+            for (WeatherDay d : w.days) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, dp(7), 0, dp(7));
+                TextView dl = weatherLabel(weatherDayLabel(d.date), 0xFFE2E8F0, 13f, true);
+                row.addView(dl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView di = weatherLabel(Layout.weatherIcon(d.code, true), 0xFFF8FAFC, 19f, false);
+                di.setGravity(Gravity.CENTER);
+                row.addView(di, new LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT));
+                TextView dmin = weatherLabel(Layout.tempText(d.minC) + "°", 0xFF94A3B8, 13f, false);
+                dmin.setGravity(Gravity.END);
+                row.addView(dmin, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+                TextView dmax = weatherLabel(Layout.tempText(d.maxC) + "°", 0xFFF8FAFC, 13f, true);
+                dmax.setGravity(Gravity.END);
+                row.addView(dmax, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+                dcol.addView(row);
+            }
+            content.addView(dcol);
+        }
+
+        if (!hasStats && w.hours.isEmpty() && w.days.isEmpty()) {
+            content.addView(weatherLabel(Loc.t("No weather data"), 0xFF94A3B8, 13f, false));
+        }
+
+        Button closeBtn = makeBtn(Loc.t("Close"), false);
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        cblp.topMargin = dp(10);
+        root.addView(closeBtn, cblp);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (weatherDialog != null) weatherDialog.dismiss();
+            }
+        });
+
+        AlertDialog.Builder ab = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert);
+        ab.setView(root);
+        final AlertDialog dlg = ab.create();
+        weatherDialog = dlg;
+        dlg.setCanceledOnTouchOutside(true);
+        Window dw = dlg.getWindow();
+        if (dw != null) {
+            dw.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            dw.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams wlp = dw.getAttributes();
+            wlp.dimAmount = 0.55f;
+            dw.setAttributes(wlp);
+        }
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface di) {
+                if (weatherDialog == dlg) weatherDialog = null;
+                applyImmersive();
+            }
+        });
+        dlg.show();
+        if (dw != null) {
+            dw.setBackgroundDrawable(roundedBg(0xFF0F172A, 16, 0xFF334155));
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int wpx = Math.min((int) (screenW * 0.62), dp(560));
+            wpx = Math.min(wpx, screenW - dp(24));
+            wpx = Math.max(wpx, Math.min(screenW - dp(24), dp(320)));
+            int hpx = Math.min((int) (screenH * 0.86), dp(720));
+            dw.setLayout(wpx, hpx);
+        }
     }
 
     private int dp(float v) {

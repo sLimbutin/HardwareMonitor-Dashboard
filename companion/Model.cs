@@ -209,6 +209,9 @@ public sealed class LayoutModel
     public bool TopBarShowClock = true;
     public int TopBarClockScale = 100;
     public int TopBarWeatherScale = 100;
+    public int TopBarBatteryScale = 100;
+    public int TopBarGap = 16;
+    public string TopBarOrder = "game,weather,battery,clock";
     public bool TopBarShowGame = true;
     public string TopBarGameStyle = "pill";
     public int TopBarHeight = 68;
@@ -288,6 +291,9 @@ public sealed class LayoutModel
         TopBarShowClock = true;
         TopBarClockScale = 100;
         TopBarWeatherScale = 100;
+        TopBarBatteryScale = 100;
+        TopBarGap = 16;
+        TopBarOrder = "game,weather,battery,clock";
         TopBarShowGame = true;
         TopBarGameStyle = "pill";
         TopBarHeight = 68;
@@ -509,6 +515,9 @@ public sealed class LayoutModel
         TopBarBrandSize = Model.ClampI(TopBarBrandSize, 10, 40);
         TopBarClockScale = Model.ClampI(TopBarClockScale, 70, 160);
         TopBarWeatherScale = Model.ClampI(TopBarWeatherScale, 70, 160);
+        TopBarBatteryScale = Model.ClampI(TopBarBatteryScale, 70, 160);
+        TopBarGap = Model.ClampI(TopBarGap, 4, 40);
+        TopBarOrder = Model.NormalizeTopBarOrder(TopBarOrder);
         TopBarHeight = Model.ClampI(TopBarHeight, 48, 110);
         TopBarPadding = Model.ClampI(TopBarPadding, 8, 56);
         TopBarBackgroundAlpha = Model.ClampI(TopBarBackgroundAlpha, 0, 100);
@@ -649,6 +658,9 @@ public sealed class LayoutModel
         c.TopBarShowClock = TopBarShowClock;
         c.TopBarClockScale = TopBarClockScale;
         c.TopBarWeatherScale = TopBarWeatherScale;
+        c.TopBarBatteryScale = TopBarBatteryScale;
+        c.TopBarGap = TopBarGap;
+        c.TopBarOrder = TopBarOrder;
         c.TopBarShowGame = TopBarShowGame;
         c.TopBarGameStyle = TopBarGameStyle;
         c.TopBarHeight = TopBarHeight;
@@ -790,6 +802,9 @@ public sealed class LayoutModel
         l.TopBarShowClock = Model.JBool(o, "topBarShowClock", l.TopBarShowClock);
         l.TopBarClockScale = Model.JInt(o, "topBarClockScale", l.TopBarClockScale);
         l.TopBarWeatherScale = Model.JInt(o, "topBarWeatherScale", l.TopBarWeatherScale);
+        l.TopBarBatteryScale = Model.JInt(o, "topBarBatteryScale", l.TopBarBatteryScale);
+        l.TopBarGap = Model.JInt(o, "topBarGap", l.TopBarGap);
+        l.TopBarOrder = Model.JStr(o, "topBarOrder", l.TopBarOrder);
         l.TopBarShowGame = Model.JBool(o, "topBarShowGame", l.TopBarShowGame);
         l.TopBarGameStyle = Model.JStr(o, "topBarGameStyle", l.TopBarGameStyle);
         l.TopBarHeight = Model.JInt(o, "topBarHeight", l.TopBarHeight);
@@ -874,6 +889,9 @@ public sealed class LayoutModel
         o["topBarShowClock"] = TopBarShowClock;
         o["topBarClockScale"] = TopBarClockScale;
         o["topBarWeatherScale"] = TopBarWeatherScale;
+        o["topBarBatteryScale"] = TopBarBatteryScale;
+        o["topBarGap"] = TopBarGap;
+        o["topBarOrder"] = TopBarOrder ?? "";
         o["topBarShowGame"] = TopBarShowGame;
         o["topBarGameStyle"] = TopBarGameStyle ?? "pill";
         o["topBarHeight"] = TopBarHeight;
@@ -935,6 +953,8 @@ public sealed class LayoutModel
 
     public JsonObject ToRemoteValue() => ToValue();
 
+    public List<string> TopBarOrderList() => Model.NormalizeTopBarOrder(TopBarOrder).Split(',').ToList();
+
     public static LayoutModel FromRemoteValue(JsonNode v)
     {
         return FromJsonText(v != null ? v.ToJsonString() : "null");
@@ -957,13 +977,36 @@ public static class Model
     public static readonly string[] TIME_FORMAT_LABELS = { "24h — 14:05", "24h + seconds — 14:05:32", "12h — 02:05 PM", "12h + seconds — 02:05:32 PM" };
     public static readonly string[] DATE_FORMATS = { "dmy_dot", "dmy_slash", "mdy_slash", "ymd_dash", "none" };
     public static readonly string[] DATE_FORMAT_LABELS = { "DD.MM.YYYY", "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "Hidden" };
-    public static readonly string[] CLOCK_STYLES = { "classic", "card", "minimal", "bold", "neon" };
-    public static readonly string[] CLOCK_STYLE_LABELS = { "Classic", "Card", "Minimal", "Bold accent", "Neon" };
-    public static readonly string[] WEATHER_STYLES = { "inline", "compact", "card", "stacked", "text" };
-    public static readonly string[] WEATHER_STYLE_LABELS = { "Inline", "Compact", "Card", "Stacked", "Text only" };
-    public static readonly string[] BATTERY_STYLES = { "icon", "pill", "bar", "text", "segments" };
-    public static readonly string[] BATTERY_STYLE_LABELS = { "Icon", "Pill", "Bar", "Text only", "Segments" };
+    public static readonly string[] CLOCK_STYLES = { "classic", "card", "minimal", "bold", "neon", "pill", "badge", "stacked" };
+    public static readonly string[] CLOCK_STYLE_LABELS = { "Classic", "Card", "Minimal", "Bold accent", "Neon", "Pill", "Badge", "Stacked" };
+    public static readonly string[] WEATHER_STYLES = { "inline", "compact", "card", "stacked", "text", "pill", "banner", "minimal" };
+    public static readonly string[] WEATHER_STYLE_LABELS = { "Inline", "Compact", "Card", "Stacked", "Text only", "Pill", "Banner", "Minimal" };
+    public static readonly string[] BATTERY_STYLES = { "icon", "pill", "bar", "text", "segments", "ring", "dot", "stacked" };
+    public static readonly string[] BATTERY_STYLE_LABELS = { "Icon", "Pill", "Bar", "Text only", "Segments", "Ring", "Dot", "Stacked" };
+    public static readonly string[] TOP_BAR_ITEMS = { "clock", "weather", "battery", "game" };
+    public static readonly string[] TOP_BAR_ITEM_LABELS = { "Clock", "Weather", "Battery", "Game" };
     public static readonly string[] GAME_STYLES = { "pill", "outline", "text" };
+
+    public static string NormalizeTopBarOrder(string raw)
+    {
+        var seen = new List<string>();
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string t = part.ToLowerInvariant();
+                if (Array.IndexOf(TOP_BAR_ITEMS, t) >= 0 && !seen.Contains(t)) seen.Add(t);
+            }
+        }
+        foreach (string t in TOP_BAR_ITEMS) if (!seen.Contains(t)) seen.Add(t);
+        return string.Join(",", seen);
+    }
+
+    public static string TopBarItemLabel(string token)
+    {
+        int i = Array.IndexOf(TOP_BAR_ITEMS, token);
+        return i >= 0 ? TOP_BAR_ITEM_LABELS[i] : token;
+    }
     public static readonly string[] GAME_STYLE_LABELS = { "Pill", "Outline", "Text only" };
     public static readonly string[] UI_LANGUAGES = { "auto", "en", "fi" };
     public static readonly string[] UI_LANGUAGE_LABELS = { "Auto (device)", "English", "Suomi" };
