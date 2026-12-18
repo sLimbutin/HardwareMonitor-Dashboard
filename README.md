@@ -25,7 +25,7 @@ The companion app:
 - **Custom-drawn UI** – buttons, dropdown lists, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist are custom painted controls, so they follow the theme instead of the default Windows look.
 - **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so the tablet shows the same background picture.
 - **Card editor** – edit a card's title, grid size, charts, sensors, colors, thresholds and more with a live card preview. The editor scrolls with the mouse wheel or the scrollbar, so all sensor settings and color rules are easy to reach.
-- **Top processes in usage graphs** – CPU Usage, RAM Usage and GPU Usage charts show the top 5 processes for that type of usage, grouped by process name. The GPU list uses the same adapter as the GPU graph. Choose Auto, Off, CPU, Memory (RAM) or GPU in the Card Editor.
+- **Top processes in usage graphs** – CPU Usage, RAM Usage and GPU Usage charts show the top 5 processes for that type of usage, grouped by process name. The GPU list uses the same adapter as the GPU graph. Choose Auto, Off, CPU, Memory (RAM) or GPU in the Card Editor, and set the top-process font size from 50% to 200%.
 - **Google Fonts** – 52 Google Font families are built into the companion and tablet apps. Pick a font in Settings → Appearance with a live preview; system font names map to matching Google fonts. Text size scales from 50% to 200%.
 - **Clock, weather and battery styles** – pick a clock style (Classic, Card, Minimal, Bold accent, Neon), a weather style (Inline, Compact, Card, Stacked, Text only) and a battery style (Icon, Pill, Bar, Text only, Segments) in Settings → Appearance. A small live preview shows the result before you close Settings. The tablet applies the same styles.
 - **Customizable top bar** – edit the dashboard top bar in detail: height, side padding, background and bottom border, background opacity, brand text and size, two-color brand, profile pill and prefix, clock/weather size scales, and game pill visibility and style (Pill, Outline, Text only). All changes show in the live preview and are sent to the tablet.
@@ -38,6 +38,7 @@ The companion app:
 - **App icons** – the companion window, the exe, the installer, the tray icon and the Android launcher icon share the same monitor-and-pulse icon (adaptive icon on Android 8+).
 - **FPS and game detection** – reads FPS, frame time and 1% low from RivaTuner Statistics Server when it is running, and detects the running game for game profiles.
 - **Installer** – sets up the app, shortcuts, optional start with Windows and the PawnIO driver.
+- **Automatic updates** – the installed companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release is available, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies its SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time).
 
 ## Download and install
 
@@ -102,7 +103,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.7.5.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.7.6.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -164,6 +165,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 
 ## Current version
 
+- **v1.7.6** – automatic update download and install: the installed companion downloads the new installer, verifies its checksum, installs it and starts the new version; the Android app downloads the new APK and opens the Android installer. Usage graph top-process lists now have a font size setting (50%–200%) in the Card Editor.
 - **v1.7.5** – CPU Usage, RAM Usage and GPU Usage graphs show the top 5 processes for that type of usage. The GPU list uses the same GPU adapter as the graph. The Card Editor has a new Top processes setting (Auto, Off, CPU, Memory, GPU), and existing layouts detect usage charts automatically.
 - **v1.7.4** – expanded PawnIO hardware support: Intel CPU temperatures, RAPL power, limits, clocks and voltage; AMD Family 10h–16h CPU temperature, clocks, voltage and C-state residency; Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx Super I/O sensors; Intel PCH temperature; NVIDIA GPU memory and hot-spot temperatures; DDR4/DDR5 SMBus support through I801, NCT6793 and Intel Skylake IMC controllers; and DXGI/PDH GPU usage for NVIDIA and Intel adapters.
 

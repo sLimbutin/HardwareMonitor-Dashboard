@@ -12,6 +12,10 @@ public sealed class UpdateCheckResult
     public string CurrentVersion = "";
     public string LatestVersion = "";
     public string ReleaseUrl = "";
+    public string InstallerUrl = "";
+    public string InstallerName = "";
+    public long InstallerSize = 0;
+    public string InstallerSha256 = "";
     public string Error = "";
 }
 
@@ -57,6 +61,33 @@ public static class UpdateChecker
             }
             res.LatestVersion = tag.Trim().TrimStart('v', 'V');
             res.ReleaseUrl = html.Trim().Length > 0 ? html.Trim() : ReleasesUrl;
+            if (o["assets"] is JsonArray assets)
+            {
+                foreach (JsonNode n in assets)
+                {
+                    if (n is not JsonObject a) continue;
+                    string name = a["name"]?.ToString() ?? "";
+                    string assetUrl = a["browser_download_url"]?.ToString() ?? "";
+                    if (assetUrl.Length == 0) continue;
+                    bool exact = name.Equals("HardwareMonitorCompanion-Setup.exe", StringComparison.OrdinalIgnoreCase);
+                    bool setup = exact || (name.StartsWith("HardwareMonitorCompanion-Setup", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+                    if (!setup) continue;
+                    if (res.InstallerUrl.Length > 0 && !exact) continue;
+                    res.InstallerUrl = assetUrl;
+                    res.InstallerName = name;
+                    res.InstallerSize = 0;
+                    res.InstallerSha256 = "";
+                    if (a["size"] is JsonValue sv)
+                    {
+                        if (sv.TryGetValue<long>(out long l)) res.InstallerSize = l;
+                        else if (sv.TryGetValue<int>(out int iv)) res.InstallerSize = iv;
+                    }
+                    string digest = a["digest"]?.ToString() ?? "";
+                    if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                        res.InstallerSha256 = digest.Substring(7).Trim();
+                    if (exact) break;
+                }
+            }
             res.UpdateAvailable = CompareVersions(res.LatestVersion, res.CurrentVersion) > 0;
             res.Ok = true;
         }

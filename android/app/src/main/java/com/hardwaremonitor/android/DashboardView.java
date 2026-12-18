@@ -1269,8 +1269,8 @@ final class DashboardView extends View {
             String procKind = Layout.topProcessKind(ch);
             List<ProcItem> procs = procKind.isEmpty() || snapshot == null ? null : snapshot.procsFor(procKind);
             int procRows = procs == null ? 0 : Math.min(5, procs.size());
-            float procText = 10.5f * f;
-            float procRowH = Math.max(12.0f, rowH(false, procText) + 1f);
+            float procText = 10.5f * f * (Math.max(50, Math.min(200, ch.topProcessFontSize)) / 100f);
+            float procRowH = Math.max(8.0f, rowH(false, procText) + 1f);
             float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
             if (procRows > 0 && bh < procListH + 24f) procRows = 0;
             boolean percent = Layout.isPercentSensor(val == null ? "" : val.unit, ch.convert);

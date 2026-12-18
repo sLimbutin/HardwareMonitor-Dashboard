@@ -398,7 +398,7 @@ public sealed class SettingsView : UserControl
         }
         // 1b. Updates
         {
-            Sec s = NewSection("Updates", "Check GitHub for a newer version of Hardware Monitor. The check uses the public GitHub release feed.", y);
+            Sec s = NewSection("Updates", "Check GitHub for a newer version of Hardware Monitor. On the installed app, a new version is downloaded, installed and started automatically.", y);
             _lblUpdate = MkLabel("", p.Text, 12.5f, false, s.Width - 8);
             s.Stack.Controls.Add(_lblUpdate);
             _btnOpenUpdate = MkBtn("Open release page", () => _app.OpenReleasePage(), "tonal");
@@ -547,9 +547,26 @@ public sealed class SettingsView : UserControl
             _lblUpdate.Text = Loc.T("Checking for updates…");
             _lblUpdate.ForeColor = p.Muted;
         }
+        else if (_app.UpdateInstalling)
+        {
+            _lblUpdate.Text = Loc.T("Installing update…") + " v" + _app.UpdateLatestVersion + " · " + Loc.T("The app will restart.");
+            _lblUpdate.ForeColor = p.Success;
+        }
+        else if (_app.UpdateDownloading)
+        {
+            int pct = (int)Math.Round(Math.Clamp(_app.UpdateDownloadProgress, 0.0, 1.0) * 100);
+            _lblUpdate.Text = Loc.T("Downloading update…") + " v" + _app.UpdateLatestVersion + " · " + pct + "%";
+            _lblUpdate.ForeColor = p.Success;
+        }
+        else if (_app.UpdateAvailable && _app.UpdateInstallError.Length > 0)
+        {
+            _lblUpdate.Text = Loc.T("Update failed: ") + _app.UpdateInstallError + " (" + Loc.T("current: ") + cur + ")";
+            _lblUpdate.ForeColor = p.Danger;
+        }
         else if (_app.UpdateAvailable)
         {
             _lblUpdate.Text = Loc.T("Update available: ") + "v" + _app.UpdateLatestVersion + " (" + Loc.T("current: ") + cur + ")";
+            if (!_app.UpdateAutoInstallSupported) _lblUpdate.Text += " " + Loc.T("Open the release page to install it.");
             _lblUpdate.ForeColor = p.Success;
         }
         else if (_app.UpdateChecked)

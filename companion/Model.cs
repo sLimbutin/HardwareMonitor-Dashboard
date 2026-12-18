@@ -64,6 +64,7 @@ public sealed class ChartSpec
     public int LineWidth = 2;
     public string DisplayType = "chart";
     public string TopProcesses = "";
+    public int TopProcessFontSize = 100;
     public double? RangeMin;
     public double? RangeMax;
     public int HistoryMinutes;
@@ -1357,6 +1358,7 @@ public static class Model
         var dt = JStr(o, "displayType", "chart");
         c.DisplayType = (dt == "gauge" || dt == "bar") ? dt : "chart";
         c.TopProcesses = JStr(o, "topProcesses", "");
+        c.TopProcessFontSize = ClampI(JInt(o, "topProcessFontSize", 100), 50, 200);
         c.RangeMin = JDoubleOpt(o, "rangeMin");
         c.RangeMax = JDoubleOpt(o, "rangeMax");
         c.HistoryMinutes = NormalizeHistoryMinutes(JInt(o, "historyMinutes", 0));
@@ -1537,6 +1539,7 @@ public static class Model
         o["lineWidth"] = c.LineWidth;
         if (!string.IsNullOrEmpty(c.DisplayType) && c.DisplayType != "chart") o["displayType"] = c.DisplayType;
         if (!string.IsNullOrEmpty(c.TopProcesses)) o["topProcesses"] = c.TopProcesses;
+        if (c.TopProcessFontSize != 100) o["topProcessFontSize"] = c.TopProcessFontSize;
         if (c.RangeMin.HasValue) o["rangeMin"] = JsonNumber(c.RangeMin.Value);
         if (c.RangeMax.HasValue) o["rangeMax"] = JsonNumber(c.RangeMax.Value);
         if (c.HistoryMinutes > 0) o["historyMinutes"] = c.HistoryMinutes;

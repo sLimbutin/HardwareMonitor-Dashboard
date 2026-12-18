@@ -41,6 +41,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -80,9 +81,19 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private boolean updateChecking = false;
     private boolean updateChecked = false;
     private boolean updateAvailable = false;
+    private boolean updateDownloading = false;
+    private boolean updateInstalling = false;
+    private boolean updateDownloaded = false;
+    private boolean installAfterPermission = false;
+    private int updateDownloadPct = 0;
     private String updateLatestVersion = "";
     private String updateReleaseUrl = UpdateChecker.RELEASES_URL;
     private String updateError = "";
+    private String updateApkUrl = "";
+    private String updateApkSha256 = "";
+    private long updateApkSize = 0;
+    private String pendingApkPath = "";
+    private String updateInstallError = "";
     private Button findBtn;
     private String localNote = "";
     private long lastRotateMs = 0;
@@ -298,6 +309,15 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         handler.postDelayed(new Runnable() {
             @Override public void run() { applyImmersive(); }
         }, 350);
+        if (updateInstalling) {
+            updateInstalling = false;
+            refreshUpdateStatus();
+        }
+        if (installAfterPermission) {
+            installAfterPermission = false;
+            if (UpdateInstaller.canInstall(this)) tryInstallUpdate();
+            else refreshUpdateStatus();
+        }
     }
 
     @Override
@@ -945,7 +965,10 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             @Override public void onClick(View v) { checkForUpdates(true); }
         });
         updateOpenBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openReleasePage(); }
+            @Override public void onClick(View v) {
+                if (updateDownloaded && !pendingApkPath.isEmpty()) tryInstallUpdate();
+                else openReleasePage();
+            }
         });
 
         saveBtn.setOnClickListener(new View.OnClickListener() {
@@ -1043,9 +1066,10 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     }
 
     private void checkForUpdates(final boolean manual) {
-        if (updateChecking) return;
+        if (updateChecking || updateDownloading || updateInstalling) return;
         updateChecking = true;
         updateError = "";
+        updateInstallError = "";
         refreshUpdateStatus();
         UpdateChecker.check(appVersion(), new UpdateChecker.Callback() {
             @Override public void onResult(UpdateChecker.Result r) {
@@ -1054,10 +1078,20 @@ public final class MainActivity extends Activity implements DashboardView.Listen
                 updateAvailable = r.ok && r.updateAvailable;
                 updateLatestVersion = r.latestVersion == null ? "" : r.latestVersion;
                 updateReleaseUrl = (r.releaseUrl == null || r.releaseUrl.isEmpty()) ? UpdateChecker.RELEASES_URL : r.releaseUrl;
+                updateApkUrl = r.apkUrl == null ? "" : r.apkUrl;
+                updateApkSha256 = r.apkSha256 == null ? "" : r.apkSha256;
+                updateApkSize = r.apkSize;
                 updateError = r.ok ? "" : (r.error == null ? "" : r.error);
+                updateDownloading = false;
+                updateInstalling = false;
+                updateDownloaded = false;
+                updateDownloadPct = 0;
+                pendingApkPath = "";
+                installAfterPermission = false;
                 refreshUpdateStatus();
                 if (updateAvailable) {
                     Toast.makeText(MainActivity.this, Loc.t("Update available: ") + "v" + updateLatestVersion, Toast.LENGTH_LONG).show();
+                    if (!updateApkUrl.isEmpty()) startUpdateDownload();
                 } else if (manual) {
                     Toast.makeText(MainActivity.this, r.ok ? Loc.t("You have the latest version.") : Loc.t("Could not check for updates."), Toast.LENGTH_SHORT).show();
                 }
@@ -1065,14 +1099,100 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         });
     }
 
+    private void startUpdateDownload() {
+        if (updateDownloading || updateInstalling || updateApkUrl.isEmpty()) return;
+        updateDownloading = true;
+        updateDownloadPct = 0;
+        updateDownloaded = false;
+        updateInstallError = "";
+        pendingApkPath = "";
+        refreshUpdateStatus();
+        UpdateInstaller.download(this, updateApkUrl, updateApkSize, updateApkSha256,
+            new UpdateInstaller.Progress() {
+                @Override public void onProgress(long done, long total) {
+                    int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+                    if (pct != updateDownloadPct) {
+                        updateDownloadPct = pct;
+                        refreshUpdateStatus();
+                    }
+                }
+            },
+            new UpdateInstaller.Callback() {
+                @Override public void onDone(File apk, String error) {
+                    updateDownloading = false;
+                    if (error != null || apk == null) {
+                        updateInstallError = error == null ? "error" : error;
+                        updateDownloaded = false;
+                        pendingApkPath = "";
+                        refreshUpdateStatus();
+                        Toast.makeText(MainActivity.this, Loc.t("Could not download the update."), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    updateDownloadPct = 100;
+                    updateDownloaded = true;
+                    pendingApkPath = apk.getAbsolutePath();
+                    updateInstallError = "";
+                    refreshUpdateStatus();
+                    tryInstallUpdate();
+                }
+            });
+    }
+
+    private void tryInstallUpdate() {
+        if (pendingApkPath == null || pendingApkPath.isEmpty()) return;
+        File apk = new File(pendingApkPath);
+        if (!apk.exists()) {
+            updateDownloaded = false;
+            updateInstallError = Loc.t("The update file is missing.");
+            refreshUpdateStatus();
+            return;
+        }
+        if (!UpdateInstaller.canInstall(this)) {
+            installAfterPermission = true;
+            refreshUpdateStatus();
+            Toast.makeText(this, Loc.t("Allow app installs for Hardware Monitor, then return to continue."), Toast.LENGTH_LONG).show();
+            UpdateInstaller.openInstallPermissionSettings(this);
+            return;
+        }
+        updateInstalling = true;
+        updateInstallError = "";
+        refreshUpdateStatus();
+        try {
+            UpdateInstaller.install(this, apk);
+        } catch (Exception e) {
+            updateInstalling = false;
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            updateInstallError = msg;
+            refreshUpdateStatus();
+            Toast.makeText(this, Loc.t("Could not install the update.") + " (" + msg + ")", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void refreshUpdateStatus() {
+        boolean canInstallBtn = updateDownloaded && !updateInstalling && pendingApkPath != null && !pendingApkPath.isEmpty();
+        if (updateOpenBtn != null) updateOpenBtn.setText(Loc.t(canInstallBtn ? "Install update" : "Open release page"));
         if (updateStatusView == null) return;
         String cur = "v" + appVersion();
         if (updateChecking) {
             updateStatusView.setText(Loc.t("Checking for updates…"));
             updateStatusView.setTextColor(0xFF94A3B8);
+        } else if (updateDownloading) {
+            updateStatusView.setText(Loc.t("Downloading update…") + " v" + updateLatestVersion + " · " + updateDownloadPct + "%");
+            updateStatusView.setTextColor(0xFF67E8F9);
+        } else if (updateInstalling) {
+            updateStatusView.setText(Loc.t("Installing update…") + " v" + updateLatestVersion);
+            updateStatusView.setTextColor(0xFF67E8F9);
+        } else if (installAfterPermission) {
+            updateStatusView.setText(Loc.t("Allow app installs to finish the update."));
+            updateStatusView.setTextColor(0xFFFBBF24);
+        } else if (updateAvailable && !updateInstallError.isEmpty()) {
+            updateStatusView.setText(Loc.t("Update available: ") + "v" + updateLatestVersion + " · " + Loc.t("Update failed: ") + updateInstallError);
+            updateStatusView.setTextColor(0xFFF87171);
         } else if (updateAvailable) {
-            updateStatusView.setText(Loc.t("Update available: ") + "v" + updateLatestVersion + " (" + Loc.t("current: ") + cur + ")");
+            String text = Loc.t("Update available: ") + "v" + updateLatestVersion + " (" + Loc.t("current: ") + cur + ")";
+            if (updateDownloaded) text += " · " + Loc.t("Ready to install.");
+            else if (updateApkUrl.isEmpty()) text += " " + Loc.t("Open the release page to install it.");
+            updateStatusView.setText(text);
             updateStatusView.setTextColor(0xFF67E8F9);
         } else if (updateChecked) {
             updateStatusView.setText(Loc.t("You have the latest version.") + " (" + cur + ")");

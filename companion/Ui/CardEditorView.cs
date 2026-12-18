@@ -529,6 +529,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             int pi = Array.IndexOf(procKeys, (chart.TopProcesses ?? "").Trim().ToLowerInvariant());
             if (pi < 0) pi = 0;
             AddRow(s, "Top processes", MkCombo(procLabels, pi, i => { chart.TopProcesses = procKeys[i]; _app.MarkEdited(); }, 260));
+            AddRow(s, "Top process font size (%)", MkNum(chart.TopProcessFontSize, 50, 200, 10, v => { chart.TopProcessFontSize = (int)v; _app.MarkEdited(); }, 110));
             AddRow(s, "Color", MkColorBtn(chart.Color, hx => { chart.Color = hx; _app.MarkEdited(); }));
             int fi = Array.IndexOf(Model.FONT_SIZES, chart.FontSize); if (fi < 0) fi = 1;
             AddRow(s, "Font size", MkCombo(Model.FONT_LABELS, fi, i => { chart.FontSize = Model.FONT_SIZES[i]; _app.MarkEdited(); }, 160));
@@ -623,7 +624,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         {
             Id = c.Id, Title = c.Title, SensorId = c.SensorId, Source = c.Source, Color = c.Color, FontSize = c.FontSize,
             Decimals = c.Decimals, Convert = c.Convert, Fill = c.Fill, LineWidth = c.LineWidth, DisplayType = c.DisplayType,
-            TopProcesses = c.TopProcesses, RangeMin = c.RangeMin, RangeMax = c.RangeMax, HistoryMinutes = c.HistoryMinutes,
+            TopProcesses = c.TopProcesses, TopProcessFontSize = c.TopProcessFontSize, RangeMin = c.RangeMin, RangeMax = c.RangeMax, HistoryMinutes = c.HistoryMinutes,
             DynamicColor = c.DynamicColor == null ? null : new DynamicColor
             {
                 Enabled = c.DynamicColor.Enabled, BaseColor = c.DynamicColor.BaseColor,

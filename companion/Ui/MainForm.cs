@@ -88,6 +88,10 @@ public sealed partial class MainForm : Form
     public bool GamesLoading;
     public long GamesFetchedAt = -1000;
     public bool UpdateChecking, UpdateChecked, UpdateAvailable;
+    public bool UpdateDownloading, UpdateInstalling;
+    public double UpdateDownloadProgress;
+    public string UpdateInstallError = "";
+    public bool UpdateAutoInstallSupported => UpdateInstaller.IsInstalledCopy();
     public string UpdateCurrentVersion = UpdateChecker.CurrentVersion();
     public string UpdateLatestVersion = "", UpdateReleaseUrl = "", UpdateStatusText = "";
 
@@ -586,9 +590,10 @@ public sealed partial class MainForm : Form
 
     public void CheckForUpdates(bool manual)
     {
-        if (UpdateChecking) return;
+        if (UpdateChecking || UpdateDownloading || UpdateInstalling) return;
         UpdateChecking = true;
         UpdateStatusText = "";
+        UpdateInstallError = "";
         _settings?.RefreshUpdateStatus();
         Task.Run(async () =>
         {
@@ -605,9 +610,82 @@ public sealed partial class MainForm : Form
         UpdateLatestVersion = res.LatestVersion ?? "";
         UpdateReleaseUrl = res.ReleaseUrl ?? "";
         UpdateStatusText = res.Ok ? "" : (res.Error ?? "error");
+        UpdateDownloading = false;
+        UpdateInstalling = false;
+        UpdateDownloadProgress = 0;
+        UpdateInstallError = "";
         _settings?.RefreshUpdateStatus();
-        if (UpdateAvailable) Toast(Loc.T("Update available: ") + "v" + UpdateLatestVersion);
+        if (UpdateAvailable)
+        {
+            if (UpdateAutoInstallSupported && !string.IsNullOrEmpty(res.InstallerUrl)) BeginUpdateInstall(res);
+            else Toast(Loc.T("Update available: ") + "v" + UpdateLatestVersion);
+        }
         else if (manual) Toast(res.Ok ? Loc.T("You have the latest version.") : Loc.T("Could not check for updates."));
+    }
+
+    private void BeginUpdateInstall(UpdateCheckResult res)
+    {
+        if (UpdateDownloading || UpdateInstalling) return;
+        UpdateDownloading = true;
+        UpdateDownloadProgress = 0;
+        UpdateInstallError = "";
+        _settings?.RefreshUpdateStatus();
+        Toast(Loc.T("Downloading update…"));
+        int lastPct = -1;
+        var progress = new Progress<(long done, long total)>(p =>
+        {
+            double f = p.total > 0 ? (double)p.done / p.total : 0;
+            UpdateDownloadProgress = Math.Clamp(f, 0.0, 1.0);
+            int pct = (int)Math.Round(UpdateDownloadProgress * 100);
+            if (pct != lastPct)
+            {
+                lastPct = pct;
+                _settings?.RefreshUpdateStatus();
+            }
+        });
+        IProgress<(long done, long total)> reporter = progress;
+        Task.Run(async () =>
+        {
+            try
+            {
+                string path = await UpdateInstaller.DownloadAsync(res, (done, total) => reporter.Report((done, total))).ConfigureAwait(false);
+                try { BeginInvoke(new Action(() => OnUpdateDownloaded(res, path))); } catch { }
+            }
+            catch (Exception ex)
+            {
+                string msg = ex.Message;
+                try { BeginInvoke(new Action(() => OnUpdateFailed(msg))); } catch { }
+            }
+        });
+    }
+
+    private void OnUpdateDownloaded(UpdateCheckResult res, string path)
+    {
+        UpdateDownloading = false;
+        UpdateDownloadProgress = 1;
+        UpdateInstalling = true;
+        UpdateInstallError = "";
+        _settings?.RefreshUpdateStatus();
+        Toast(Loc.T("Installing update…"));
+        try
+        {
+            UpdateInstaller.LaunchApplyAndExit(path);
+            QuitNow();
+        }
+        catch (Exception ex)
+        {
+            OnUpdateFailed(ex.Message);
+        }
+    }
+
+    private void OnUpdateFailed(string msg)
+    {
+        UpdateDownloading = false;
+        UpdateInstalling = false;
+        UpdateInstallError = string.IsNullOrWhiteSpace(msg) ? "error" : msg.Trim();
+        _settings?.RefreshUpdateStatus();
+        string shortMsg = UpdateInstallError.Length > 120 ? UpdateInstallError.Substring(0, 120) + "…" : UpdateInstallError;
+        Toast(Loc.T("Update failed: ") + shortMsg);
     }
 
     public void OpenReleasePage()

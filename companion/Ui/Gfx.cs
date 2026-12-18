@@ -735,8 +735,8 @@ public sealed class CardRenderer
             string procKind = Model.TopProcessKind(ch);
             List<TopProcessItem> procs = procKind.Length > 0 ? Snap.TopProcesses?.ForKind(procKind) : null;
             int procRows = procs != null ? Math.Min(5, procs.Count) : 0;
-            float procText = 10.5f;
-            float procRowH = MathF.Max(12.0f, C.VRow(false, procText) + 1f);
+            float procText = 10.5f * Math.Clamp(ch.TopProcessFontSize, 50, 200) / 100f;
+            float procRowH = MathF.Max(8.0f, C.VRow(false, procText) + 1f);
             float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
             if (procRows > 0 && bodyH < procListH + 24f) procRows = 0;
             string unit = val != null ? val.Unit : "";

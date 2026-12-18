@@ -3,6 +3,7 @@ package com.hardwaremonitor.android;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -24,6 +25,10 @@ final class UpdateChecker {
         String currentVersion = "";
         String latestVersion = "";
         String releaseUrl = RELEASES_URL;
+        String apkUrl = "";
+        String apkName = "";
+        String apkSha256 = "";
+        long apkSize = 0;
         String error = "";
     }
 
@@ -63,6 +68,25 @@ final class UpdateChecker {
                         } else {
                             r.latestVersion = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
                             r.releaseUrl = html.isEmpty() ? RELEASES_URL : html;
+                            JSONArray assets = o.optJSONArray("assets");
+                            if (assets != null) {
+                                for (int i = 0; i < assets.length(); i++) {
+                                    JSONObject a = assets.optJSONObject(i);
+                                    if (a == null) continue;
+                                    String name = a.optString("name", "").trim();
+                                    String assetUrl = a.optString("browser_download_url", "").trim();
+                                    if (assetUrl.isEmpty() || !name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) continue;
+                                    boolean preferred = name.toLowerCase(java.util.Locale.ROOT).startsWith("hardwaremonitorandroid-");
+                                    if (!r.apkUrl.isEmpty() && !preferred) continue;
+                                    r.apkUrl = assetUrl;
+                                    r.apkName = name;
+                                    r.apkSize = a.optLong("size", 0);
+                                    String digest = a.optString("digest", "").trim();
+                                    if (digest.toLowerCase(java.util.Locale.ROOT).startsWith("sha256:"))
+                                        r.apkSha256 = digest.substring(7).trim();
+                                    if (preferred) break;
+                                }
+                            }
                             r.updateAvailable = compareVersions(r.latestVersion, r.currentVersion) > 0;
                             r.ok = true;
                         }

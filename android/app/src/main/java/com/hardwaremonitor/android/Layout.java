@@ -42,6 +42,7 @@ final class Layout {
         String fontSize = "md";
         String displayType = "chart";
         String topProcesses = "";
+        int topProcessFontSize = 100;
         int decimals = 1;
         int lineWidth = 2;
         int historyMinutes = 0;
@@ -475,6 +476,7 @@ final class Layout {
         String dt = str(o, "displayType", "chart");
         c.displayType = ("gauge".equals(dt) || "bar".equals(dt)) ? dt : "chart";
         c.topProcesses = str(o, "topProcesses", "");
+        c.topProcessFontSize = clamp(intv(o, "topProcessFontSize", 100), 50, 200);
         c.rangeMin = dblOpt(o, "rangeMin");
         c.rangeMax = dblOpt(o, "rangeMax");
         int hm = intv(o, "historyMinutes", 0);
