@@ -37,6 +37,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -74,6 +75,14 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private EditText hostEdit;
     private TextView statusView;
     private TextView noteView;
+    private TextView updateStatusView;
+    private Button updateOpenBtn;
+    private boolean updateChecking = false;
+    private boolean updateChecked = false;
+    private boolean updateAvailable = false;
+    private String updateLatestVersion = "";
+    private String updateReleaseUrl = UpdateChecker.RELEASES_URL;
+    private String updateError = "";
     private Button findBtn;
     private String localNote = "";
     private long lastRotateMs = 0;
@@ -161,6 +170,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         updateLinkHint();
         updateConnectionPill();
         maybeShowTutorial();
+        checkForUpdates(false);
         handler.post(ticker);
     }
 
@@ -906,6 +916,38 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         lp.topMargin = dp(6);
         root.addView(noteView, lp);
 
+        TextView updTitle = new TextView(this);
+        updTitle.setText(Loc.t("Updates"));
+        updTitle.setTextColor(0xFFF0FDFA);
+        updTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        updTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        root.addView(updTitle, lp);
+
+        updateStatusView = new TextView(this);
+        updateStatusView.setTextColor(0xFFCBD5E1);
+        updateStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(3);
+        root.addView(updateStatusView, lp);
+
+        LinearLayout updRow = new LinearLayout(this);
+        updRow.setOrientation(LinearLayout.HORIZONTAL);
+        lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(7);
+        root.addView(updRow, lp);
+        Button checkUpdBtn = makeBtn(Loc.t("Check for updates"), false);
+        updRow.addView(checkUpdBtn, btnLp(1f, 0));
+        updateOpenBtn = makeBtn(Loc.t("Open release page"), false);
+        updRow.addView(updateOpenBtn, btnLp(1f, 8));
+        checkUpdBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { checkForUpdates(true); }
+        });
+        updateOpenBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openReleasePage(); }
+        });
+
         saveBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 saveAndConnect();
@@ -960,6 +1002,8 @@ public final class MainActivity extends Activity implements DashboardView.Listen
                 hostEdit = null;
                 statusView = null;
                 noteView = null;
+                updateStatusView = null;
+                updateOpenBtn = null;
                 findBtn = null;
                 applyImmersive();
             }
@@ -985,6 +1029,67 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             if (maxH > 0) { /* height stays wrap_content; adjustResize keeps buttons visible */ }
         }
         updateSettingsStatus();
+        refreshUpdateStatus();
+    }
+
+    // ── Update check ─────────────────────────────────────────────────────────
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "0.0.0";
+        }
+    }
+
+    private void checkForUpdates(final boolean manual) {
+        if (updateChecking) return;
+        updateChecking = true;
+        updateError = "";
+        refreshUpdateStatus();
+        UpdateChecker.check(appVersion(), new UpdateChecker.Callback() {
+            @Override public void onResult(UpdateChecker.Result r) {
+                updateChecking = false;
+                updateChecked = r.ok;
+                updateAvailable = r.ok && r.updateAvailable;
+                updateLatestVersion = r.latestVersion == null ? "" : r.latestVersion;
+                updateReleaseUrl = (r.releaseUrl == null || r.releaseUrl.isEmpty()) ? UpdateChecker.RELEASES_URL : r.releaseUrl;
+                updateError = r.ok ? "" : (r.error == null ? "" : r.error);
+                refreshUpdateStatus();
+                if (updateAvailable) {
+                    Toast.makeText(MainActivity.this, Loc.t("Update available: ") + "v" + updateLatestVersion, Toast.LENGTH_LONG).show();
+                } else if (manual) {
+                    Toast.makeText(MainActivity.this, r.ok ? Loc.t("You have the latest version.") : Loc.t("Could not check for updates."), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void refreshUpdateStatus() {
+        if (updateStatusView == null) return;
+        String cur = "v" + appVersion();
+        if (updateChecking) {
+            updateStatusView.setText(Loc.t("Checking for updates…"));
+            updateStatusView.setTextColor(0xFF94A3B8);
+        } else if (updateAvailable) {
+            updateStatusView.setText(Loc.t("Update available: ") + "v" + updateLatestVersion + " (" + Loc.t("current: ") + cur + ")");
+            updateStatusView.setTextColor(0xFF67E8F9);
+        } else if (updateChecked) {
+            updateStatusView.setText(Loc.t("You have the latest version.") + " (" + cur + ")");
+            updateStatusView.setTextColor(0xFF94A3B8);
+        } else if (!updateError.isEmpty()) {
+            updateStatusView.setText(Loc.t("Could not check for updates.") + " (" + updateError + ")");
+            updateStatusView.setTextColor(0xFFF87171);
+        } else {
+            updateStatusView.setText(Loc.t("Current version: ") + cur);
+            updateStatusView.setTextColor(0xFF94A3B8);
+        }
+    }
+
+    private void openReleasePage() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(updateReleaseUrl)));
+        } catch (Exception ignored) { }
     }
 
     private void saveAndConnect() {

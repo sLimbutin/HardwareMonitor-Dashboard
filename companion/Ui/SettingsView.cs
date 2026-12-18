@@ -32,6 +32,8 @@ public sealed class SettingsView : UserControl
     private int _hiddenHiddenCount = -1;
     private string _hiddenFilter = "";
     private Label _lblMacErr;
+    private Label _lblUpdate;
+    private UiButton _btnOpenUpdate;
     private HeaderStylePreview _headerPreview;
 
     // Profiles tab references
@@ -359,6 +361,8 @@ public sealed class SettingsView : UserControl
             _hiddenCatalogCount = -1;
             _hiddenHiddenCount = -1;
             _gamesCountShown = -1;
+            _lblUpdate = null;
+            _btnOpenUpdate = null;
             Pal p = P;
             BackColor = p.Bg;
             _content.BackColor = p.Bg;
@@ -390,6 +394,17 @@ public sealed class SettingsView : UserControl
             _lblBridge2 = MkLabel("", p.Text, 12f);
             _lblBridge3 = MkLabel("", p.Muted, 11f);
             s.Stack.Controls.Add(_lblBridge1); s.Stack.Controls.Add(_lblBridge2); s.Stack.Controls.Add(_lblBridge3);
+            FinishSection(s, ref y);
+        }
+        // 1b. Updates
+        {
+            Sec s = NewSection("Updates", "Check GitHub for a newer version of Hardware Monitor. The check uses the public GitHub release feed.", y);
+            _lblUpdate = MkLabel("", p.Text, 12.5f, false, s.Width - 8);
+            s.Stack.Controls.Add(_lblUpdate);
+            _btnOpenUpdate = MkBtn("Open release page", () => _app.OpenReleasePage(), "tonal");
+            AddFlow(s,
+                MkBtn("Check for updates", () => _app.CheckForUpdates(true), "primary"),
+                _btnOpenUpdate);
             FinishSection(s, ref y);
         }
         // 2. Hidden sensors
@@ -519,6 +534,41 @@ public sealed class SettingsView : UserControl
         RefreshConnectionFields();
         FillHiddenList();
         RefreshDeviceLabel();
+        RefreshUpdateStatus();
+    }
+
+    public void RefreshUpdateStatus()
+    {
+        if (_lblUpdate == null || _lblUpdate.IsDisposed) return;
+        Pal p = P;
+        string cur = "v" + _app.UpdateCurrentVersion;
+        if (_app.UpdateChecking)
+        {
+            _lblUpdate.Text = Loc.T("Checking for updates…");
+            _lblUpdate.ForeColor = p.Muted;
+        }
+        else if (_app.UpdateAvailable)
+        {
+            _lblUpdate.Text = Loc.T("Update available: ") + "v" + _app.UpdateLatestVersion + " (" + Loc.T("current: ") + cur + ")";
+            _lblUpdate.ForeColor = p.Success;
+        }
+        else if (_app.UpdateChecked)
+        {
+            _lblUpdate.Text = Loc.T("You have the latest version.") + " (" + cur + ")";
+            _lblUpdate.ForeColor = p.Muted;
+        }
+        else if (_app.UpdateStatusText.Length > 0)
+        {
+            _lblUpdate.Text = Loc.T("Could not check for updates.") + " (" + _app.UpdateStatusText + ")";
+            _lblUpdate.ForeColor = p.Danger;
+        }
+        else
+        {
+            _lblUpdate.Text = Loc.T("Current version: ") + cur;
+            _lblUpdate.ForeColor = p.Muted;
+        }
+        if (_btnOpenUpdate != null && !_btnOpenUpdate.IsDisposed)
+            _btnOpenUpdate.Enabled = _app.UpdateAvailable || _app.UpdateReleaseUrl.Length > 0;
     }
 
     private Control FieldBox(string label, Control c)

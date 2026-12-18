@@ -57,6 +57,17 @@ final class Loc {
         FI.put("View: ", "Näkymä: ");
         FI.put(" · layout rev ", " · asetteluversio ");
 
+        // Update check
+        FI.put("Updates", "Päivitykset");
+        FI.put("Check for updates", "Tarkista päivitykset");
+        FI.put("Checking for updates…", "Tarkistetaan päivityksiä…");
+        FI.put("Update available: ", "Päivitys saatavilla: ");
+        FI.put("You have the latest version.", "Käytössäsi on uusin versio.");
+        FI.put("Could not check for updates.", "Päivitysten tarkistus epäonnistui.");
+        FI.put("Open release page", "Avaa julkaisusivu");
+        FI.put("Current version: ", "Nykyinen versio: ");
+        FI.put("current: ", "nykyinen: ");
+
         // Weather details popup
         FI.put("Weather", "Sää");
         FI.put("Feels like", "Tuntuu kuin");

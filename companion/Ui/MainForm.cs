@@ -87,6 +87,9 @@ public sealed partial class MainForm : Form
     public GameList Games = new();
     public bool GamesLoading;
     public long GamesFetchedAt = -1000;
+    public bool UpdateChecking, UpdateChecked, UpdateAvailable;
+    public string UpdateCurrentVersion = UpdateChecker.CurrentVersion();
+    public string UpdateLatestVersion = "", UpdateReleaseUrl = "", UpdateStatusText = "";
 
     public string DataDir = "", CachePath = "";
     public bool HadCache;
@@ -319,6 +322,7 @@ public sealed partial class MainForm : Form
                 ResizeForAspect(asp);
             }
             RefreshUi(true, true);
+            if (A.Screenshot == null && !A.ExitAfterMs.HasValue) CheckForUpdates(false);
         };
         FormClosing += OnFormClosing;
     }
@@ -576,6 +580,40 @@ public sealed partial class MainForm : Form
     {
         if (EditorFromSettings) ShowSettings(2);
         else ShowDashboard();
+    }
+
+    // ── Update check ─────────────────────────────────────────────────────────
+
+    public void CheckForUpdates(bool manual)
+    {
+        if (UpdateChecking) return;
+        UpdateChecking = true;
+        UpdateStatusText = "";
+        _settings?.RefreshUpdateStatus();
+        Task.Run(async () =>
+        {
+            UpdateCheckResult res = await UpdateChecker.CheckAsync().ConfigureAwait(false);
+            try { BeginInvoke(new Action(() => ApplyUpdateResult(res, manual))); } catch { }
+        });
+    }
+
+    private void ApplyUpdateResult(UpdateCheckResult res, bool manual)
+    {
+        UpdateChecking = false;
+        UpdateChecked = res.Ok;
+        UpdateAvailable = res.Ok && res.UpdateAvailable;
+        UpdateLatestVersion = res.LatestVersion ?? "";
+        UpdateReleaseUrl = res.ReleaseUrl ?? "";
+        UpdateStatusText = res.Ok ? "" : (res.Error ?? "error");
+        _settings?.RefreshUpdateStatus();
+        if (UpdateAvailable) Toast(Loc.T("Update available: ") + "v" + UpdateLatestVersion);
+        else if (manual) Toast(res.Ok ? Loc.T("You have the latest version.") : Loc.T("Could not check for updates."));
+    }
+
+    public void OpenReleasePage()
+    {
+        string url = UpdateReleaseUrl.Length > 0 ? UpdateReleaseUrl : UpdateChecker.ReleasesUrl;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
 
     // ── Edits, cache, push ───────────────────────────────────────────────────
