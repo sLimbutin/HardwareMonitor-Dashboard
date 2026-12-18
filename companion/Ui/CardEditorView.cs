@@ -65,7 +65,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         {
             Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleCenter, ForeColor = P.Muted,
             BackColor = Color.Transparent, Font = UiFonts.Get(11f),
-            Text = "Live preview · standalone card",
+            Text = Loc.T("Live preview · standalone card"),
         };
         _previewPanel.Controls.Add(_preview);
         _previewPanel.Controls.Add(_previewHint);
@@ -163,7 +163,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         CardSpec card = FindCard();
         if (card == null)
         {
-            _subtitle.Text = "Card not found";
+            _subtitle.Text = Loc.T("Card not found");
             return;
         }
         string pageName = _app.Layout.FindPageName(Pid, card.PageId);
@@ -178,7 +178,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
     {
         var l = new Label
         {
-            Text = text, AutoSize = true, ForeColor = color, BackColor = Color.Transparent,
+            Text = Loc.T(text), AutoSize = true, ForeColor = color, BackColor = Color.Transparent,
             Font = UiFonts.Get(px, bold),
             Margin = new Padding(0, 3, 0, 3),
         };
@@ -189,20 +189,21 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
     private UiButton MkBtn(string text, Action click, string kind = "secondary", int width = 0)
     {
         Pal p = P;
-        var b = new UiButton(text, p, kind) { Height = 32, Margin = new Padding(0, 3, 6, 3) };
-        b.Width = width > 0 ? width : UiButton.Measure(text, b.Font);
+        string label = Loc.T(text);
+        var b = new UiButton(label, p, kind) { Height = 32, Margin = new Padding(0, 3, 6, 3) };
+        b.Width = width > 0 ? width : UiButton.Measure(label, b.Font);
         b.Click += (_, _) => { try { click(); } catch { } };
         return b;
     }
 
     private InputBox MkText(string value, int width = 260, string placeholder = "")
     {
-        return new InputBox(value, P, width, placeholder) { Margin = new Padding(0, 3, 0, 3) };
+        return new InputBox(value, P, width, Loc.T(placeholder)) { Margin = new Padding(0, 3, 0, 3) };
     }
 
     private Dropdown MkCombo(string[] items, int selected, Action<int> changed, int width = 240)
     {
-        var cb = new Dropdown(items, selected, P, width);
+        var cb = new Dropdown(items.Select(Loc.T).ToArray(), selected, P, width);
         cb.SelectedIndexChanged += (_, _) => { if (!_loading) changed(cb.SelectedIndex); };
         return cb;
     }
@@ -216,7 +217,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
 
     private Toggle MkCheck(string text, bool val, Action<bool> changed)
     {
-        var c = new Toggle(text, val, P) { Margin = new Padding(0, 3, 10, 3) };
+        var c = new Toggle(Loc.T(text), val, P) { Margin = new Padding(0, 3, 10, 3) };
         c.CheckedChanged += (_, _) => { if (!_loading) changed(c.Checked); };
         return c;
     }
@@ -279,7 +280,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         var row = new Panel { Width = s.Width, Height = h, Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
         var l = new Label
         {
-            Text = label, AutoSize = false, Width = labelW, Height = 32, TextAlign = ContentAlignment.MiddleLeft,
+            Text = Loc.T(label), AutoSize = false, Width = labelW, Height = 32, TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f), Location = new Point(0, (h - 32) / 2),
         };
         c.Location = new Point(labelW, Math.Max(0, (h - c.Height) / 2));
@@ -350,7 +351,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             _header.Controls.Add(btnBack);
             var lblTitle = new Label
             {
-                Text = "Card Editor", AutoSize = true, Location = new Point(110, 10), ForeColor = p.Text,
+                Text = Loc.T("Card Editor"), AutoSize = true, Location = new Point(110, 10), ForeColor = p.Text,
                 BackColor = p.Bg, Font = UiFonts.Get(17f, true),
             };
             _header.Controls.Add(lblTitle);

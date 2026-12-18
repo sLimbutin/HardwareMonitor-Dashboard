@@ -1,0 +1,97 @@
+package com.hardwaremonitor.android;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** UI language helper. Follows the device language by default (English and Finnish). */
+final class Loc {
+    static String lang = "en";
+    private static final Map<String, String> FI = new HashMap<>();
+
+    static {
+        // Connection pill and dashboard
+        FI.put("Connected · 1 sensor", "Yhdistetty · 1 anturi");
+        FI.put("Connected · ", "Yhdistetty · ");
+        FI.put(" sensors", " anturia");
+        FI.put("Connecting…", "Yhdistetään…");
+        FI.put("No bridge", "Ei siltaa");
+        FI.put("Searching…", "Haetaan…");
+        FI.put("No cards on this page", "Tällä sivulla ei ole kortteja");
+        FI.put("No cards yet", "Ei vielä kortteja");
+        FI.put("No data", "Ei dataa");
+        FI.put("Profile · ", "Profiili · ");
+        FI.put("Tap to wake", "Napauta herättääksesi");
+
+        // Connection popup and tutorial
+        FI.put("Bridge connection", "Sillan yhteys");
+        FI.put("PC bridge IP address (IP:port)", "Tietokoneen sillan IP-osoite (IP:portti)");
+        FI.put("Save & Connect", "Tallenna ja yhdistä");
+        FI.put("Find bridge", "Etsi silta");
+        FI.put("Refresh", "Päivitä");
+        FI.put("Close", "Sulje");
+        FI.put("FIRST STEP", "ENSIMMÄINEN VAIHE");
+        FI.put("Set the dashboard IP address", "Aseta kojelaudan IP-osoite");
+        FI.put("This tablet shows live sensor data from your PC. Tap the connection pill at the top center of the screen to enter the PC bridge IP address (for example 192.168.1.50:8765).",
+                "Tämä tabletti näyttää tietokoneesi live-anturitiedot. Napauta yläreunan keskellä olevaa yhteysmerkkiä ja anna tietokoneen sillan IP-osoite (esimerkiksi 192.168.1.50:8765).");
+        FI.put("Set IP address", "Aseta IP-osoite");
+        FI.put("Later", "Myöhemmin");
+        FI.put("Searching for the bridge on the local network…", "Haetaan siltaa paikallisverkosta…");
+        FI.put("Enter the bridge address first.", "Anna ensin sillan osoite.");
+        FI.put("Found ", "Löytyi ");
+        FI.put(". Press Save & Connect.", ". Paina Tallenna ja yhdistä.");
+        FI.put("No bridge found. Enter the address by hand.", "Siltaa ei löytynyt. Anna osoite käsin.");
+        FI.put("Push a layout from the companion app on your PC.", "Lähetä asettelu tietokoneen kumppanisovelluksesta.");
+        FI.put("Tap the connection pill to set the PC bridge IP address.", "Napauta yhteysmerkkiä asettaaksesi tietokoneen sillan IP-osoitteen.");
+        FI.put("Connecting to ", "Yhdistetään kohteeseen ");
+        FI.put("...", "...");
+        FI.put("…", "…");
+        FI.put("Bridge: ", "Silta: ");
+        FI.put("searching on the local network…", "haetaan paikallisverkosta…");
+        FI.put("Searching for the bridge…", "Haetaan siltaa…");
+        FI.put("Not connected", "Ei yhteyttä");
+        FI.put("Tablet: ", "Tabletti: ");
+        FI.put("View: ", "Näkymä: ");
+
+        // Weather descriptions
+        FI.put("Clear sky", "Selkeä taivas");
+        FI.put("Mainly clear", "Pääosin selkeä");
+        FI.put("Partly cloudy", "Puolipilvinen");
+        FI.put("Overcast", "Pilvinen");
+        FI.put("Fog", "Sumu");
+        FI.put("Drizzle", "Tihkusade");
+        FI.put("Freezing drizzle", "Jäätävä tihku");
+        FI.put("Light rain", "Kevyt sade");
+        FI.put("Rain", "Sade");
+        FI.put("Heavy rain", "Rankkasade");
+        FI.put("Freezing rain", "Jäätävä sade");
+        FI.put("Light snow", "Kevyt lumisade");
+        FI.put("Snow", "Lumisade");
+        FI.put("Heavy snow", "Rankka lumisade");
+        FI.put("Snow grains", "Lumirakeet");
+        FI.put("Rain showers", "Sadekuurot");
+        FI.put("Violent rain showers", "Rankat sadekuurot");
+        FI.put("Snow showers", "Lumikuurot");
+        FI.put("Thunderstorm", "Ukkosmyrsky");
+        FI.put("Thunderstorm with hail", "Ukkosmyrsky ja rakeita");
+    }
+
+    private Loc() {}
+
+    static void apply(String setting) {
+        String s = setting == null ? "auto" : setting.trim().toLowerCase(Locale.ROOT);
+        if (s.isEmpty()) s = "auto";
+        if ("auto".equals(s)) {
+            String dev = Locale.getDefault().getLanguage();
+            lang = "fi".equals(dev) ? "fi" : "en";
+        } else {
+            lang = "fi".equals(s) ? "fi" : "en";
+        }
+    }
+
+    static String t(String en) {
+        if (en == null || en.isEmpty() || !"fi".equals(lang)) return en == null ? "" : en;
+        String fi = FI.get(en);
+        return fi != null ? fi : en;
+    }
+}

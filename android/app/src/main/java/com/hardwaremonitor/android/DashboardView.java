@@ -120,6 +120,7 @@ final class DashboardView extends View {
     void setLayout(Layout l) {
         if (l == null) return;
         this.layout = l;
+        Loc.apply(l.uiLanguage);
         Layout.Profile prof = layout.matchProfile(snapshot.game);
         List<Layout.Page> pages = layout.pagesFor(prof);
         if (pageId.isEmpty() || !Layout.hasPage(pages, pageId)) pageId = layout.defaultPageFor(prof);
@@ -431,7 +432,7 @@ final class DashboardView extends View {
         drawHeader(canvas, pal, profile, lw);
 
         float pageBarH = pages.size() > 1 ? 42f : 0f;
-        float cardsAreaH = lh - 68f - pageBarH;
+        float cardsAreaH = lh - layout.topBarHeight - pageBarH;
         drawCards(canvas, pal, profile, cards, pages.size() > 1, lw, lh, cardsAreaH);
         if (pages.size() > 1) drawPageBar(canvas, pal, pages, lw, lh, pageBarH);
 
@@ -441,126 +442,135 @@ final class DashboardView extends View {
 
     private float drawHeaderClock(Canvas canvas, Pal pal, float vw, String time, String date) {
         double fscale = pal.fontScale;
+        float k = Layout.clamp(layout.topBarClockScale, 70, 160) / 100f;
+        float h = layout.topBarHeight;
+        float pad = layout.topBarPadding;
+        float right = vw - pad;
+        float cy = h / 2f;
         String style = layout.clockStyle == null ? "classic" : layout.clockStyle;
-        float right = vw - 24f;
         if ("minimal".equals(style)) {
-            float timeDp = (float) (28.0 * fscale);
-            float w = textW(time, true, timeDp) + 4f;
+            float dp = (float) (28.0 * fscale * k);
+            float w = textW(time, true, dp) + 4f * k;
             float x = right - w;
-            drawText(canvas, time, x, 8f, right, 44f, timeDp, pal.text, true, Paint.Align.RIGHT, false);
+            drawText(canvas, time, x, cy - 18f * k, right, cy + 18f * k, dp, pal.text, true, Paint.Align.RIGHT, false);
             return x;
         }
         if ("card".equals(style)) {
-            float timeDp = (float) (26.0 * fscale);
-            float dateDp = (float) (11.0 * fscale);
-            float w = Math.max(textW(time, true, timeDp), textW(date, false, dateDp)) + 32f;
+            float timeDp = (float) (26.0 * fscale * k);
+            float dateDp = (float) (11.0 * fscale * k);
+            float w = Math.max(textW(time, true, timeDp), textW(date, false, dateDp)) + 32f * k;
             float x = right - w;
-            fillRound(canvas, x, 8f, right, 62f, 12f, Layout.alpha(pal.card, 0.78));
-            strokeRound(canvas, x, 8f, right, 62f, 12f, Layout.alpha(pal.border, 0.9), 1f);
-            drawText(canvas, time, x + 16f, 12f, right - 16f, 44f, timeDp, pal.text, true, Paint.Align.RIGHT, false);
+            float top = cy - 27f * k;
+            fillRound(canvas, x, top, right, top + 54f * k, 12f * k, Layout.alpha(pal.card, 0.78));
+            strokeRound(canvas, x, top, right, top + 54f * k, 12f * k, Layout.alpha(pal.border, 0.9), 1f);
+            drawText(canvas, time, x + 16f * k, top + 4f * k, right - 16f * k, top + 36f * k, timeDp, pal.text, true, Paint.Align.RIGHT, false);
             if (date != null && !date.isEmpty())
-                drawText(canvas, date, x + 16f, 42f, right - 16f, 58f, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
+                drawText(canvas, date, x + 16f * k, top + 34f * k, right - 16f * k, top + 50f * k, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
             return x;
         }
         if ("bold".equals(style)) {
-            float timeDp = (float) (34.0 * fscale);
-            float dateDp = (float) (12.0 * fscale);
-            float w = Math.max(textW(time, true, timeDp), textW(date, false, dateDp)) + 4f;
+            float timeDp = (float) (34.0 * fscale * k);
+            float dateDp = (float) (12.0 * fscale * k);
+            float w = Math.max(textW(time, true, timeDp), textW(date, false, dateDp)) + 4f * k;
             float x = right - w;
-            drawText(canvas, time, x, 4f, right, 46f, timeDp, pal.accent, true, Paint.Align.RIGHT, false);
+            float top = cy - 29f * k;
+            drawText(canvas, time, x, top, right, top + 42f * k, timeDp, pal.accent, true, Paint.Align.RIGHT, false);
             if (date != null && !date.isEmpty())
-                drawText(canvas, date, x, 44f, right, 62f, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
+                drawText(canvas, date, x, top + 40f * k, right, top + 58f * k, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
             return x;
         }
         if ("neon".equals(style)) {
-            float timeDp = (float) (28.0 * fscale);
-            float dateDp = (float) (11.5 * fscale);
-            float w = 190f;
+            float w = 190f * k;
             float x = right - w;
-            drawText(canvas, time, x, 8f, right, 44f, timeDp, pal.accent, true, Paint.Align.RIGHT, false);
+            float top = cy - 27f * k;
+            drawText(canvas, time, x, top, right, top + 36f * k, (float) (28.0 * fscale * k), pal.accent, true, Paint.Align.RIGHT, false);
             if (date != null && !date.isEmpty())
-                drawText(canvas, date, x, 42f, right, 62f, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
-            fillRound(canvas, x + w - 96f, 62f, x + w, 64f, 1f, Layout.alpha(pal.accent, 0.85));
+                drawText(canvas, date, x, top + 34f * k, right, top + 54f * k, (float) (11.5 * fscale * k), pal.muted, false, Paint.Align.RIGHT, false);
+            fillRound(canvas, x + w - 96f * k, top + 54f * k, x + w, top + 56f * k, 1f * k, Layout.alpha(pal.accent, 0.85));
             return x;
         }
-        float timeDp = (float) (28.0 * fscale);
-        float dateDp = (float) (11.5 * fscale);
-        float x = right - 190f;
-        drawText(canvas, time, x, 8f, right, 44f, timeDp, pal.text, true, Paint.Align.RIGHT, false);
+        float cw = 190f * k;
+        float cx = right - cw;
+        float ctop = cy - 27f * k;
+        drawText(canvas, time, cx, ctop, right, ctop + 36f * k, (float) (28.0 * fscale * k), pal.text, true, Paint.Align.RIGHT, false);
         if (date != null && !date.isEmpty())
-            drawText(canvas, date, x, 42f, right, 62f, dateDp, pal.muted, false, Paint.Align.RIGHT, false);
-        return x;
+            drawText(canvas, date, cx, ctop + 34f * k, right, ctop + 54f * k, (float) (11.5 * fscale * k), pal.muted, false, Paint.Align.RIGHT, false);
+        return cx;
     }
 
     private float drawHeaderWeather(Canvas canvas, Pal pal, float rightEdge) {
         WeatherInfo w = snapshot.weather;
         if (!layout.weatherEnabled || w == null || !w.valid) return rightEdge;
         double fscale = pal.fontScale;
+        float k = Layout.clamp(layout.topBarWeatherScale, 70, 160) / 100f;
+        float cy = layout.topBarHeight / 2f;
         String style = layout.weatherStyle == null ? "inline" : layout.weatherStyle;
         String icon = Layout.weatherIcon(w.code, w.day);
         String temp = Layout.tempText(w.tempC) + "°C";
         String desc = Layout.weatherText(w.code);
         String city = w.city == null ? "" : w.city.trim();
-        float iconDp = (float) (30.0 * fscale);
-        float tempDp = (float) (22.0 * fscale);
-        float descDp = (float) (15.0 * fscale);
-        float cityDp = (float) (14.0 * fscale);
+        float iconDp = (float) (30.0 * fscale * k);
+        float tempDp = (float) (22.0 * fscale * k);
+        float descDp = (float) (15.0 * fscale * k);
+        float cityDp = (float) (14.0 * fscale * k);
         float cwTemp = textW(temp, true, tempDp);
         float cwDesc = textW(desc, false, descDp);
         float cwCity = city.isEmpty() ? 0f : textW(city, false, cityDp);
+        float top = cy - 27f * k;
         if ("compact".equals(style)) {
-            float total = 34f + 6f + cwTemp;
+            float total = 34f * k + 6f * k + cwTemp;
             float x0 = rightEdge - total;
-            drawText(canvas, icon, x0, 12f, x0 + 34f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0 + 40f, 10f, x0 + 40f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, icon, x0, top + 4f * k, x0 + 34f * k, top + 42f * k, iconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0 + 40f * k, top + 2f * k, x0 + 40f * k + cwTemp + 4f, top + 34f * k, tempDp, pal.text, true, Paint.Align.LEFT, false);
             return x0;
         }
         if ("text".equals(style)) {
-            float total = Math.max(cwTemp + 10f + cwDesc, cwCity);
+            float total = Math.max(cwTemp + 10f * k + cwDesc, cwCity);
             float x0 = rightEdge - total;
-            drawText(canvas, temp, x0, 10f, x0 + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-            drawText(canvas, desc, x0 + cwTemp + 9f, 14f, x0 + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+            drawText(canvas, temp, x0, top + 2f * k, x0 + cwTemp + 4f, top + 34f * k, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, desc, x0 + cwTemp + 9f * k, top + 6f * k, x0 + cwTemp + 9f * k + cwDesc + 4f, top + 34f * k, descDp, pal.muted, false, Paint.Align.LEFT, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0, 36f, rightEdge, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+                drawText(canvas, city, x0, top + 28f * k, rightEdge, top + 50f * k, cityDp, pal.muted, false, Paint.Align.LEFT, true);
             return x0;
         }
         if ("card".equals(style)) {
-            float content = Math.max(34f + 6f + cwTemp + 10f + cwDesc, 42f + cwCity);
-            float boxW = content + 28f;
+            float content = Math.max(34f * k + 6f * k + cwTemp + 10f * k + cwDesc, 42f * k + cwCity);
+            float boxW = content + 28f * k;
             float x0 = rightEdge - boxW;
-            fillRound(canvas, x0, 8f, rightEdge, 62f, 12f, Layout.alpha(pal.card, 0.78));
-            strokeRound(canvas, x0, 8f, rightEdge, 62f, 12f, Layout.alpha(pal.border, 0.9), 1f);
-            drawText(canvas, icon, x0 + 14f, 12f, x0 + 48f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0 + 50f, 10f, x0 + 50f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-            drawText(canvas, desc, x0 + 50f + cwTemp + 9f, 14f, x0 + 50f + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+            fillRound(canvas, x0, top, rightEdge, top + 54f * k, 12f * k, Layout.alpha(pal.card, 0.78));
+            strokeRound(canvas, x0, top, rightEdge, top + 54f * k, 12f * k, Layout.alpha(pal.border, 0.9), 1f);
+            drawText(canvas, icon, x0 + 14f * k, top + 4f * k, x0 + 48f * k, top + 42f * k, iconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0 + 50f * k, top + 2f * k, x0 + 50f * k + cwTemp + 4f, top + 34f * k, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, desc, x0 + 50f * k + cwTemp + 9f * k, top + 6f * k, x0 + 50f * k + cwTemp + 9f * k + cwDesc + 4f, top + 34f * k, descDp, pal.muted, false, Paint.Align.LEFT, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0 + 50f, 36f, rightEdge - 14f, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+                drawText(canvas, city, x0 + 50f * k, top + 28f * k, rightEdge - 14f * k, top + 50f * k, cityDp, pal.muted, false, Paint.Align.LEFT, true);
             return x0;
         }
         if ("stacked".equals(style)) {
-            float sTempDp = (float) (19.0 * fscale);
-            float sDescDp = (float) (13.5 * fscale);
-            float sCityDp = (float) (13.0 * fscale);
-            float sIconDp = (float) (22.0 * fscale);
+            float sTempDp = (float) (19.0 * fscale * k);
+            float sDescDp = (float) (13.5 * fscale * k);
+            float sCityDp = (float) (13.0 * fscale * k);
+            float sIconDp = (float) (22.0 * fscale * k);
             float sTempW = textW(temp, true, sTempDp);
             float sDescW = textW(desc, false, sDescDp);
             float sCityW = city.isEmpty() ? 0f : textW(city, false, sCityDp);
-            float boxW = Math.max(34f, Math.max(sTempW, Math.max(sDescW, sCityW))) + 10f;
+            float boxW = Math.max(34f * k, Math.max(sTempW, Math.max(sDescW, sCityW))) + 10f * k;
             float x0 = rightEdge - boxW;
-            drawText(canvas, icon, x0, 0f, rightEdge, 24f, sIconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0, 20f, rightEdge, 44f, sTempDp, pal.text, true, Paint.Align.CENTER, false);
-            drawText(canvas, desc, x0, 38f, rightEdge, 56f, sDescDp, pal.muted, false, Paint.Align.CENTER, false);
+            float st = cy - 34f * k;
+            drawText(canvas, icon, x0, st, rightEdge, st + 24f * k, sIconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0, st + 20f * k, rightEdge, st + 44f * k, sTempDp, pal.text, true, Paint.Align.CENTER, false);
+            drawText(canvas, desc, x0, st + 38f * k, rightEdge, st + 56f * k, sDescDp, pal.muted, false, Paint.Align.CENTER, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0, 52f, rightEdge, 68f, sCityDp, pal.muted, false, Paint.Align.CENTER, true);
+                drawText(canvas, city, x0, st + 52f * k, rightEdge, st + 68f * k, sCityDp, pal.muted, false, Paint.Align.CENTER, true);
             return x0;
         }
-        float totalV = 34f + 6f + cwTemp + 10f + cwDesc;
+        float totalV = 34f * k + 6f * k + cwTemp + 10f * k + cwDesc;
         float x0 = rightEdge - totalV;
-        drawText(canvas, icon, x0, 12f, x0 + 34f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-        drawText(canvas, temp, x0 + 40f, 10f, x0 + 40f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-        drawText(canvas, desc, x0 + 40f + cwTemp + 9f, 14f, x0 + 40f + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+        drawText(canvas, icon, x0, top + 4f * k, x0 + 34f * k, top + 42f * k, iconDp, pal.text, false, Paint.Align.CENTER, false);
+        drawText(canvas, temp, x0 + 40f * k, top + 2f * k, x0 + 40f * k + cwTemp + 4f, top + 34f * k, tempDp, pal.text, true, Paint.Align.LEFT, false);
+        drawText(canvas, desc, x0 + 40f * k + cwTemp + 9f * k, top + 6f * k, x0 + 40f * k + cwTemp + 9f * k + cwDesc + 4f, top + 34f * k, descDp, pal.muted, false, Paint.Align.LEFT, false);
         if (!city.isEmpty())
-            drawText(canvas, city, x0 + 40f, 36f, rightEdge, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+            drawText(canvas, city, x0 + 40f * k, top + 28f * k, rightEdge, top + 50f * k, cityDp, pal.muted, false, Paint.Align.LEFT, true);
         return x0;
     }
 
@@ -569,11 +579,13 @@ final class DashboardView extends View {
         double fscale = pal.fontScale;
         int level = Math.max(0, Math.min(100, batteryLevel));
         String style = layout.batteryStyle == null ? "icon" : layout.batteryStyle;
+        float cy = layout.topBarHeight / 2f;
         int col = level <= 15 && !batteryCharging ? pal.danger : batteryCharging ? pal.success : pal.accent;
         String pct = level + "%";
         if ("pill".equals(style)) {
-            float w = 72f, h = 24f, y = 42f;
+            float w = 72f, h = 24f;
             float x = rightEdge - w;
+            float y = cy - h / 2f;
             fillRound(canvas, x, y, rightEdge, y + h, 12f, Layout.alpha(pal.card, 0.78));
             strokeRound(canvas, x, y, rightEdge, y + h, 12f, Layout.alpha(pal.border, 0.9), 1f);
             float innerW = Math.max(0f, (w - 4f) * level / 100f);
@@ -584,17 +596,17 @@ final class DashboardView extends View {
         if ("bar".equals(style)) {
             float w = 88f;
             float x = rightEdge - w;
-            drawText(canvas, pct, x, 38f, rightEdge, 54f, (float) (12.5 * fscale), pal.text, true, Paint.Align.LEFT, false);
-            fillRound(canvas, x, 55f, rightEdge, 62f, 3.5f, Layout.alpha(pal.border, 0.65));
+            drawText(canvas, pct, x, cy - 21f, rightEdge, cy - 5f, (float) (12.5 * fscale), pal.text, true, Paint.Align.LEFT, false);
+            fillRound(canvas, x, cy - 3.5f, rightEdge, cy + 3.5f, 3.5f, Layout.alpha(pal.border, 0.65));
             float fw = Math.max(0f, w * level / 100f);
-            if (fw > 0.5f) fillRound(canvas, x, 55f, x + fw, 62f, 3.5f, col);
+            if (fw > 0.5f) fillRound(canvas, x, cy - 3.5f, x + fw, cy + 3.5f, 3.5f, col);
             return x;
         }
         if ("text".equals(style)) {
             float size = (float) (14.0 * fscale);
             float w = textW(pct, true, size) + 4f;
             float x = rightEdge - w;
-            drawText(canvas, pct, x, 43f, rightEdge, 63f, size, col, true, Paint.Align.RIGHT, false);
+            drawText(canvas, pct, x, cy - 10f, rightEdge, cy + 10f, size, col, true, Paint.Align.RIGHT, false);
             return x;
         }
         if ("segments".equals(style)) {
@@ -607,66 +619,101 @@ final class DashboardView extends View {
             int lit = (int) Math.ceil(level / 25.0);
             for (int i = 0; i < 4; i++) {
                 float sx = x + i * (segW + gap);
-                fillRound(canvas, sx, 47f, sx + segW, 60f, 3f, i < lit ? col : Layout.alpha(pal.border, 0.55));
+                fillRound(canvas, sx, cy - 6.5f, sx + segW, cy + 6.5f, 3f, i < lit ? col : Layout.alpha(pal.border, 0.55));
             }
-            drawText(canvas, pct, x + segTotal + 7f, 43f, rightEdge, 63f, size, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, pct, x + segTotal + 7f, cy - 10f, rightEdge, cy + 10f, size, pal.text, true, Paint.Align.LEFT, false);
             return x;
         }
         float iw = 78f;
         float ix = rightEdge - iw;
-        float by = 47f, batW = 28f, batH = 13f;
+        float batW = 28f, batH = 13f;
+        float by = cy - batH / 2f;
         int icol = level <= 15 && !batteryCharging ? pal.danger : pal.muted;
         strokeRound(canvas, ix, by, ix + batW, by + batH, 4f, icol, 1.4f);
         fillRound(canvas, ix + batW + 0.5f, by + 4f, ix + batW + 3.5f, by + batH - 4f, 1.5f, icol);
         float inner = Math.max(0f, (batW - 5f) * level / 100f);
         if (inner > 0.5f) fillRound(canvas, ix + 2.5f, by + 2.5f, ix + 2.5f + inner, by + batH - 2.5f, 1.5f, batteryCharging ? pal.success : icol);
-        drawText(canvas, pct, ix + batW + 7f, by - 2f, rightEdge, by + batH + 2f, (float) (12.5 * fscale), icol, true, Paint.Align.LEFT, false);
+        drawText(canvas, pct, ix + batW + 7f, cy - 10f, rightEdge, cy + 10f, (float) (12.5 * fscale), icol, true, Paint.Align.LEFT, false);
         return ix;
+    }
+
+    private void drawHeaderGame(Canvas canvas, Pal pal, float rightEdge, String game) {
+        double fscale = pal.fontScale;
+        float cy = layout.topBarHeight / 2f;
+        float size = (float) (11.5 * fscale);
+        float gw = textW(game, true, size) + 34f;
+        float x = rightEdge - gw;
+        String style = layout.topBarGameStyle == null ? "pill" : layout.topBarGameStyle;
+        if ("pill".equals(style)) {
+            fillRound(canvas, x, cy - 13f, x + gw, cy + 13f, 13f, Layout.alpha(pal.card, 0.55));
+            strokeRound(canvas, x, cy - 13f, x + gw, cy + 13f, 13f, Layout.alpha(pal.text, 0.12), 1f);
+        } else if ("outline".equals(style)) {
+            strokeRound(canvas, x, cy - 13f, x + gw, cy + 13f, 13f, Layout.alpha(pal.accent, 0.55), 1f);
+        }
+        pFill.setStyle(Paint.Style.FILL);
+        pFill.setShader(null);
+        pFill.setColor(pal.success);
+        canvas.drawCircle(x + 13f, cy, 3.5f, pFill);
+        drawText(canvas, game, x + 21f, cy - 13f, x + gw - 3f, cy + 13f, size, pal.text, true, Paint.Align.LEFT, true);
     }
 
     private void drawHeader(Canvas canvas, Pal pal, Layout.Profile profile, float vw) {
         double fscale = pal.fontScale;
-        float left = 24f;
-
-        String b1 = "Hardware ", b2 = "Monitor";
-        float bSize = (float) (18.0 * fscale);
-        float w1 = textW(b1, true, bSize), w2 = textW(b2, true, bSize);
-        float bh = rowH(true, bSize);
-        drawText(canvas, b1, left, 8f, left + w1 + 2f, 8f + bh, bSize, pal.text, true, Paint.Align.LEFT, false);
-        drawText(canvas, b2, left + w1, 8f, left + w1 + w2 + 4f, 8f + bh, bSize, pal.accent, true, Paint.Align.LEFT, false);
-
-        if (profile != null && !profile.name.isEmpty()) {
-            String pn = "Profile · " + profile.name;
-            float pSize = (float) (11.0 * fscale);
-            float pw = textW(pn, true, pSize) + 26f;
-            float py = 46f;
-            fillRound(canvas, left, py, left + pw, py + 20f, 10f, Layout.alpha(pal.accent, 0.18));
-            drawText(canvas, pn, left, py, left + pw, py + 20f, pSize, pal.accent, true, Paint.Align.CENTER, false);
+        float h = layout.topBarHeight;
+        float pad = layout.topBarPadding;
+        float cy = h / 2f;
+        if (layout.topBarBackground) {
+            float a = Layout.clamp(layout.topBarBackgroundAlpha, 0, 100) / 100f;
+            fillRound(canvas, 0f, 0f, vw, h, 0f, Layout.alpha(pal.card, a));
+            if (layout.topBarBorder) fillRound(canvas, 0f, h - 1f, vw, h, 0f, Layout.alpha(pal.border, 0.9));
         }
-
-        String[] clock = layout.clockParts();
-        float clockLeft = drawHeaderClock(canvas, pal, vw, clock[0], clock[1]);
-        float rightEdge = clockLeft - 18f;
-
+        float leftCursor = pad;
+        if (layout.topBarShowBrand) {
+            String brand = layout.topBarBrandText == null ? "" : layout.topBarBrandText.trim();
+            if (!brand.isEmpty()) {
+                float bs = (float) (layout.topBarBrandSize * fscale);
+                float barW = Math.max(3f, bs * 0.22f);
+                float barH = bs * 1.35f;
+                fillRound(canvas, pad, cy - barH / 2f, pad + barW, cy + barH / 2f, barW / 2f, pal.accent);
+                float tx = pad + barW + 10f;
+                if (layout.topBarBrandAccent) {
+                    int sp = brand.lastIndexOf(' ');
+                    String first = sp > 0 ? brand.substring(0, sp + 1) : brand;
+                    String last = sp > 0 ? brand.substring(sp + 1) : "";
+                    float fw = textW(first, true, bs);
+                    drawText(canvas, first, tx, cy - bs * 0.85f, tx + fw + 6f, cy + bs * 0.85f, bs, pal.text, true, Paint.Align.LEFT, false);
+                    if (!last.isEmpty())
+                        drawText(canvas, last, tx + fw, cy - bs * 0.85f, tx + fw + 360f, cy + bs * 0.85f, bs, pal.accent, true, Paint.Align.LEFT, false);
+                    leftCursor = tx + fw + textW(last, true, bs) + 16f;
+                } else {
+                    float bw = textW(brand, true, bs);
+                    drawText(canvas, brand, tx, cy - bs * 0.85f, tx + bw + 6f, cy + bs * 0.85f, bs, pal.text, true, Paint.Align.LEFT, false);
+                    leftCursor = tx + bw + 16f;
+                }
+            }
+        }
+        if (layout.topBarShowProfile && profile != null && profile.name != null && !profile.name.trim().isEmpty()) {
+            String prefix = layout.topBarProfilePrefix == null ? "" : layout.topBarProfilePrefix;
+            if ("Profile · ".equals(prefix)) prefix = Loc.t(prefix);
+            String pn = prefix + profile.name;
+            float pSize = (float) (11.5 * fscale);
+            float pw = textW(pn, true, pSize) + 26f;
+            fillRound(canvas, leftCursor, cy - 12f, leftCursor + pw, cy + 12f, 12f, Layout.alpha(pal.accent, 0.16));
+            strokeRound(canvas, leftCursor, cy - 12f, leftCursor + pw, cy + 12f, 12f, Layout.alpha(pal.accent, 0.42), 1f);
+            drawText(canvas, pn, leftCursor, cy - 12f, leftCursor + pw, cy + 12f, pSize, pal.accent, true, Paint.Align.CENTER, false);
+        }
+        float rightEdge = vw - pad;
+        if (layout.topBarShowClock) {
+            String[] clock = layout.clockParts();
+            float clockLeft = drawHeaderClock(canvas, pal, vw, clock[0], clock[1]);
+            rightEdge = clockLeft - 18f;
+        }
         float batteryLeft = drawHeaderBattery(canvas, pal, rightEdge);
         if (batteryLeft < rightEdge) rightEdge = batteryLeft - 14f;
-
         float weatherLeft = drawHeaderWeather(canvas, pal, rightEdge);
         if (weatherLeft < rightEdge) rightEdge = weatherLeft - 22f;
-
         String game = snapshot.game == null ? "" : snapshot.game.trim();
-        if (!game.isEmpty()) {
-            float gDp = (float) (11.0 * fscale);
-            float gw = textW(game, true, gDp) + 30f;
-            float gl = rightEdge - gw;
-            float gt = 22f;
-            fillRound(canvas, gl, gt, gl + gw, gt + 26f, 13f, Layout.alpha(pal.card, 0.55));
-            strokeRound(canvas, gl, gt, gl + gw, gt + 26f, 13f, Layout.alpha(pal.text, 0.12), 1f);
-            pFill.setStyle(Paint.Style.FILL);
-            pFill.setColor(pal.success);
-            canvas.drawCircle(gl + 13f, gt + 13f, 3.5f, pFill);
-            drawText(canvas, game, gl + 21f, gt, gl + gw - 3f, gt + 26f, gDp, pal.text, true, Paint.Align.LEFT, true);
-        }
+        if (layout.topBarShowGame && !game.isEmpty()) drawHeaderGame(canvas, pal, rightEdge, game);
     }
 
     private void drawCards(Canvas canvas, Pal pal, Layout.Profile profile, List<Layout.Card> all, boolean multiPage,
@@ -723,7 +770,7 @@ final class DashboardView extends View {
         float rowH = Math.max(1f, (usableH - gap * (totalRows - 1)) / totalRows);
         for (int k = 0; k < pageCards.size(); k++) {
             float x = pad + slotC[k] * (colW + gap);
-            float y = 68f + pad + slotR[k] * (rowH + gap);
+            float y = layout.topBarHeight + pad + slotR[k] * (rowH + gap);
             float w = slotCS[k] * colW + (slotCS[k] - 1) * gap;
             float h = slotRS[k] * rowH + (slotRS[k] - 1) * gap;
             drawCard(canvas, pal, pageCards.get(k), x, y, w, h);
@@ -733,10 +780,10 @@ final class DashboardView extends View {
     private void drawEmpty(Canvas canvas, Pal pal, float vw, float cardsAreaH, boolean multiPage) {
         double fscale = pal.fontScale;
         float cx = vw * 0.5f;
-        float cy = 68f + cardsAreaH * 0.5f;
+        float cy = layout.topBarHeight + cardsAreaH * 0.5f;
         float iconDp = (float) (46.0 * fscale);
         drawText(canvas, "▦", cx - 80f, cy - 118f, cx + 80f, cy - 54f, iconDp, pal.accent, true, Paint.Align.CENTER, false);
-        String t1 = multiPage ? "No cards on this page" : "No cards yet";
+        String t1 = Loc.t(multiPage ? "No cards on this page" : "No cards yet");
         drawText(canvas, t1, cx - 280f, cy - 44f, cx + 280f, cy - 12f, (float) (19.0 * fscale), pal.text, true, Paint.Align.CENTER, false);
         drawText(canvas, linkHint, cx - 320f, cy + 2f, cx + 320f, cy + 28f, (float) (13.0 * fscale), pal.muted, false, Paint.Align.CENTER, true);
     }
@@ -943,7 +990,7 @@ final class DashboardView extends View {
             alpha = 0.45;
             color = pal.muted;
             frac = 0;
-            text = "No data";
+            text = Loc.t("No data");
             if (ch.isWidget() && ws != null && ws.valid) {
                 rangeMin = ws.min;
                 rangeMax = ws.max;
@@ -1210,7 +1257,7 @@ final class DashboardView extends View {
             Integer sc = Layout.sensorColor(s, numeric);
             if (sc != null) col = sc;
         } else {
-            text = "No data";
+            text = Loc.t("No data");
         }
 
         float valW = Math.min(ww, textW(text, true, valSize) + 6f);
@@ -1276,7 +1323,7 @@ final class DashboardView extends View {
         float d = getResources().getDisplayMetrics().density;
         if (d <= 0f) d = 1f;
         float lw = layout.width, lh = layout.height;
-        float headerH = 68f * scale;
+        float headerH = layout.topBarHeight * scale;
         float bh = Math.min(40f * d, Math.max(24f * d, headerH - 8f * d));
         float textSize = Math.min(13.5f * d, bh * 0.36f);
         pText.setTypeface(tfMedium);
@@ -1286,27 +1333,27 @@ final class DashboardView extends View {
         int stateColor;
         switch (pillState) {
             case PILL_CONNECTED:
-                label = pillSensors == 1 ? "Connected · 1 sensor" : ("Connected · " + pillSensors + " sensors");
+                label = pillSensors == 1 ? Loc.t("Connected · 1 sensor") : (Loc.t("Connected · ") + pillSensors + Loc.t(" sensors"));
                 stateColor = pal.success;
                 break;
             case PILL_CONNECTING:
-                label = "Connecting…";
+                label = Loc.t("Connecting…");
                 stateColor = pal.warning;
                 break;
             case PILL_OFFLINE:
-                label = "No bridge";
+                label = Loc.t("No bridge");
                 stateColor = pal.danger;
                 break;
             case PILL_SEARCHING:
             default:
-                label = "Searching…";
+                label = Loc.t("Searching…");
                 stateColor = pal.warning;
                 break;
         }
         float maxTextW = 196f * d;
         float tw = pText.measureText(label);
         if (tw > maxTextW && pillState == PILL_CONNECTED) {
-            label = "Connected · " + pillSensors;
+            label = Loc.t("Connected · ") + pillSensors;
             tw = pText.measureText(label);
         }
         if (tw > maxTextW) {

@@ -123,6 +123,23 @@ final class Layout {
     String clockStyle = "classic";
     String weatherStyle = "inline";
     String batteryStyle = "icon";
+    String uiLanguage = "auto";
+    boolean topBarShowBrand = true;
+    String topBarBrandText = "Hardware Monitor";
+    boolean topBarBrandAccent = true;
+    int topBarBrandSize = 18;
+    boolean topBarShowProfile = true;
+    String topBarProfilePrefix = "Profile · ";
+    boolean topBarShowClock = true;
+    int topBarClockScale = 100;
+    int topBarWeatherScale = 100;
+    boolean topBarShowGame = true;
+    String topBarGameStyle = "pill";
+    int topBarHeight = 68;
+    int topBarPadding = 24;
+    boolean topBarBackground = true;
+    int topBarBackgroundAlpha = 70;
+    boolean topBarBorder = true;
     String defaultPageId = "page_main";
     boolean weatherEnabled = true;
     boolean kioskMode = false;
@@ -182,6 +199,27 @@ final class Layout {
             l.clockStyle = str(o, "clockStyle", "classic");
             l.weatherStyle = str(o, "weatherStyle", "inline");
             l.batteryStyle = str(o, "batteryStyle", "icon");
+            l.uiLanguage = str(o, "uiLanguage", "auto");
+            l.topBarShowBrand = boolv(o, "topBarShowBrand", true);
+            l.topBarBrandText = str(o, "topBarBrandText", "Hardware Monitor");
+            l.topBarBrandAccent = boolv(o, "topBarBrandAccent", true);
+            l.topBarBrandSize = clamp(intv(o, "topBarBrandSize", 18), 10, 40);
+            l.topBarShowProfile = boolv(o, "topBarShowProfile", true);
+            l.topBarProfilePrefix = str(o, "topBarProfilePrefix", "Profile · ");
+            l.topBarShowClock = boolv(o, "topBarShowClock", true);
+            l.topBarClockScale = clamp(intv(o, "topBarClockScale", 100), 70, 160);
+            l.topBarWeatherScale = clamp(intv(o, "topBarWeatherScale", 100), 70, 160);
+            l.topBarShowGame = boolv(o, "topBarShowGame", true);
+            l.topBarGameStyle = str(o, "topBarGameStyle", "pill");
+            l.topBarHeight = clamp(intv(o, "topBarHeight", 68), 48, 110);
+            l.topBarPadding = clamp(intv(o, "topBarPadding", 24), 8, 56);
+            l.topBarBackground = boolv(o, "topBarBackground", true);
+            l.topBarBackgroundAlpha = clamp(intv(o, "topBarBackgroundAlpha", 70), 0, 100);
+            l.topBarBorder = boolv(o, "topBarBorder", true);
+            if (!l.uiLanguage.equals("auto") && !l.uiLanguage.equals("en") && !l.uiLanguage.equals("fi")) l.uiLanguage = "auto";
+            if (!l.topBarGameStyle.equals("pill") && !l.topBarGameStyle.equals("outline") && !l.topBarGameStyle.equals("text")) l.topBarGameStyle = "pill";
+            if (l.topBarBrandText == null || l.topBarBrandText.trim().isEmpty()) l.topBarBrandText = "Hardware Monitor";
+            if (l.topBarProfilePrefix == null) l.topBarProfilePrefix = "";
             if (!l.clockStyle.equals("classic") && !l.clockStyle.equals("card") && !l.clockStyle.equals("minimal")
                     && !l.clockStyle.equals("bold") && !l.clockStyle.equals("neon")) l.clockStyle = "classic";
             if (!l.weatherStyle.equals("inline") && !l.weatherStyle.equals("compact") && !l.weatherStyle.equals("card")
@@ -764,29 +802,31 @@ final class Layout {
     }
 
     static String weatherText(int code) {
+        String en;
         switch (code) {
-            case 0: return "Clear sky";
-            case 1: return "Mainly clear";
-            case 2: return "Partly cloudy";
-            case 3: return "Overcast";
-            case 45: case 48: return "Fog";
-            case 51: case 53: case 55: return "Drizzle";
-            case 56: case 57: return "Freezing drizzle";
-            case 61: return "Light rain";
-            case 63: return "Rain";
-            case 65: return "Heavy rain";
-            case 66: case 67: return "Freezing rain";
-            case 71: return "Light snow";
-            case 73: return "Snow";
-            case 75: return "Heavy snow";
-            case 77: return "Snow grains";
-            case 80: case 81: return "Rain showers";
-            case 82: return "Violent rain showers";
-            case 85: case 86: return "Snow showers";
-            case 95: return "Thunderstorm";
-            case 96: case 99: return "Thunderstorm with hail";
-            default: return "";
+            case 0: en = "Clear sky"; break;
+            case 1: en = "Mainly clear"; break;
+            case 2: en = "Partly cloudy"; break;
+            case 3: en = "Overcast"; break;
+            case 45: case 48: en = "Fog"; break;
+            case 51: case 53: case 55: en = "Drizzle"; break;
+            case 56: case 57: en = "Freezing drizzle"; break;
+            case 61: en = "Light rain"; break;
+            case 63: en = "Rain"; break;
+            case 65: en = "Heavy rain"; break;
+            case 66: case 67: en = "Freezing rain"; break;
+            case 71: en = "Light snow"; break;
+            case 73: en = "Snow"; break;
+            case 75: en = "Heavy snow"; break;
+            case 77: en = "Snow grains"; break;
+            case 80: case 81: en = "Rain showers"; break;
+            case 82: en = "Violent rain showers"; break;
+            case 85: case 86: en = "Snow showers"; break;
+            case 95: en = "Thunderstorm"; break;
+            case 96: case 99: en = "Thunderstorm with hail"; break;
+            default: en = ""; break;
         }
+        return Loc.t(en);
     }
 
     /** Returns {time, date} strings for the header clock. */

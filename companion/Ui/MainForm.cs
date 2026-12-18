@@ -165,7 +165,7 @@ public sealed partial class MainForm : Form
         MaterialDark = Theme.SystemDark();
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
-        Text = "Hardware Monitor — Companion";
+        Text = Loc.T("Hardware Monitor — Companion");
         BackColor = Color.FromArgb(8, 14, 26);
         MinimumSize = new Size(1040, 680);
         StartPosition = FormStartPosition.CenterScreen;
@@ -193,6 +193,7 @@ public sealed partial class MainForm : Form
         }
         catch { Layout = Model.Defaults(); HadCache = false; }
         Layout.Clamp();
+        Loc.Apply(Layout.UiLanguage);
         LoadWallpaper();
 
         // Embedded sensor bridge
@@ -365,13 +366,13 @@ public sealed partial class MainForm : Form
             using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"))
                 if (s != null) icon = new Icon(s);
             _trayMenu = new ContextMenuStrip();
-            _trayMenu.Items.Add("Open Hardware Monitor", null, (_, _) => ShowFromTray());
+            _trayMenu.Items.Add(Loc.T("Open Hardware Monitor"), null, (_, _) => ShowFromTray());
             _trayMenu.Items.Add(new ToolStripSeparator());
-            _trayMenu.Items.Add("Exit", null, (_, _) => QuitNow());
+            _trayMenu.Items.Add(Loc.T("Exit"), null, (_, _) => QuitNow());
             _tray = new NotifyIcon
             {
                 Icon = icon,
-                Text = "Hardware Monitor — sensor bridge",
+                Text = Loc.T("Hardware Monitor — sensor bridge"),
                 ContextMenuStrip = _trayMenu,
                 Visible = true,
             };
@@ -389,7 +390,7 @@ public sealed partial class MainForm : Form
         if (_tray != null && !_trayBalloonShown)
         {
             _trayBalloonShown = true;
-            _tray.ShowBalloonTip(2500, "Hardware Monitor", "Still running in the tray. The sensor bridge keeps serving your tablet.", ToolTipIcon.Info);
+            _tray.ShowBalloonTip(2500, "Hardware Monitor", Loc.T("Still running in the tray. The sensor bridge keeps serving your tablet."), ToolTipIcon.Info);
         }
     }
 
@@ -506,8 +507,8 @@ public sealed partial class MainForm : Form
             _topBar.SyncColor = scol;
             _topBar.Invalidate();
         }
-        string host = string.IsNullOrEmpty(HostEffective) ? "searching…" : HostEffective;
-        string sens = Sensors.Connected ? $"{Sensors.Catalog.Count} sensors · {Sensors.LatencyMs} ms" : "";
+        string host = string.IsNullOrEmpty(HostEffective) ? Loc.T("searching…") : HostEffective;
+        string sens = Sensors.Connected ? $"{Sensors.Catalog.Count} {Loc.T("sensors")} · {Sensors.LatencyMs} ms" : "";
         if (force || host != _lastPrevHost || sens != _lastPrevSensors)
         {
             _lastPrevHost = host;
@@ -522,8 +523,8 @@ public sealed partial class MainForm : Form
         if (force || pkey != _previewOptsKey)
         {
             _previewOptsKey = pkey;
-            var opts = new List<(string, string)> { ("Auto (running game)", "auto"), ("Main dashboard", "") };
-            foreach (Profile p in Layout.Profiles) opts.Add(("Profile: " + DashCanvas.CleanText(p.Name), p.Id));
+            var opts = new List<(string, string)> { (Loc.T("Auto (running game)"), "auto"), (Loc.T("Main dashboard"), "") };
+            foreach (Profile p in Layout.Profiles) opts.Add((Loc.T("Profile: ") + DashCanvas.CleanText(p.Name), p.Id));
             _topBar.PreviewOptions = opts;
             _topBar.Invalidate();
         }
@@ -556,7 +557,7 @@ public sealed partial class MainForm : Form
         List<CardSpec> cards = Layout.CardsOf(ProfileIndexOpt());
         if (!cards.Any(c => c.Id == cardId))
         {
-            Toast("Card not found");
+            Toast(Loc.T("Card not found"));
             return;
         }
         EditCardId = cardId;
@@ -676,16 +677,16 @@ public sealed partial class MainForm : Form
     public (string text, Color color) SyncStatus(Pal pal)
     {
         double now = Now;
-        if (Initialized && !Sensors.Connected) return ("Bridge offline", pal.Danger);
-        if (!Initialized) return ("Connecting…", pal.Muted);
-        if (LastPushState == 3) return ("Bridge offline", pal.Danger);
-        if (PushInFlight || PushDue >= 0 || (Dirty && !AwaitingAck)) return ("Saving…", pal.Warning);
+        if (Initialized && !Sensors.Connected) return (Loc.T("Bridge offline"), pal.Danger);
+        if (!Initialized) return (Loc.T("Connecting…"), pal.Muted);
+        if (LastPushState == 3) return (Loc.T("Bridge offline"), pal.Danger);
+        if (PushInFlight || PushDue >= 0 || (Dirty && !AwaitingAck)) return (Loc.T("Saving…"), pal.Warning);
         if (AwaitingAck)
         {
-            if (now - _awaitingSince < 1.2) return ("Sending…", pal.Warning);
-            return ("Tablet offline · pending", pal.Warning);
+            if (now - _awaitingSince < 1.2) return (Loc.T("Sending…"), pal.Warning);
+            return (Loc.T("Tablet offline · pending"), pal.Warning);
         }
-        return ("Synced", pal.Success);
+        return (Loc.T("Synced"), pal.Success);
     }
 
     // ── Connection tab operations ────────────────────────────────────────────
@@ -706,7 +707,7 @@ public sealed partial class MainForm : Form
         if (addr.Length == 0)
         {
             TestPending = false;
-            TestStatusText = "Enter the bridge address first.";
+            TestStatusText = Loc.T("Enter the bridge address first.");
             TestStatusOk = false;
             return;
         }
@@ -765,7 +766,7 @@ public sealed partial class MainForm : Form
                             if (curId != _lastAutoProfile)
                             {
                                 _lastAutoProfile = curId;
-                                if (cur != null) Toast("Profile: " + DashCanvas.CleanText(cur.Name));
+                                if (cur != null) Toast(Loc.T("Profile: ") + DashCanvas.CleanText(cur.Name));
                             }
                         }
                     }
@@ -797,8 +798,8 @@ public sealed partial class MainForm : Form
                 {
                     bool wasError = LastPushState == 3;
                     LastPushState = 3;
-                    LastPushErr = string.IsNullOrEmpty(ev.Error) ? "Bridge refused the layout" : ev.Error;
-                    if (Initialized && !wasError) Toast("Could not send layout: " + LastPushErr);
+                    LastPushErr = string.IsNullOrEmpty(ev.Error) ? Loc.T("Bridge refused the layout") : ev.Error;
+                    if (Initialized && !wasError) Toast(Loc.T("Could not send layout: ") + LastPushErr);
                     if (Initialized && Sensors.Connected) PushDue = now + 2.0;
                     else PushDue = -1;
                 }
@@ -822,12 +823,12 @@ public sealed partial class MainForm : Form
                         {
                             IpDraft = ev.Host;
                             FindStatusOk = true;
-                            FindStatusText = $"Found bridge at {ev.Host}. Press Save & Test Connection to use it.";
+                            FindStatusText = Loc.T("Found bridge at ") + ev.Host + Loc.T(". Press Save & Test Connection to use it.");
                         }
                         else
                         {
                             FindStatusOk = false;
-                            FindStatusText = "No bridge found. Start the bridge on the PC or type the address manually.";
+                            FindStatusText = Loc.T("No bridge found. Start the bridge on the PC or type the address manually.");
                         }
                         if (ViewKind == "settings") _settings?.RefreshConnectionFields();
                     }
@@ -845,12 +846,12 @@ public sealed partial class MainForm : Form
                     if (ev.Ok)
                     {
                         TestStatusOk = true;
-                        TestStatusText = $"Connected · {ev.Count} sensors · {ev.LatencyMs} ms";
+                        TestStatusText = $"Connected · {ev.Count} {Loc.T("sensors")} · {ev.LatencyMs} ms";
                     }
                     else
                     {
                         TestStatusOk = false;
-                        TestStatusText = "Connection failed: " + (string.IsNullOrEmpty(ev.Error) ? "no response" : ev.Error);
+                        TestStatusText = Loc.T("Connection failed: ") + (string.IsNullOrEmpty(ev.Error) ? Loc.T("no response") : ev.Error);
                     }
                     if (ViewKind == "settings") _settings?.RefreshConnectionFields();
                 }
@@ -1193,8 +1194,8 @@ public sealed partial class MainForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "Choose wallpaper photo",
-            Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All files|*.*",
+            Title = Loc.T("Choose wallpaper photo"),
+            Filter = Loc.T("Images|*.jpg;*.jpeg;*.png;*.bmp;*.webp|All files|*.*"),
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         try
@@ -1209,7 +1210,7 @@ public sealed partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Could not use that image: " + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, Loc.T("Could not use that image: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

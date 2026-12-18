@@ -690,7 +690,7 @@ public sealed class CardRenderer
         {
             dim = true;
             color = Pal.Muted;
-            text = "No data";
+            text = Loc.T("No data");
             frac = 0;
             if (ch.IsWidget() && wl != null) { minTxt = wl.Min; maxTxt = wl.Max; }
             alphaF = 0.45f;
@@ -1016,7 +1016,7 @@ public sealed class CardRenderer
         }
         else
         {
-            text = "No data";
+            text = Loc.T("No data");
             dim = true;
         }
 

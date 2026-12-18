@@ -77,7 +77,7 @@ final class ScreensaverView extends View {
         float hintPx = 13f * d;
         text.setTextSize(hintPx);
         text.setColor(Layout.alpha(accent, 0.85));
-        canvas.drawText("Tap to wake", w / 2f + ox, h - 42f * d + oy, text);
+        canvas.drawText(Loc.t("Tap to wake"), w / 2f + ox, h - 42f * d + oy, text);
         fill.setStyle(Paint.Style.FILL);
         fill.setColor(Layout.withAlpha(accent, 0.6f));
         canvas.drawCircle(w / 2f + ox, h - 42f * d - hintPx * 1.6f + oy, 4f * d, fill);

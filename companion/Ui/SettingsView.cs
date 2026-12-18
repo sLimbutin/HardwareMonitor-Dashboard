@@ -86,11 +86,11 @@ public sealed class SettingsView : UserControl
     private string DashboardLabel()
     {
         int? pid = _app.ProfileIndexOpt();
-        string dash = pid == null ? "Main dashboard" : _app.Layout.ProfileName(pid);
+        string dash = pid == null ? Loc.T("Main dashboard") : _app.Layout.ProfileName(pid);
         string pageId = _app.Layout.GetDefaultPageId(pid);
         string page = _app.Layout.FindPageName(pid, pageId);
         if (string.IsNullOrEmpty(page)) page = "Main";
-        return dash + " · page: " + page;
+        return dash + " · " + Loc.T("page: ") + page;
     }
 
     private void PaintHeader(object sender, PaintEventArgs e)
@@ -101,7 +101,7 @@ public sealed class SettingsView : UserControl
         using (var b = new SolidBrush(p.Bg)) g.FillRectangle(b, _headerPanel.ClientRectangle);
         using (var tb = new SolidBrush(p.Text))
         using (var f = new Font("Segoe UI", 22f, FontStyle.Bold, GraphicsUnit.Pixel))
-            g.DrawString("Settings", f, tb, 22f, 8f, (StringFormat)StringFormat.GenericTypographic.Clone());
+            g.DrawString(Loc.T("Settings"), f, tb, 22f, 8f, (StringFormat)StringFormat.GenericTypographic.Clone());
         using (var sb = new SolidBrush(p.Muted))
         using (var sf = new Font("Segoe UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel))
             g.DrawString(DashboardLabel(), sf, sb, 24f, 40f, (StringFormat)StringFormat.GenericTypographic.Clone());
@@ -109,7 +109,8 @@ public sealed class SettingsView : UserControl
         {
             var tsf = (StringFormat)StringFormat.GenericTypographic.Clone();
             tsf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
-            float tw = g.MeasureString("Close", cf, 9999, tsf).Width + 32f;
+            string closeLabel = Loc.T("Close");
+            float tw = g.MeasureString(closeLabel, cf, 9999, tsf).Width + 32f;
             _closeRect = new RectangleF(_headerPanel.Width - 22f - tw, 17f, tw, 34f);
             using var path = DashCanvas.RoundPath(_closeRect, 10f);
             using (var fill = new SolidBrush(_closeHover ? Theme.Mix(p.SoftChip(), p.Text, 0.06f) : p.SoftChip())) g.FillPath(fill, path);
@@ -117,7 +118,7 @@ public sealed class SettingsView : UserControl
             tsf.Alignment = StringAlignment.Center;
             tsf.LineAlignment = StringAlignment.Center;
             using var ctb = new SolidBrush(p.Text);
-            g.DrawString("Close", cf, ctb, _closeRect, tsf);
+            g.DrawString(closeLabel, cf, ctb, _closeRect, tsf);
         }
     }
 
@@ -128,7 +129,7 @@ public sealed class SettingsView : UserControl
         using Font f = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel);
         for (int i = 0; i < TABS.Length; i++)
         {
-            float tw = g.MeasureString(TABS[i], f, 9999, StringFormat.GenericTypographic).Width + 26;
+            float tw = g.MeasureString(Loc.T(TABS[i]), f, 9999, StringFormat.GenericTypographic).Width + 26;
             if (x >= xx && x <= xx + tw) return i;
             xx += tw + 6;
         }
@@ -148,7 +149,7 @@ public sealed class SettingsView : UserControl
         using Font f = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel);
         for (int i = 0; i < TABS.Length; i++)
         {
-            string t = TABS[i];
+            string t = Loc.T(TABS[i]);
             float tw = g.MeasureString(t, f, 9999, StringFormat.GenericTypographic).Width + 26;
             var r = new RectangleF(x, cy - 17, tw, 34);
             bool active = i == _app.SettingsTab;
@@ -189,7 +190,7 @@ public sealed class SettingsView : UserControl
     {
         var l = new Label
         {
-            Text = text, AutoSize = true, ForeColor = color, BackColor = Color.Transparent,
+            Text = Loc.T(text), AutoSize = true, ForeColor = color, BackColor = Color.Transparent,
             Font = F(px, bold),
             Margin = new Padding(0, 3, 0, 3),
         };
@@ -200,9 +201,10 @@ public sealed class SettingsView : UserControl
     private UiButton MkBtn(string text, Action click, string kind = "secondary", int width = 0)
     {
         Pal p = P;
-        var b = new UiButton(text, p, kind) { Height = 34, Margin = new Padding(0, 3, 6, 3) };
+        string label = Loc.T(text);
+        var b = new UiButton(label, p, kind) { Height = 34, Margin = new Padding(0, 3, 6, 3) };
         b.Font = F(12.5f, true);
-        b.Width = width > 0 ? width : UiButton.Measure(text, b.Font);
+        b.Width = width > 0 ? width : UiButton.Measure(label, b.Font);
         b.Click += (_, _) => { try { click(); } catch { } };
         return b;
     }
@@ -217,14 +219,14 @@ public sealed class SettingsView : UserControl
 
     private InputBox MkText(string value, int width = 300, string placeholder = "")
     {
-        var t = new InputBox(value, P, width, placeholder) { Height = 34, Margin = new Padding(0, 3, 0, 3) };
+        var t = new InputBox(value, P, width, Loc.T(placeholder)) { Height = 34, Margin = new Padding(0, 3, 0, 3) };
         t.Inner.Font = F(13.5f);
         return t;
     }
 
     private Dropdown MkCombo(string[] items, int selected, Action<int> changed, int width = 260)
     {
-        var cb = new Dropdown(items, selected, P, width) { Height = 34 };
+        var cb = new Dropdown(items.Select(Loc.T).ToArray(), selected, P, width) { Height = 34 };
         cb.Font = F(13.5f);
         cb.SelectedIndexChanged += (_, _) => { if (!_loading) changed(cb.SelectedIndex); };
         return cb;
@@ -240,7 +242,7 @@ public sealed class SettingsView : UserControl
 
     private Toggle MkCheck(string text, bool val, Action<bool> changed)
     {
-        var c = new Toggle(text, val, P) { Height = 26, Margin = new Padding(0, 3, 10, 3) };
+        var c = new Toggle(Loc.T(text), val, P) { Height = 26, Margin = new Padding(0, 3, 10, 3) };
         c.Font = F(13.5f);
         c.CheckedChanged += (_, _) => { if (!_loading) changed(c.Checked); };
         return c;
@@ -303,7 +305,7 @@ public sealed class SettingsView : UserControl
         var row = new Panel { Width = s.Width, Height = Math.Max(36, c.Height + 6), Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
         var l = new Label
         {
-            Text = label, AutoSize = false, Width = labelW, Height = 34, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            Text = Loc.T(label), AutoSize = false, Width = labelW, Height = 34, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
             ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f), Location = new Point(0, (row.Height - 34) / 2),
         };
         c.Location = new Point(labelW, Math.Max(0, (row.Height - c.Height) / 2));
@@ -534,7 +536,7 @@ public sealed class SettingsView : UserControl
         var panel = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
         var cb = MkCheck(label, val, changed);
         cb.Location = new Point(0, 2);
-        var l = new Label { Text = desc, AutoSize = false, Width = s.Width - 28, Height = 19, ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f), Location = new Point(26, 27) };
+        var l = new Label { Text = Loc.T(desc), AutoSize = false, Width = s.Width - 28, Height = 19, ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f), Location = new Point(26, 27) };
         panel.Controls.Add(cb);
         panel.Controls.Add(l);
         s.Stack.Controls.Add(panel);
@@ -687,7 +689,7 @@ public sealed class SettingsView : UserControl
     {
         Pal p = P;
         Sec s = NewSection("Dashboard to edit", "Appearance and card changes apply to the selected dashboard. Connection, clock, brightness, screensaver and kiosk settings are shared by all dashboards.", y);
-        var names = new List<string> { "Main dashboard" };
+        var names = new List<string> { Loc.T("Main dashboard") };
         foreach (Profile pr in _app.Layout.Profiles) names.Add("Profile: " + DashCanvas.CleanText(pr.Name));
         int sel = Pid.HasValue ? Pid.Value + 1 : 0;
         var combo = MkCombo(names.ToArray(), sel, i =>
@@ -705,6 +707,19 @@ public sealed class SettingsView : UserControl
         AddDashboardSelector(ref y);
         Pal p = P;
         int? pid = Pid;
+        // Language
+        {
+            Sec s = NewSection("Language", "The app follows the device language by default. Choose a language to override it.", y);
+            int li = Array.IndexOf(Model.UI_LANGUAGES, _app.Layout.UiLanguage); if (li < 0) li = 0;
+            AddRow(s, "Language", MkCombo(Model.UI_LANGUAGE_LABELS, li, i =>
+            {
+                _app.Layout.UiLanguage = Model.UI_LANGUAGES[i];
+                Loc.Apply(_app.Layout.UiLanguage);
+                _app.MarkEdited();
+                Rebuild();
+            }, 280));
+            FinishSection(s, ref y);
+        }
         // Theme presets
         {
             Sec s = NewSection("Theme preset", "Ready-made color themes for the selected dashboard. Pick a preset from the list to apply its colors, card style and background. The preview shows the selected theme.", y);
@@ -773,7 +788,7 @@ public sealed class SettingsView : UserControl
                     _app.Toast("Wallpaper removed");
                     Rebuild();
                 }, "secondary"));
-            AddPara(s, $"Font family: {GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid))}. Settings text size: {_app.Layout.GetSettingsFontSize(pid)}%.", p.Muted, 11.5f);
+            AddPara(s, Loc.T("Font family: ") + GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid)) + ". " + Loc.T("Settings text size: ") + _app.Layout.GetSettingsFontSize(pid) + "%.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // Colors
@@ -837,6 +852,36 @@ public sealed class SettingsView : UserControl
             AddFlow(s,
                 MkCheck("Weather in the header", _app.Layout.WeatherEnabled, v => { _app.Layout.WeatherEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }),
                 MkCheck("Battery indicator", _app.Layout.BatteryEnabled, v => { _app.Layout.BatteryEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }));
+            FinishSection(s, ref y);
+        }
+        // Top bar
+        {
+            Sec s = NewSection("Top bar", "Customize the dashboard top bar: background, brand, profile pill, clock, weather, battery and game pill. These settings are shared by all dashboards.", y);
+            void RefreshPreview() => _headerPreview?.Invalidate();
+            AddRow(s, "Height", MkNum(_app.Layout.TopBarHeight, 48, 110, 2, v => { _app.Layout.TopBarHeight = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Side padding", MkNum(_app.Layout.TopBarPadding, 8, 56, 2, v => { _app.Layout.TopBarPadding = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddFlow(s,
+                MkCheck("Background", _app.Layout.TopBarBackground, v => { _app.Layout.TopBarBackground = v; _app.MarkEdited(); RefreshPreview(); }),
+                MkCheck("Bottom border", _app.Layout.TopBarBorder, v => { _app.Layout.TopBarBorder = v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Background opacity (%)", MkNum(_app.Layout.TopBarBackgroundAlpha, 0, 100, 5, v => { _app.Layout.TopBarBackgroundAlpha = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddFlow(s,
+                MkCheck("Show brand", _app.Layout.TopBarShowBrand, v => { _app.Layout.TopBarShowBrand = v; _app.MarkEdited(); RefreshPreview(); }),
+                MkCheck("Two-color brand", _app.Layout.TopBarBrandAccent, v => { _app.Layout.TopBarBrandAccent = v; _app.MarkEdited(); RefreshPreview(); }));
+            var tbBrand = MkText(_app.Layout.TopBarBrandText, 280, "Hardware Monitor");
+            tbBrand.TextChanged += (_, _) => { if (_loading) return; _app.Layout.TopBarBrandText = tbBrand.Text; _app.MarkEdited(); RefreshPreview(); };
+            AddRow(s, "Brand text", tbBrand);
+            AddRow(s, "Brand size", MkNum(_app.Layout.TopBarBrandSize, 10, 40, 1, v => { _app.Layout.TopBarBrandSize = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddFlow(s, MkCheck("Show profile pill", _app.Layout.TopBarShowProfile, v => { _app.Layout.TopBarShowProfile = v; _app.MarkEdited(); RefreshPreview(); }));
+            var tbPrefix = MkText(_app.Layout.TopBarProfilePrefix, 280, "Profile · ");
+            tbPrefix.TextChanged += (_, _) => { if (_loading) return; _app.Layout.TopBarProfilePrefix = tbPrefix.Text; _app.MarkEdited(); RefreshPreview(); };
+            AddRow(s, "Profile prefix", tbPrefix);
+            AddFlow(s,
+                MkCheck("Show clock", _app.Layout.TopBarShowClock, v => { _app.Layout.TopBarShowClock = v; _app.MarkEdited(); RefreshPreview(); }),
+                MkCheck("Show game pill", _app.Layout.TopBarShowGame, v => { _app.Layout.TopBarShowGame = v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Clock scale (%)", MkNum(_app.Layout.TopBarClockScale, 70, 160, 5, v => { _app.Layout.TopBarClockScale = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            AddRow(s, "Weather scale (%)", MkNum(_app.Layout.TopBarWeatherScale, 70, 160, 5, v => { _app.Layout.TopBarWeatherScale = (int)v; _app.MarkEdited(); RefreshPreview(); }));
+            int gsi = Array.IndexOf(Model.GAME_STYLES, _app.Layout.TopBarGameStyle); if (gsi < 0) gsi = 0;
+            AddRow(s, "Game pill style", MkCombo(Model.GAME_STYLE_LABELS, gsi, i => { _app.Layout.TopBarGameStyle = Model.GAME_STYLES[i]; _app.MarkEdited(); RefreshPreview(); }, 280));
             FinishSection(s, ref y);
         }
     }

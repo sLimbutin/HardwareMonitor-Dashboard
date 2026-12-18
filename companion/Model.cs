@@ -199,6 +199,23 @@ public sealed class LayoutModel
     public string ClockStyle = "classic";
     public string WeatherStyle = "inline";
     public string BatteryStyle = "icon";
+    public string UiLanguage = "auto";
+    public bool TopBarShowBrand = true;
+    public string TopBarBrandText = "Hardware Monitor";
+    public bool TopBarBrandAccent = true;
+    public int TopBarBrandSize = 18;
+    public bool TopBarShowProfile = true;
+    public string TopBarProfilePrefix = "Profile · ";
+    public bool TopBarShowClock = true;
+    public int TopBarClockScale = 100;
+    public int TopBarWeatherScale = 100;
+    public bool TopBarShowGame = true;
+    public string TopBarGameStyle = "pill";
+    public int TopBarHeight = 68;
+    public int TopBarPadding = 24;
+    public bool TopBarBackground = true;
+    public int TopBarBackgroundAlpha = 70;
+    public bool TopBarBorder = true;
     public bool BatteryEnabled;
     public bool WeatherEnabled = true;
     public bool ScreensaverEnabled = true;
@@ -261,6 +278,23 @@ public sealed class LayoutModel
         ClockStyle = "classic";
         WeatherStyle = "inline";
         BatteryStyle = "icon";
+        UiLanguage = "auto";
+        TopBarShowBrand = true;
+        TopBarBrandText = "Hardware Monitor";
+        TopBarBrandAccent = true;
+        TopBarBrandSize = 18;
+        TopBarShowProfile = true;
+        TopBarProfilePrefix = "Profile · ";
+        TopBarShowClock = true;
+        TopBarClockScale = 100;
+        TopBarWeatherScale = 100;
+        TopBarShowGame = true;
+        TopBarGameStyle = "pill";
+        TopBarHeight = 68;
+        TopBarPadding = 24;
+        TopBarBackground = true;
+        TopBarBackgroundAlpha = 70;
+        TopBarBorder = true;
         BatteryEnabled = false;
         WeatherEnabled = true;
         ScreensaverEnabled = true;
@@ -451,6 +485,16 @@ public sealed class LayoutModel
         if (Array.IndexOf(Model.CLOCK_STYLES, ClockStyle) < 0) ClockStyle = "classic";
         if (Array.IndexOf(Model.WEATHER_STYLES, WeatherStyle) < 0) WeatherStyle = "inline";
         if (Array.IndexOf(Model.BATTERY_STYLES, BatteryStyle) < 0) BatteryStyle = "icon";
+        if (Array.IndexOf(Model.UI_LANGUAGES, UiLanguage) < 0) UiLanguage = "auto";
+        if (Array.IndexOf(Model.GAME_STYLES, TopBarGameStyle) < 0) TopBarGameStyle = "pill";
+        TopBarBrandSize = Model.ClampI(TopBarBrandSize, 10, 40);
+        TopBarClockScale = Model.ClampI(TopBarClockScale, 70, 160);
+        TopBarWeatherScale = Model.ClampI(TopBarWeatherScale, 70, 160);
+        TopBarHeight = Model.ClampI(TopBarHeight, 48, 110);
+        TopBarPadding = Model.ClampI(TopBarPadding, 8, 56);
+        TopBarBackgroundAlpha = Model.ClampI(TopBarBackgroundAlpha, 0, 100);
+        if (string.IsNullOrWhiteSpace(TopBarBrandText)) TopBarBrandText = "Hardware Monitor";
+        if (TopBarProfilePrefix == null) TopBarProfilePrefix = "";
         var baseCols = Model.PresetColors(Model.PRESETS[0]);
         for (int i = 0; i < Model.THEME_KEYS.Length; i++)
         {
@@ -576,6 +620,23 @@ public sealed class LayoutModel
         c.ClockStyle = ClockStyle;
         c.WeatherStyle = WeatherStyle;
         c.BatteryStyle = BatteryStyle;
+        c.UiLanguage = UiLanguage;
+        c.TopBarShowBrand = TopBarShowBrand;
+        c.TopBarBrandText = TopBarBrandText;
+        c.TopBarBrandAccent = TopBarBrandAccent;
+        c.TopBarBrandSize = TopBarBrandSize;
+        c.TopBarShowProfile = TopBarShowProfile;
+        c.TopBarProfilePrefix = TopBarProfilePrefix;
+        c.TopBarShowClock = TopBarShowClock;
+        c.TopBarClockScale = TopBarClockScale;
+        c.TopBarWeatherScale = TopBarWeatherScale;
+        c.TopBarShowGame = TopBarShowGame;
+        c.TopBarGameStyle = TopBarGameStyle;
+        c.TopBarHeight = TopBarHeight;
+        c.TopBarPadding = TopBarPadding;
+        c.TopBarBackground = TopBarBackground;
+        c.TopBarBackgroundAlpha = TopBarBackgroundAlpha;
+        c.TopBarBorder = TopBarBorder;
         c.BatteryEnabled = BatteryEnabled;
         c.WeatherEnabled = WeatherEnabled;
         c.ScreensaverEnabled = ScreensaverEnabled;
@@ -700,6 +761,23 @@ public sealed class LayoutModel
         l.ClockStyle = Model.JStr(o, "clockStyle", l.ClockStyle);
         l.WeatherStyle = Model.JStr(o, "weatherStyle", l.WeatherStyle);
         l.BatteryStyle = Model.JStr(o, "batteryStyle", l.BatteryStyle);
+        l.UiLanguage = Model.JStr(o, "uiLanguage", l.UiLanguage);
+        l.TopBarShowBrand = Model.JBool(o, "topBarShowBrand", l.TopBarShowBrand);
+        l.TopBarBrandText = Model.JStr(o, "topBarBrandText", l.TopBarBrandText);
+        l.TopBarBrandAccent = Model.JBool(o, "topBarBrandAccent", l.TopBarBrandAccent);
+        l.TopBarBrandSize = Model.JInt(o, "topBarBrandSize", l.TopBarBrandSize);
+        l.TopBarShowProfile = Model.JBool(o, "topBarShowProfile", l.TopBarShowProfile);
+        l.TopBarProfilePrefix = Model.JStr(o, "topBarProfilePrefix", l.TopBarProfilePrefix);
+        l.TopBarShowClock = Model.JBool(o, "topBarShowClock", l.TopBarShowClock);
+        l.TopBarClockScale = Model.JInt(o, "topBarClockScale", l.TopBarClockScale);
+        l.TopBarWeatherScale = Model.JInt(o, "topBarWeatherScale", l.TopBarWeatherScale);
+        l.TopBarShowGame = Model.JBool(o, "topBarShowGame", l.TopBarShowGame);
+        l.TopBarGameStyle = Model.JStr(o, "topBarGameStyle", l.TopBarGameStyle);
+        l.TopBarHeight = Model.JInt(o, "topBarHeight", l.TopBarHeight);
+        l.TopBarPadding = Model.JInt(o, "topBarPadding", l.TopBarPadding);
+        l.TopBarBackground = Model.JBool(o, "topBarBackground", l.TopBarBackground);
+        l.TopBarBackgroundAlpha = Model.JInt(o, "topBarBackgroundAlpha", l.TopBarBackgroundAlpha);
+        l.TopBarBorder = Model.JBool(o, "topBarBorder", l.TopBarBorder);
         l.BatteryEnabled = Model.JBool(o, "batteryEnabled", l.BatteryEnabled);
         l.WeatherEnabled = Model.JBool(o, "weatherEnabled", l.WeatherEnabled);
         l.ScreensaverEnabled = Model.JBool(o, "screensaverEnabled", l.ScreensaverEnabled);
@@ -767,6 +845,23 @@ public sealed class LayoutModel
         o["clockStyle"] = ClockStyle ?? "";
         o["weatherStyle"] = WeatherStyle ?? "";
         o["batteryStyle"] = BatteryStyle ?? "";
+        o["uiLanguage"] = UiLanguage ?? "auto";
+        o["topBarShowBrand"] = TopBarShowBrand;
+        o["topBarBrandText"] = TopBarBrandText ?? "";
+        o["topBarBrandAccent"] = TopBarBrandAccent;
+        o["topBarBrandSize"] = TopBarBrandSize;
+        o["topBarShowProfile"] = TopBarShowProfile;
+        o["topBarProfilePrefix"] = TopBarProfilePrefix ?? "";
+        o["topBarShowClock"] = TopBarShowClock;
+        o["topBarClockScale"] = TopBarClockScale;
+        o["topBarWeatherScale"] = TopBarWeatherScale;
+        o["topBarShowGame"] = TopBarShowGame;
+        o["topBarGameStyle"] = TopBarGameStyle ?? "pill";
+        o["topBarHeight"] = TopBarHeight;
+        o["topBarPadding"] = TopBarPadding;
+        o["topBarBackground"] = TopBarBackground;
+        o["topBarBackgroundAlpha"] = TopBarBackgroundAlpha;
+        o["topBarBorder"] = TopBarBorder;
         o["batteryEnabled"] = BatteryEnabled;
         o["weatherEnabled"] = WeatherEnabled;
         o["screensaverEnabled"] = ScreensaverEnabled;
@@ -849,6 +944,10 @@ public static class Model
     public static readonly string[] WEATHER_STYLE_LABELS = { "Inline", "Compact", "Card", "Stacked", "Text only" };
     public static readonly string[] BATTERY_STYLES = { "icon", "pill", "bar", "text", "segments" };
     public static readonly string[] BATTERY_STYLE_LABELS = { "Icon", "Pill", "Bar", "Text only", "Segments" };
+    public static readonly string[] GAME_STYLES = { "pill", "outline", "text" };
+    public static readonly string[] GAME_STYLE_LABELS = { "Pill", "Outline", "Text only" };
+    public static readonly string[] UI_LANGUAGES = { "auto", "en", "fi" };
+    public static readonly string[] UI_LANGUAGE_LABELS = { "Auto (device)", "English", "Suomi" };
     public static readonly string[] DISPLAY_TYPES = { "chart", "gauge", "bar" };
     public static readonly string[] DISPLAY_TYPE_LABELS = { "Chart", "Gauge", "Bar" };
     public static readonly int[] HISTORY_MINUTES = { 0, 1, 5, 15, 60, 180, 360, 1440 };
@@ -1845,7 +1944,7 @@ public static class Model
 
     public static string WeatherText(int code)
     {
-        return code switch
+        string en = code switch
         {
             0 => "Clear sky",
             1 => "Mainly clear",
@@ -1869,5 +1968,6 @@ public static class Model
             96 or 99 => "Thunderstorm with hail",
             _ => "",
         };
+        return Loc.T(en);
     }
 }

@@ -1674,19 +1674,11 @@ public sealed class HeaderStylePreview : Control
         var bg = ctx.VR(0, 0, Width, Height);
         ctx.FillRound(bg, 10f, Palette.Bg);
         ctx.StrokeRound(bg, 10f, Theme.Alpha(Palette.Border, 0.9f), 1f);
-
-        float bw1 = ctx.VWidth("Hardware ", true, 18f);
-        ctx.Text(ctx.VR(18, 8, bw1 + 4, 36), "left", "Hardware ", 18f, true, Palette.Text);
-        ctx.Text(ctx.VR(18 + bw1, 8, 140, 36), "left", "Monitor", 18f, true, Palette.Accent);
-
         var (timeTxt, dateTxt) = ThemeExtra.ClockParts(Layout);
-        float clockLeft = HeaderDraw.DrawClock(ctx, Palette, Layout, Width, false, timeTxt, dateTxt);
-        float rightEdge = clockLeft - 18f;
-        float batteryLeft = HeaderDraw.DrawBattery(ctx, Palette, Layout, BatteryLevel, BatteryCharging, rightEdge, false);
-        if (batteryLeft < rightEdge) rightEdge = batteryLeft - 14f;
         WeatherData w = Sensors != null && Sensors.Weather != null && Sensors.Weather.Valid
             ? Sensors.Weather
             : new WeatherData { Valid = true, Temp = 21, Code = 2, Day = true, City = "Helsinki" };
-        HeaderDraw.DrawWeather(ctx, Palette, Layout, w, rightEdge, false);
+        string game = Sensors != null && !string.IsNullOrEmpty(Sensors.Game) ? Sensors.Game : "Demo Game";
+        HeaderDraw.DrawTopBar(ctx, Palette, Layout, Width, false, timeTxt, dateTxt, w, game, "Demo", BatteryLevel, BatteryCharging);
     }
 }

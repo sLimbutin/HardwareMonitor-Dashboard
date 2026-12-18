@@ -82,6 +82,19 @@ public sealed class TopBar : Control
         g.DrawString(text, f, br, x, y, Typographic());
     }
 
+    private void TextFit(Graphics g, RectangleF r, string align, string text, Font f, Color c)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (Tw(g, text, f) <= r.Width) { Text(g, r, align, text, f, c); return; }
+        int lo = 0, hi = text.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (Tw(g, text.Substring(0, mid) + "…", f) <= r.Width) lo = mid; else hi = mid - 1;
+        }
+        Text(g, r, align, lo <= 0 ? "" : text.Substring(0, lo) + "…", f, c);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
@@ -101,17 +114,17 @@ public sealed class TopBar : Control
         // EDITOR badge
         var badge = new RectangleF(16 + 148, cy - 9, 50, 18);
         FillRound(g, badge, 6, Pal.SoftChip());
-        using (Font bf = F(true, 9.0f)) Text(g, badge, "center", "EDITOR", bf, Pal.Muted);
+        using (Font bf = F(true, 9.0f)) Text(g, badge, "center", Loc.T("EDITOR"), bf, Pal.Muted);
 
         float bx = 16 + 148 + 58 + 10;
         _rDash = new RectangleF(bx, cy - 16, 92, 32);
-        DrawBtn(g, _rDash, "Dashboard", ViewKind == "dashboard");
+        DrawBtn(g, _rDash, Loc.T("Dashboard"), ViewKind == "dashboard");
         _rSettings = new RectangleF(bx + 94, cy - 16, 86, 32);
-        DrawBtn(g, _rSettings, "Settings", ViewKind == "settings");
+        DrawBtn(g, _rSettings, Loc.T("Settings"), ViewKind == "settings");
         if (ViewKind == "card")
         {
             using Font cf = F(true, 12f);
-            Text(g, new RectangleF(bx + 94 + 86 + 12, 0, 120, Height), "left", "Card Editor", cf, Pal.Accent);
+            Text(g, new RectangleF(bx + 94 + 86 + 12, 0, 140, Height), "left", Loc.T("Card Editor"), cf, Pal.Accent);
         }
 
         // Right cluster (same order as the old app: preview, sensors, host, sync status)
@@ -146,14 +159,14 @@ public sealed class TopBar : Control
         }
         if (ViewKind == "dashboard")
         {
-            float comboW = 190, comboH = 30;
+            float comboW = 210, comboH = 30;
             _rPreview = new RectangleF(right - comboW, cy - comboH / 2f, comboW, comboH);
             FillRound(g, _rPreview, Pal.InputRadius(), Pal.InputBg());
             StrokeRound(g, _rPreview, Pal.InputRadius(), Pal.InputBorder(), 1f);
-            string sel = "Auto (running game)";
+            string sel = Loc.T("Auto (running game)");
             foreach (var o in PreviewOptions) if (o.pid == PreviewPid) sel = o.label;
             using Font vf = F(false, 12f);
-            Text(g, new RectangleF(_rPreview.X + 12, _rPreview.Y, _rPreview.Width - 34, _rPreview.Height), "left", sel, vf, Pal.Text);
+            TextFit(g, new RectangleF(_rPreview.X + 12, _rPreview.Y, _rPreview.Width - 34, _rPreview.Height), "left", sel, vf, Pal.Text);
             Text(g, new RectangleF(_rPreview.Right - 24, _rPreview.Y, 16, _rPreview.Height), "center", "▾", vf, Pal.Muted);
         }
     }

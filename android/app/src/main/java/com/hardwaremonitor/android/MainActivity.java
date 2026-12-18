@@ -89,6 +89,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Loc.apply("auto");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         FrameLayout root = new FrameLayout(this);
@@ -132,7 +133,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         String cached = bridge.readCache();
         if (!cached.isEmpty()) {
             Layout l = Layout.parse(cached);
-            if (!l.cards.isEmpty() || !l.pages.isEmpty()) view.setLayout(l);
+            if (!l.cards.isEmpty() || !l.pages.isEmpty()) { Loc.apply(l.uiLanguage); view.setLayout(l); updateLinkHint(); updateConnectionPill(); }
         }
         Bitmap cachedWp = BridgeService.decodeWallpaper(bridge.readWallpaperBytes());
         if (cachedWp != null) view.setWallpaper(cachedWp);
@@ -371,6 +372,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
 
     @Override
     public void onLayout(Layout layout, long rev, boolean fromPush, String note) {
+        Loc.apply(layout.uiLanguage);
         view.setLayout(layout);
         lastRotateMs = SystemClock.uptimeMillis();
         updateLinkHint();
@@ -403,16 +405,16 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         if (dialog == null || !dialog.isShowing()) return;
         if (findBtn != null) {
             findBtn.setEnabled(true);
-            findBtn.setText("Find bridge");
+            findBtn.setText(Loc.t("Find bridge"));
         }
         if (found != null) {
             if (hostEdit != null) {
                 hostEdit.setText(found);
                 hostEdit.setSelection(hostEdit.getText().length());
             }
-            localNote = "Found " + found + ". Press Save & Connect.";
+            localNote = Loc.t("Found ") + found + Loc.t(". Press Save & Connect.");
         } else {
-            localNote = "No bridge found. Enter the address by hand.";
+            localNote = Loc.t("No bridge found. Enter the address by hand.");
         }
         updateSettingsStatus();
     }
@@ -427,11 +429,11 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         Snapshot s = view.getSnapshot();
         String h = bridge == null ? "" : bridge.host();
         if (s != null && s.connected) {
-            view.setLinkHint("Push a layout from the companion app on your PC.");
+            view.setLinkHint(Loc.t("Push a layout from the companion app on your PC."));
         } else if (h == null || h.isEmpty()) {
-            view.setLinkHint("Tap the connection pill to set the PC bridge IP address.");
+            view.setLinkHint(Loc.t("Tap the connection pill to set the PC bridge IP address."));
         } else {
-            view.setLinkHint("Connecting to " + h + "...");
+            view.setLinkHint(Loc.t("Connecting to ") + h + "...");
         }
     }
 
@@ -464,7 +466,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         card.setElevation(dp(10));
 
         TextView eyebrow = new TextView(this);
-        eyebrow.setText("FIRST STEP");
+        eyebrow.setText(Loc.t("FIRST STEP"));
         eyebrow.setTextColor(0xFF67E8F9);
         eyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         eyebrow.setTypeface(Typeface.DEFAULT_BOLD);
@@ -472,7 +474,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         card.addView(eyebrow);
 
         TextView title = new TextView(this);
-        title.setText("Set the dashboard IP address");
+        title.setText(Loc.t("Set the dashboard IP address"));
         title.setTextColor(0xFFF0FDFA);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -482,7 +484,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         card.addView(title, lp);
 
         TextView body = new TextView(this);
-        body.setText("This tablet shows live sensor data from your PC. Tap the connection pill at the top center of the screen to enter the PC bridge IP address (for example 192.168.1.50:8765).");
+        body.setText(Loc.t("This tablet shows live sensor data from your PC. Tap the connection pill at the top center of the screen to enter the PC bridge IP address (for example 192.168.1.50:8765)."));
         body.setTextColor(0xFFCBD5E1);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         body.setLineSpacing(dp(2), 1.0f);
@@ -497,9 +499,9 @@ public final class MainActivity extends Activity implements DashboardView.Listen
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(14);
         card.addView(row, lp);
-        Button setBtn = makeBtn("Set IP address", true);
+        Button setBtn = makeBtn(Loc.t("Set IP address"), true);
         row.addView(setBtn, btnLp(1f, 0));
-        Button laterBtn = makeBtn("Later", false);
+        Button laterBtn = makeBtn(Loc.t("Later"), false);
         row.addView(laterBtn, btnLp(1f, 8));
 
         setBtn.setOnClickListener(new View.OnClickListener() {
@@ -599,14 +601,14 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         root.setBackgroundColor(0x00000000);
 
         TextView title = new TextView(this);
-        title.setText("Bridge connection");
+        title.setText(Loc.t("Bridge connection"));
         title.setTextColor(0xFFF0FDFA);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         TextView lbl = new TextView(this);
-        lbl.setText("PC bridge IP address (IP:port)");
+        lbl.setText(Loc.t("PC bridge IP address (IP:port)"));
         lbl.setTextColor(0xFF9CA3AF);
         lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -641,9 +643,9 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(11);
         root.addView(row1, lp);
-        Button saveBtn = makeBtn("Save & Connect", true);
+        Button saveBtn = makeBtn(Loc.t("Save & Connect"), true);
         row1.addView(saveBtn, btnLp(1f, 0));
-        findBtn = makeBtn("Find bridge", false);
+        findBtn = makeBtn(Loc.t("Find bridge"), false);
         row1.addView(findBtn, btnLp(1f, 8));
 
         LinearLayout row2 = new LinearLayout(this);
@@ -651,9 +653,9 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(7);
         root.addView(row2, lp);
-        Button refreshBtn = makeBtn("Refresh", false);
+        Button refreshBtn = makeBtn(Loc.t("Refresh"), false);
         row2.addView(refreshBtn, btnLp(1f, 0));
-        Button closeBtn = makeBtn("Close", false);
+        Button closeBtn = makeBtn(Loc.t("Close"), false);
         row2.addView(closeBtn, btnLp(1f, 8));
 
         statusView = new TextView(this);
@@ -685,8 +687,8 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         findBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 findBtn.setEnabled(false);
-                findBtn.setText("Searching…");
-                localNote = "Searching for the bridge on the local network…";
+                findBtn.setText(Loc.t("Searching…"));
+                localNote = Loc.t("Searching for the bridge on the local network…");
                 updateSettingsStatus();
                 bridge.discoverOnce();
             }
@@ -756,13 +758,13 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         if (hostEdit == null) return;
         String h = BridgeService.normalizeHost(hostEdit.getText().toString());
         if (h.isEmpty()) {
-            localNote = "Enter the bridge address first.";
+            localNote = Loc.t("Enter the bridge address first.");
             updateSettingsStatus();
             return;
         }
         if (!h.contains(":")) h = h + ":8765";
         bridge.setHost(h);
-        localNote = "Connecting to " + h + "…";
+        localNote = Loc.t("Connecting to ") + h + "…";
         hideKeyboard(hostEdit);
         String now = bridge.host();
         if (!now.isEmpty() && !now.equals(hostEdit.getText().toString().trim())) {
@@ -782,26 +784,26 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         if (dialog == null || !dialog.isShowing() || statusView == null) return;
         StringBuilder sb = new StringBuilder();
         String h = bridge.host();
-        sb.append("Bridge: ").append(h.isEmpty() ? "searching on the local network…" : h).append('\n');
+        sb.append(Loc.t("Bridge: ")).append(h.isEmpty() ? Loc.t("searching on the local network…") : h).append('\n');
         if (bridge.isConnected()) {
-            sb.append("Connected · ").append(bridge.sensorCount()).append(" sensors · ").append(bridge.latencyMs()).append(" ms");
+            sb.append(Loc.t("Connected · ")).append(bridge.sensorCount()).append(Loc.t(" sensors")).append(" · ").append(bridge.latencyMs()).append(" ms");
             long rev = bridge.revision();
             if (rev >= 0) sb.append(" · layout rev ").append(rev);
             sb.append('\n');
         } else if (bridge.isSearching()) {
-            sb.append("Searching for the bridge…\n");
+            sb.append(Loc.t("Searching for the bridge…")).append('\n');
         } else {
-            sb.append("Not connected");
+            sb.append(Loc.t("Not connected"));
             String err = bridge.error();
             if (err != null && !err.isEmpty()) sb.append(" · ").append(err);
             sb.append('\n');
         }
         String dt = bridge.deviceText();
         if (dt != null && !dt.isEmpty()) {
-            sb.append("Tablet: ").append(dt.replace("\n", " · ")).append('\n');
+            sb.append(Loc.t("Tablet: ")).append(dt.replace("\n", " · ")).append('\n');
         }
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        sb.append("View: ").append(view.getWidth()).append(" × ").append(view.getHeight()).append(" px · ").append(dm.densityDpi).append(" dpi");
+        sb.append(Loc.t("View: ")).append(view.getWidth()).append(" × ").append(view.getHeight()).append(" px · ").append(dm.densityDpi).append(" dpi");
         statusView.setText(sb.toString());
         String n = !localNote.isEmpty() ? localNote : bridge.note();
         if (n == null) n = "";
