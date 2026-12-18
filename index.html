@@ -362,7 +362,7 @@
     <div class="container">
         <!-- Hero -->
         <header>
-            <div class="badge">v1.7.3 · Windows + Android · C# desktop + Java Android app</div>
+            <div class="badge">v1.7.4 · Windows + Android · C# desktop + Java Android app</div>
             <h1>HardwareMonitor <span>Companion</span></h1>
             <p class="subtitle">One desktop app for PC hardware monitoring: it reads your sensors, edits your dashboards, serves the Android tablet on your local network and scales itself to match the tablet screen 1:1. It has a system tray icon, closes to the tray and keeps the bridge running. No separate bridge app and no browser tab needed. The companion is written in C# (.NET 8); the tablet app is a native Java Android app.</p>
             <div class="cta-group">
@@ -370,7 +370,7 @@
                 <a href="#quickstartguide" class="btn btn-secondary">⚡ Quick Start Guide</a>
                 <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard" class="btn btn-secondary">📋 Repository</a>
             </div>
-            <p class="hero-note">HardwareMonitorCompanion-Setup.exe · HardwareMonitorAndroid-1.7.3.apk · Windows 10 / 11 64-bit · Android 7.0+ · free and open source (MIT)</p>
+            <p class="hero-note">HardwareMonitorCompanion-Setup.exe · HardwareMonitorAndroid-1.7.4.apk · Windows 10 / 11 64-bit · Android 7.0+ · free and open source (MIT)</p>
         </header>
 
         <!-- Screenshots / Gallery -->
@@ -444,15 +444,15 @@
         <!-- Features -->
         <div class="section-box">
             <h2><span>Features</span></h2>
-            <p class="section-desc">Everything the old dashboard and bridge did — now in one small native app.</p>
+            <p class="section-desc">Everything you need in one small native app.</p>
             <div class="features-grid">
                 <div class="feature-card">
                     <h3>⚙️ One companion app in C#</h3>
-                    <p>The sensor bridge, the dashboard editor and the tablet server live in the same C# (.NET 8) program, and the Android tablet app is a native Java app. The rewrite uses less CPU and memory than the old Rust version and starts in a moment.</p>
+                    <p>The sensor bridge, the dashboard editor and the tablet server live in the same C# (.NET 8) program, and the Android tablet app is a native Java app. It uses the Windows drawing APIs directly, reads sensors only when needed, and starts in a moment.</p>
                 </div>
                 <div class="feature-card">
                     <h3>🌡️ Wide sensor support</h3>
-                    <p>CPU and motherboard sensors through PawnIO, AMD GPU, NVMe / ATA SMART, AMD RAID, memory and page file, network rates, WHEA errors, weather and RTSS frame rates.</p>
+                    <p>CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs; AMD GPUs (ADL); NVIDIA GPU memory and hot-spot temperatures; GPU usage and memory for AMD, NVIDIA and Intel adapters (DXGI/PDH); motherboard Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature; DDR4/DDR5 DIMM temperatures and PMIC values; NVMe and ATA SMART data; AMD RAID; memory and page file; network rates; WHEA errors; weather and RTSS frame rates.</p>
                 </div>
                 <div class="feature-card">
                     <h3>📊 Dashboard editor</h3>
@@ -464,7 +464,7 @@
                 </div>
                 <div class="feature-card">
                     <h3>📱 Tablet sync &amp; connection pill</h3>
-                    <p>The companion serves HTTP on port 8765 and answers UDP discovery on port 48765. The Java Android tablet app finds the bridge automatically and shows a connection status pill at the top center; tap the pill to set the bridge IP, use Find bridge, or let the first-launch tutorial show you where it is. The shared wallpaper is served from <span class="inline-code">/api/v1/wallpaper</span> and cached on the tablet. Download <span class="inline-code">HardwareMonitorAndroid-1.7.3.apk</span> from the releases page (Android 7.0+).</p>
+                    <p>The companion serves HTTP on port 8765 and answers UDP discovery on port 48765. The Java Android tablet app finds the bridge automatically and shows a connection status pill at the top center; tap the pill to set the bridge IP, use Find bridge, or let the first-launch tutorial show you where it is. The shared wallpaper is served from <span class="inline-code">/api/v1/wallpaper</span> and cached on the tablet. Download <span class="inline-code">HardwareMonitorAndroid-1.7.4.apk</span> from the releases page (Android 7.0+).</p>
                 </div>
                 <div class="feature-card">
                     <h3>📲 Tablet detection &amp; 1:1 match</h3>
@@ -495,12 +495,12 @@
             <ol>
                 <li><span>Download <strong>HardwareMonitorCompanion-Setup.exe</strong> from the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a>.</span></li>
                 <li><span>Run the installer and allow administrator rights. The app needs them for PawnIO hardware access.</span></li>
-                <li><span>Keep the default options and click <strong>Install</strong>. The installer stops the old sensor app, so the companion can use port 8765.</span></li>
+                <li><span>Keep the default options and click <strong>Install</strong>. The installer frees port 8765 for the companion.</span></li>
                 <li><span>Start <strong>Hardware Monitor Companion</strong>. Open <strong>Settings → Connection</strong> to see the tablet address (for example <span class="inline-code">192.168.1.50:8765</span>). Closing the window hides the app to the tray.</span></li>
-                <li><span>Build your dashboard in the editor and pick a theme preset from the dropdown, or choose a custom wallpaper image in Settings → Appearance. On the tablet, install <strong>HardwareMonitorAndroid-1.7.3.apk</strong> from the releases page. On first launch a short tutorial points to the <strong>connection pill</strong> at the top center of the screen. Tap the pill to set the PC bridge IP address (for example <span class="inline-code">192.168.1.50:8765</span>) or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network.</span></li>
+                <li><span>Build your dashboard in the editor and pick a theme preset from the dropdown, or choose a custom wallpaper image in Settings → Appearance. On the tablet, install <strong>HardwareMonitorAndroid-1.7.4.apk</strong> from the releases page. On first launch a short tutorial points to the <strong>connection pill</strong> at the top center of the screen. Tap the pill to set the PC bridge IP address (for example <span class="inline-code">192.168.1.50:8765</span>) or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network.</span></li>
                 <li><span>Open the tablet app: it reports its model and screen, and the companion matches the layout resolution to the tablet and scales its window to the tablet shape. Closing the PC window keeps the app in the tray.</span></li>
             </ol>
-            <p class="note">The old single-file browser dashboard (<span class="inline-code">Dashboard.html</span>) is retired in v1.0. The companion app and the Java Android tablet app replace the browser dashboard, the Windows bridge app, the layout editor and the old tablet app.</p>
+            <p class="note">The companion app includes the sensor bridge and dashboard editor. The Android tablet app shows the same dashboard on your local network.</p>
         </div>
 
         <!-- Ports and data -->
