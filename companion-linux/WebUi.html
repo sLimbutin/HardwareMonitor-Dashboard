@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware Monitor · Linux Companion</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Cpath d='M6 18h5l3-8 4 14 3-6h5' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b1020; --card: #121a2e; --card-sub: #1a2440; --accent: #38bdf8;
+    --text: #f8fafc; --muted: #94a3b8; --border: #243150;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    background-image: radial-gradient(1100px 500px at 10% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+  }
+  button, input, textarea { font: inherit; }
+  .topbar {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 18px;
+    padding: 14px 24px; background: color-mix(in srgb, var(--bg) 86%, transparent);
+    border-bottom: 1px solid var(--border); backdrop-filter: blur(12px); flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2px; }
+  .brand-badge {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--accent), #818cf8); color: #06121f; font-weight: 900;
+  }
+  .brand small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 4px; }
+  .tab-btn {
+    background: transparent; color: var(--muted); border: 0; border-radius: 7px; padding: 7px 14px;
+    cursor: pointer; font-weight: 600; font-size: 13px;
+  }
+  .tab-btn.active { background: var(--accent); color: #06121f; }
+  .top-status { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 10px #f59e0b; }
+  .dot.ok { background: #34d399; box-shadow: 0 0 10px #34d399; }
+  .dot.bad { background: #fb7185; box-shadow: 0 0 10px #fb7185; }
+  .pill { border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; background: var(--card); }
+  main { max-width: 1500px; margin: 0 auto; padding: 22px 24px 48px; }
+  section { display: none; }
+  section.active { display: block; }
+  .hero {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 18px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 14px;
+    background: color-mix(in srgb, var(--card) 82%, transparent);
+  }
+  .hero .brand-title { font-size: 20px; font-weight: 800; color: var(--accent); }
+  .hero .clock { font-size: 18px; font-weight: 700; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .hero .weather { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: dense; gap: 14px; }
+  .card {
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    border: 1px solid var(--border); border-radius: 16px; padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+  }
+  .card-title { font-size: 14px; font-weight: 700; letter-spacing: .2px; color: var(--text); }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .chart-box {
+    background: color-mix(in srgb, var(--card-sub) 88%, transparent); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 12px; min-width: 0;
+  }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .chart-name { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .chart-val { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chart-val.sm { font-size: 15px; }
+  .spark { width: 100%; height: 62px; display: block; margin-top: 6px; overflow: visible; }
+  .procs { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 7px; display: grid; gap: 4px; }
+  .proc-row { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); line-height: 1.2; }
+  .proc-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proc-row span:last-child { font-variant-numeric: tabular-nums; color: var(--text); }
+  .sensors-inline { display: grid; gap: 7px; }
+  .sensor-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    padding: 7px 10px; border-radius: 9px; background: color-mix(in srgb, var(--card-sub) 58%, transparent);
+  }
+  .sensor-row .label { color: var(--muted); font-size: 12.5px; }
+  .sensor-row .value { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .sensor-row .value.missing { color: var(--muted); font-weight: 500; }
+  .editor-wrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .55fr); gap: 16px; }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+  .panel h2 { margin: 0 0 6px; font-size: 16px; }
+  .panel p { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--card-sub); color: var(--text);
+    border-radius: 9px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #06121f; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  textarea#layoutText {
+    width: 100%; min-height: 540px; resize: vertical; background: #060b16; color: #dbeafe;
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 12px; line-height: 1.5; tab-size: 2;
+  }
+  .msg { margin-top: 9px; font-size: 12.5px; min-height: 18px; color: var(--muted); }
+  .msg.ok { color: #34d399; }
+  .msg.err { color: #fb7185; }
+  .help-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .help-list code { color: var(--text); background: var(--card-sub); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+  .sensor-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .sensor-toolbar input {
+    flex: 1; min-width: 220px; background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+  }
+  .sensor-table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: auto; max-height: 68vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+  th { position: sticky; top: 0; background: var(--card-sub); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
+  .copy-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
+  .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  .empty { color: var(--muted); padding: 18px; font-size: 13px; }
+  @media (max-width: 900px) {
+    .editor-wrap { grid-template-columns: 1fr; }
+    .card { grid-column: span 12 !important; }
+    main { padding: 14px 12px 36px; }
+    .topbar { padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-badge">H</div>
+    <div>Hardware Monitor <small>Linux Companion · v__VERSION__</small></div>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+    <button class="tab-btn" data-tab="layout">Layout</button>
+    <button class="tab-btn" data-tab="sensors">Sensors</button>
+  </nav>
+  <div class="top-status">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">Connecting…</span>
+    <span class="pill" id="sensorCount">0 sensors</span>
+  </div>
+</header>
+
+<main>
+  <section id="tab-dashboard" class="active">
+    <div class="hero">
+      <div class="brand-title" id="heroBrand">Hardware Monitor</div>
+      <div class="weather" id="heroWeather"></div>
+      <div class="clock" id="heroClock">--:--:--</div>
+    </div>
+    <div class="grid" id="dashGrid"></div>
+  </section>
+
+  <section id="tab-layout">
+    <div class="editor-wrap">
+      <div class="panel">
+        <h2>Layout JSON</h2>
+        <p>Edit the dashboard layout here. <strong>Save &amp; sync</strong> stores it on the PC and the Android tablet picks it up on its next poll. The format is the same <code>hardware-monitor-layout.json</code> file as the Windows companion.</p>
+        <textarea id="layoutText" spellcheck="false" aria-label="Layout JSON"></textarea>
+        <div class="btn-row">
+          <button class="btn primary" id="btnSave">Save &amp; sync</button>
+          <button class="btn" id="btnReload">Reload from PC</button>
+          <button class="btn" id="btnTemplate">Load Linux template</button>
+          <button class="btn" id="btnDownload">Download JSON</button>
+        </div>
+        <div class="msg" id="layoutMsg"></div>
+      </div>
+      <div class="panel">
+        <h2>How it works</h2>
+        <ul class="help-list">
+          <li>Open <code>Sensors</code> to see all live sensor IDs. Use an ID in a chart <code>sensorId</code> or sensor <code>sensorId</code>.</li>
+          <li>Card positions use a 12-column grid: <code>colSpan</code> is 1–12 and <code>rowSpan</code> sets the card height.</li>
+          <li>Charts can show top processes with <code>topProcesses</code> = <code>cpu</code>, <code>ram</code> or <code>gpu</code>, and <code>topProcessFontSize</code> from 50 to 200.</li>
+          <li>The tablet address is shown in the terminal where the companion runs. UDP discovery answers on port 48765.</li>
+          <li>If no layout was saved before, the Linux default template is used automatically.</li>
+          <li>Use <code>--layout file.json</code> on the command line to import a layout at start.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-sensors">
+    <div class="sensor-toolbar">
+      <input id="sensorSearch" type="search" placeholder="Search sensors by name, group or ID…" aria-label="Search sensors">
+      <span class="pill" id="sensorCount2">0 sensors</span>
+    </div>
+    <div class="sensor-table-wrap">
+      <table>
+        <thead><tr><th>Group</th><th>Sensor</th><th>Value</th><th>Unit</th><th>ID</th><th></th></tr></thead>
+        <tbody id="sensorBody"><tr><td colspan="6" class="empty">Waiting for sensor data…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const DEFAULT_LAYOUT = __DEFAULT_LAYOUT__;
+const VERSION = "__VERSION__";
+
+let currentLayout = DEFAULT_LAYOUT;
+let snap = null;
+let history = {};
+let knownRev = -1;
+let layoutDirty = false;
+let layoutLoaded = false;
+let lastSensorsFetchFailed = false;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function sensorMap() {
+  const map = new Map();
+  if (snap && Array.isArray(snap.sensors)) {
+    for (const row of snap.sensors) if (Array.isArray(row) && row.length >= 5) map.set(row[0], { id: row[0], group: row[1], name: row[2], unit: row[3], value: Number(row[4]) });
+  }
+  return map;
+}
+
+function convertRaw(value, unit, convert) {
+  if (!Number.isFinite(value)) return NaN;
+  const u = String(unit || "").toLowerCase();
+  switch (convert || "none") {
+    case "mhz_to_ghz": return u.includes("ghz") ? value : (u.includes("mhz") ? value / 1000 : (value > 1000 ? value / 1000 : value));
+    case "ghz_to_mhz": return u.includes("mhz") ? value : (u.includes("ghz") ? value * 1000 : (value < 100 ? value * 1000 : value));
+    case "c_to_f": return value * 9 / 5 + 32;
+    case "f_to_c": return (value - 32) * 5 / 9;
+    case "mb_to_gb": return value / 1024;
+    case "bytes_to_mb": return value / 1048576;
+    case "bytes_to_gb": return value / 1073741824;
+    default: return value;
+  }
+}
+
+function fmtNumber(v, decimals) {
+  if (!Number.isFinite(v)) return "--";
+  const d = Math.max(0, Math.min(6, Number.isFinite(decimals) ? decimals : 1));
+  return v.toFixed(d);
+}
+
+function formatValue(rawSensor, convert, decimals) {
+  if (!rawSensor || !Number.isFinite(rawSensor.value)) return { text: "--", missing: true };
+  const c = convert || "none";
+  const v = convertRaw(rawSensor.value, rawSensor.unit, c);
+  const d = decimals == null ? 1 : decimals;
+  let unit = rawSensor.unit || "";
+  switch (c) {
+    case "mhz_to_ghz": unit = "GHz"; break;
+    case "ghz_to_mhz": unit = "MHz"; break;
+    case "c_to_f": unit = "°F"; break;
+    case "f_to_c": unit = "°C"; break;
+    case "mb_to_gb": case "bytes_to_gb": unit = "GB"; break;
+    case "bytes_to_mb": unit = "MB"; break;
+    case "percent": unit = "%"; break;
+    case "volts": unit = "V"; break;
+    case "watts": unit = "W"; break;
+    case "rpm": unit = "RPM"; break;
+  }
+  return { text: (fmtNumber(v, d) + (unit ? " " + unit : "")).trim(), missing: false };
+}
+
+function applyTheme(layout) {
+  const theme = (layout && layout.theme) || {};
+  const root = document.documentElement.style;
+  for (const key of ["--bg", "--card", "--card-sub", "--accent", "--text", "--muted", "--border"]) {
+    if (theme[key]) root.setProperty(key, theme[key]);
+  }
+  $("heroBrand").textContent = (layout && layout.topBarBrandText) || "Hardware Monitor";
+  $("heroBrand").style.display = layout && layout.topBarShowBrand === false ? "none" : "";
+}
+
+function layoutCards(layout) {
+  if (!layout) return [];
+  const cards = Array.isArray(layout.config) ? layout.config : (Array.isArray(layout.cards) ? layout.cards : []);
+  if (Array.isArray(layout.pages) && layout.pages.length > 1) {
+    const page = layout.defaultPageId || layout.pages[0].id;
+    return cards.filter(c => !c.pageId || c.pageId === page);
+  }
+  return cards;
+}
+
+function renderDashboard() {
+  const cards = layoutCards(currentLayout);
+  const grid = $("dashGrid");
+  const map = sensorMap();
+  if (!cards.length) {
+    grid.innerHTML = '<div class="empty">No cards in this layout. Open the Layout tab to paste or edit layout JSON.</div>';
+    return;
+  }
+  let html = "";
+  for (const card of cards) {
+    const col = Math.max(1, Math.min(12, Number(card.colSpan) || 6));
+    const rowH = Math.max(120, (Number(card.rowSpan) || 6) * 34);
+    html += `<article class="card" style="grid-column: span ${col}; min-height: ${rowH}px">`;
+    html += `<div class="card-title">${esc(card.title || "Card")}</div>`;
+    const charts = Array.isArray(card.charts) ? card.charts : [];
+    if (charts.length) {
+      html += '<div class="charts">';
+      for (const ch of charts) html += renderChart(ch, map);
+      html += '</div>';
+    }
+    const sensors = Array.isArray(card.sensors) ? card.sensors : [];
+    if (sensors.length) {
+      html += '<div class="sensors-inline">';
+      for (const s of sensors) {
+        const f = formatValue(map.get(s.sensorId), s.convert, s.decimals);
+        html += `<div class="sensor-row"><span class="label">${esc(s.label || "Sensor")}</span><span class="value ${f.missing ? "missing" : ""}">${esc(f.text)}</span></div>`;
+      }
+      html += '</div>';
+    }
+    if (!charts.length && !sensors.length) html += '<div class="empty">Empty card</div>';
+    html += '</article>';
+  }
+  grid.innerHTML = html;
+  drawSparklines();
+}
+
+function renderChart(ch, map) {
+  const sensor = map.get(ch.sensorId);
+  const fmt = formatValue(sensor, ch.convert, ch.decimals);
+  const hist = history[ch.id || ch.sensorId] || [];
+  const color = ch.color || "var(--accent)";
+  let procHtml = "";
+  const kind = ch.topProcesses || "";
+  if (kind && snap && snap.procs && Array.isArray(snap.procs[kind]) && snap.procs[kind].length) {
+    const pct = Math.max(50, Math.min(200, Number(ch.topProcessFontSize) || 100));
+    const px = Math.max(7, Math.min(26, 10.5 * pct / 100));
+    const isRam = kind === "ram";
+    procHtml = `<div class="procs" style="font-size:${px.toFixed(1)}px">` + snap.procs[kind].slice(0, 5).map(p => {
+      const name = esc(Array.isArray(p) ? p[0] : (p && p.name));
+      const val = Number(Array.isArray(p) ? p[1] : (p && p.value));
+      const vt = Number.isFinite(val) ? (isRam ? Math.round(val) + " MB" : val.toFixed(1) + " %") : "--";
+      return `<div class="proc-row"><span>${name}</span><span>${vt}</span></div>`;
+    }).join("") + "</div>";
+  }
+  return `<div class="chart-box">
+    <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
+    <svg class="spark" data-chart="${esc(ch.id || ch.sensorId)}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg>
+    ${procHtml}
+  </div>`;
+}
+
+function recordHistory() {
+  if (!snap || !Array.isArray(snap.sensors)) return;
+  const map = sensorMap();
+  const maxPts = Math.max(10, Math.min(240, Number(currentLayout && currentLayout.chartMaxPoints) || 60));
+  const cards = layoutCards(currentLayout);
+  for (const card of cards) {
+    for (const ch of (card.charts || [])) {
+      const key = ch.id || ch.sensorId;
+      if (!key) continue;
+      const s = map.get(ch.sensorId);
+      const v = s ? convertRaw(s.value, s.unit, ch.convert) : NaN;
+      if (!Number.isFinite(v)) continue;
+      if (!history[key]) history[key] = [];
+      const arr = history[key];
+      arr.push(v);
+      while (arr.length > maxPts) arr.shift();
+    }
+  }
+}
+
+function drawSparklines() {
+  const nodes = document.querySelectorAll("svg.spark");
+  for (const svg of nodes) {
+    const key = svg.getAttribute("data-chart");
+    const arr = history[key] || [];
+    if (arr.length < 2) { svg.innerHTML = ""; continue; }
+    let min = Math.min(...arr), max = Math.max(...arr);
+    if (max - min < 1e-9) { max = min + 1; min = min - 1; }
+    const pad = (max - min) * 0.12;
+    min -= pad; max += pad;
+    const pts = arr.map((v, i) => {
+      const x = arr.length === 1 ? 0 : i / (arr.length - 1) * 100;
+      const y = 30 - ((v - min) / (max - min)) * 28 - 1;
+      return [x, y];
+    });
+    const line = pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+    const fill = `0,30 ${line} 100,30`;
+    const card = svg.closest(".chart-box");
+    const idx = Array.from(svg.closest(".charts")?.children || []).indexOf(card);
+    const cardData = layoutCards(currentLayout).flatMap(c => c.charts || []).find(c => (c.id || c.sensorId) === key);
+    const color = (cardData && cardData.color) || "var(--accent)";
+    svg.innerHTML = `<polygon points="${fill}" fill="${esc(color)}" opacity="0.13"></polygon>
+      <polyline points="${line}" fill="none" stroke="${esc(color)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>`;
+  }
+}
+
+function renderSensorsTable() {
+  const map = sensorMap();
+  const query = ($("sensorSearch").value || "").trim().toLowerCase();
+  const rows = Array.from(map.values()).filter(s => !query || (s.group + " " + s.name + " " + s.id).toLowerCase().includes(query));
+  const body = $("sensorBody");
+  if (!snap || !snap.ok) {
+    body.innerHTML = `<tr><td colspan="6" class="empty">${esc((snap && snap.error) || "Waiting for sensor data…")}</td></tr>`;
+    return;
+  }
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="6" class="empty">No sensors match the search.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(s => `<tr>
+    <td>${esc(s.group)}</td><td>${esc(s.name)}</td>
+    <td class="num">${esc(fmtNumber(s.value, 2))}</td><td>${esc(s.unit)}</td>
+    <td><code>${esc(s.id)}</code></td>
+    <td><button class="copy-btn" data-copy="${esc(s.id)}">Copy</button></td>
+  </tr>`).join("");
+}
+
+function updateClock() {
+  const now = new Date();
+  const fmt = currentLayout && currentLayout.clockTimeFormat;
+  let text;
+  if (fmt === "12" || fmt === "12s") {
+    text = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "12s" ? "2-digit" : undefined, hour12: true });
+  } else {
+    text = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "24s" ? "2-digit" : undefined, hour12: false });
+  }
+  $("heroClock").textContent = text;
+  $("heroClock").style.display = currentLayout && currentLayout.topBarShowClock === false ? "none" : "";
+}
+
+function renderHeroWeather() {
+  const el = $("heroWeather");
+  const w = snap && snap.weather;
+  if (!w || currentLayout && currentLayout.weatherEnabled === false) { el.textContent = ""; return; }
+  const parts = [];
+  if (Number.isFinite(w.t)) parts.push(w.t.toFixed(1) + " °C");
+  if (w.city) parts.push(w.city);
+  el.textContent = parts.join(" · ");
+}
+
+async function pollSensors() {
+  try {
+    const res = await fetch("/api/v1/sensors", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    snap = await res.json();
+    lastSensorsFetchFailed = false;
+    const ok = !!snap.ok;
+    $("statusDot").className = "dot " + (ok ? "ok" : "bad");
+    $("statusText").textContent = ok ? "Live" : (snap.error || "Sensor engine not ready");
+    const count = ok && Array.isArray(snap.sensors) ? snap.sensors.length : 0;
+    $("sensorCount").textContent = count + " sensor" + (count === 1 ? "" : "s");
+    $("sensorCount2").textContent = count + " sensor" + (count === 1 ? "" : "s");
+    recordHistory();
+    if ($("tab-dashboard").classList.contains("active")) { renderDashboard(); renderHeroWeather(); }
+    if ($("tab-sensors").classList.contains("active")) renderSensorsTable();
+  } catch (e) {
+    lastSensorsFetchFailed = true;
+    $("statusDot").className = "dot bad";
+    $("statusText").textContent = "Bridge not reachable";
+  }
+}
+
+async function pollEditor(forceTextarea = false) {
+  try {
+    const res = await fetch("/api/v1/editor/state?rev=" + knownRev, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.ok) return;
+    if (typeof data.rev === "number") knownRev = data.rev;
+    if (data.layout) {
+      currentLayout = data.layout;
+      layoutLoaded = true;
+      applyTheme(currentLayout);
+      renderDashboard();
+      if (!layoutDirty) {
+        $("layoutText").value = JSON.stringify(currentLayout, null, 2);
+      }
+    } else if (!layoutLoaded && data.rev >= 0) {
+      layoutLoaded = true;
+      currentLayout = DEFAULT_LAYOUT;
+      applyTheme(currentLayout);
+      renderDashboard();
+      if ($("layoutText").value.trim() === "") $("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);
+    }
+  } catch (e) { /* keep trying */ }
+}
+
+async function saveLayout() {
+  const msg = $("layoutMsg");
+  let obj;
+  try { obj = JSON.parse($("layoutText").value); }
+  catch (e) { msg.className = "msg err"; msg.textContent = "Invalid JSON: " + e.message; return; }
+  if (!obj || Array.isArray(obj) || (!Array.isArray(obj.config) && !Array.isArray(obj.cards) && !obj.theme)) {
+    msg.className = "msg err"; msg.textContent = "Layout must be a JSON object with config and theme."; return;
+  }
+  const btn = $("btnSave");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/v1/layout/state", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj, null, 2)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || "HTTP " + res.status);
+    layoutDirty = false;
+    currentLayout = obj;
+    applyTheme(currentLayout);
+    renderDashboard();
+    knownRev = -1;
+    await pollEditor(true);
+    msg.className = "msg ok";
+    msg.textContent = "Saved. The tablet picks up the new layout automatically.";
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = "Save failed: " + e.message;
+  } finally { btn.disabled = false; }
+}
+
+function setMsg(text, kind) {
+  const msg = $("layoutMsg");
+  msg.className = "msg" + (kind ? " " + kind : "");
+  msg.textContent = text || "";
+}
+
+$("btnSave").addEventListener("click", saveLayout);
+$("btnReload").addEventListener("click", async () => {
+  layoutDirty = false;
+  knownRev = -1;
+  await pollEditor(true);
+  setMsg("Loaded the current layout from the PC.", "ok");
+});
+$("btnTemplate").addEventListener("click", () => {
+  $("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);
+  layoutDirty = true;
+  setMsg("Linux template loaded into the editor. Click Save & sync to use it.", "");
+});
+$("btnDownload").addEventListener("click", () => {
+  const blob = new Blob([$("layoutText").value], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "hardware-monitor-layout-linux.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$("layoutText").addEventListener("input", () => { layoutDirty = true; setMsg("Unsaved changes. Click Save & sync to store them.", ""); });
+$("sensorSearch").addEventListener("input", renderSensorsTable);
+$("sensorBody").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-copy]");
+  if (!btn) return;
+  const text = btn.getAttribute("data-copy");
+  try {
+    await navigator.clipboard.writeText(text);
+    const old = btn.textContent; btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = old; }, 900);
+  } catch (err) {
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+  }
+});
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + btn.dataset.tab));
+    if (btn.dataset.tab === "sensors") renderSensorsTable();
+    if (btn.dataset.tab === "dashboard") { renderDashboard(); renderHeroWeather(); }
+  });
+});
+
+applyTheme(currentLayout);
+$("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);
+renderDashboard();
+updateClock();
+setInterval(updateClock, 1000);
+pollSensors();
+pollEditor(true);
+setInterval(pollSensors, 1000);
+setInterval(() => pollEditor(false), 2500);
+</script>
+</body>
+</html>

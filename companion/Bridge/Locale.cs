@@ -10,24 +10,27 @@ public static class Locale
 
     public static string PcLocaleName()
     {
-        try
+        if (OperatingSystem.IsWindows())
         {
-            char[] buf = new char[85];
-            int n = GetUserDefaultLocaleName(buf, buf.Length);
-            if (n > 1)
+            try
             {
-                int end = Array.IndexOf(buf, '\0');
-                if (end < 0) end = buf.Length;
-                if (end > 0)
+                char[] buf = new char[85];
+                int n = GetUserDefaultLocaleName(buf, buf.Length);
+                if (n > 1)
                 {
-                    string s = new string(buf, 0, end);
-                    if (!string.IsNullOrEmpty(s)) return s;
+                    int end = Array.IndexOf(buf, '\0');
+                    if (end < 0) end = buf.Length;
+                    if (end > 0)
+                    {
+                        string s = new string(buf, 0, end);
+                        if (!string.IsNullOrEmpty(s)) return s;
+                    }
                 }
             }
-        }
-        catch
-        {
-            // fall through to environment variables
+            catch
+            {
+                // fall through to environment variables
+            }
         }
         foreach (string key in new[] { "LANG", "LC_ALL", "LC_MESSAGES" })
         {

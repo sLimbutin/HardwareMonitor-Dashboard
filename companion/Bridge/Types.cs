@@ -80,4 +80,58 @@ public sealed class TopProcessSnapshot
         "gpu" => Gpu,
         _ => null,
     };
+
+    public static TopProcessSnapshot Demo()
+    {
+        return new TopProcessSnapshot
+        {
+            Cpu = new List<TopProcessItem>
+            {
+                new() { Name = "chrome", Value = 18.4 },
+                new() { Name = "HardwareMonitorCompanion", Value = 6.2 },
+                new() { Name = "explorer", Value = 2.1 },
+                new() { Name = "Discord", Value = 1.4 },
+                new() { Name = "steam", Value = 0.8 },
+            },
+            Ram = new List<TopProcessItem>
+            {
+                new() { Name = "chrome", Value = 1840.0 },
+                new() { Name = "explorer", Value = 420.0 },
+                new() { Name = "Discord", Value = 380.0 },
+                new() { Name = "steam", Value = 310.0 },
+                new() { Name = "HardwareMonitorCompanion", Value = 120.0 },
+            },
+            Gpu = new List<TopProcessItem>
+            {
+                new() { Name = "chrome", Value = 22.5 },
+                new() { Name = "dwm", Value = 8.1 },
+                new() { Name = "explorer", Value = 2.4 },
+                new() { Name = "Discord", Value = 1.2 },
+                new() { Name = "steam", Value = 0.6 },
+            },
+        };
+    }
+}
+
+/// Frame-rate sample. RTSS is Windows-only; other platforms return an inactive sample.
+public sealed class RtssSample
+{
+    public bool RtssRunning;
+    public bool Active;
+    public string App = "";
+    public double Fps;
+    public double FrameTimeMs;
+    public double Low1Fps;
+    public List<string> Apps = new();
+
+    public RtssSample Clone() => new()
+    {
+        RtssRunning = RtssRunning,
+        Active = Active,
+        App = App,
+        Fps = Fps,
+        FrameTimeMs = FrameTimeMs,
+        Low1Fps = Low1Fps,
+        Apps = new List<string>(Apps),
+    };
 }

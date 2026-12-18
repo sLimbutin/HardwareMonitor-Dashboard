@@ -62,8 +62,13 @@ public sealed class BridgeServer
     private string _deviceJson = "";
     private readonly string _dataDir;
     private readonly bool _demo;
+    private readonly Func<ISensorProvider> _providerFactory;
+    private volatile ISensorProvider _provider;
     public string DemoGame = "";
     private volatile string _wallpaperPath = "";
+
+    /// <summary>Optional HTML page served at GET / (used by the Linux companion web dashboard).</summary>
+    public string WebUiHtml { get; set; } = "";
 
     /// <summary>Path to the shared wallpaper JPEG that tablets fetch through /api/v1/wallpaper.</summary>
     public string WallpaperPath { get => _wallpaperPath; set => _wallpaperPath = value ?? ""; }
@@ -100,15 +105,24 @@ public sealed class BridgeServer
 
     public static string BridgeDataDirDefault()
     {
-        string d = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        if (!string.IsNullOrEmpty(d)) return Path.Combine(d, "HardwareMonitorBridge");
+        if (OperatingSystem.IsWindows())
+        {
+            string d = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (!string.IsNullOrEmpty(d)) return Path.Combine(d, "HardwareMonitorBridge");
+            return "HardwareMonitorBridge";
+        }
+        string xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        if (!string.IsNullOrEmpty(xdg)) return Path.Combine(xdg, "HardwareMonitorBridge");
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(home)) return Path.Combine(home, ".local", "share", "HardwareMonitorBridge");
         return "HardwareMonitorBridge";
     }
 
-    public BridgeServer(string dataDir, bool demo)
+    public BridgeServer(string dataDir, bool demo, Func<ISensorProvider> providerFactory = null)
     {
         _dataDir = dataDir;
         _demo = demo;
+        _providerFactory = providerFactory ?? SensorProviderFactory.Create;
         try { Directory.CreateDirectory(dataDir); } catch { }
         try
         {
@@ -267,11 +281,32 @@ public sealed class BridgeServer
         {
             try { if (t != Thread.CurrentThread) t.Join(2500); } catch { }
         }
+        ISensorProvider provider = _provider;
+        _provider = null;
+        try { provider?.Dispose(); } catch { }
     }
 
     public string StatusText() => StatusTextOf(Current());
     public string ErrorText() => ErrorTextOf();
     public string RootText() => RootTextOf(Current());
+
+    /// <summary>Replaces the current layout state (used by the Linux companion).</summary>
+    public bool ImportLayout(string layoutJson)
+    {
+        var r = HandleStateUpload(layoutJson);
+        return r.ok;
+    }
+
+    /// <summary>Stores a default layout when no layout has been saved yet.</summary>
+    public void SeedLayoutIfEmpty(string layoutJson)
+    {
+        if (string.IsNullOrWhiteSpace(layoutJson)) return;
+        lock (_layoutLock)
+        {
+            if (!string.IsNullOrEmpty(_layout.TabletLayoutJson)) return;
+        }
+        HandleStateUpload(layoutJson);
+    }
 
     private string ErrorTextOf()
     {
@@ -410,7 +445,7 @@ public sealed class BridgeServer
             _discovery.Client.ReceiveTimeout = 400;
         }
         catch { return; }
-        string host = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? "";
+        string host = Environment.MachineName ?? "";
         while (_running)
         {
             try
@@ -439,15 +474,9 @@ public sealed class BridgeServer
 
     private void RefreshLoop()
     {
-        SensorEngine engine = null;
-        try { engine = new SensorEngine(); } catch { }
-        TopProcessReader topProcesses = null;
-        try
-        {
-            var gpuLuid = engine != null ? engine.GpuLuid() : (false, 0u, 0u);
-            topProcesses = new TopProcessReader(gpuLuid.Item1, gpuLuid.Item2, gpuLuid.Item3);
-        }
-        catch { }
+        ISensorProvider provider = null;
+        try { provider = _providerFactory != null ? _providerFactory() : null; } catch { provider = null; }
+        _provider = provider;
         while (_running)
         {
             var t0 = Environment.TickCount64;
@@ -459,15 +488,15 @@ public sealed class BridgeServer
                 ok = true;
                 lock (_engineErrorLock) _engineError = "";
             }
-            else if (engine != null)
+            else if (provider != null)
             {
-                ok = engine.Read(sink);
-                lock (_engineErrorLock) _engineError = engine.EngineError;
+                ok = provider.Read(sink);
+                lock (_engineErrorLock) _engineError = provider.EngineError ?? "";
             }
             else
             {
                 ok = false;
-                lock (_engineErrorLock) _engineError = "Sensor engine unavailable";
+                lock (_engineErrorLock) _engineError = "Sensor provider unavailable";
             }
             lock (_catalogLock)
             {
@@ -486,30 +515,30 @@ public sealed class BridgeServer
                     }
                 }
             }
-            RtssSample rtss = engine != null ? engine.Rtss() : new RtssSample();
-            string game = _demo || engine == null
+            RtssSample rtss = provider != null ? (provider.Rtss() ?? new RtssSample()) : new RtssSample();
+            string game = _demo || provider == null
                 ? (!string.IsNullOrEmpty(DemoGame) ? DemoGame : (Environment.GetEnvironmentVariable("HWMON_DEMO_GAME") ?? ""))
-                : engine.ActiveGame();
+                : provider.ActiveGame();
             string lang = Locale.PcLocaleName();
             WeatherInfo weather = _weather.Current();
-            string native = engine != null ? engine.NativeStatus() : "PawnIO modules missing";
-            string pawnio = engine != null ? engine.PawnioStatus() : "PawnIO: not installed";
-            string fps = engine != null ? engine.FpsStatus() : "FPS: not checked";
+            string native = provider != null ? provider.NativeStatus() : "Sensor provider unavailable";
+            string pawnio = provider != null ? provider.PawnioStatus() : "PawnIO: not installed";
+            string fps = provider != null ? provider.FpsStatus() : "FPS: not checked";
             lock (_statusLock)
             {
-                _status.Native = native;
-                _status.Pawnio = pawnio;
-                _status.Fps = fps;
+                _status.Native = native ?? "";
+                _status.Pawnio = pawnio ?? "";
+                _status.Fps = fps ?? "";
                 _status.Rtss = rtss.Clone();
-                _status.Game = game;
+                _status.Game = game ?? "";
                 _status.Lang = lang;
             }
             string err = ok ? "" : EngineError;
             TopProcessSnapshot procs;
-            if (_demo) procs = TopProcessReader.Demo();
+            if (_demo) procs = TopProcessSnapshot.Demo();
             else
             {
-                try { procs = topProcesses != null ? topProcesses.Read() : new TopProcessSnapshot(); }
+                try { procs = provider != null ? provider.ReadTopProcesses() : new TopProcessSnapshot(); }
                 catch { procs = new TopProcessSnapshot(); }
             }
             Snapshot snap = BuildSnapshot(sink.Entries, sink.Values, ok, err, game, lang, weather, rtss, procs);
@@ -994,7 +1023,13 @@ public sealed class BridgeServer
                 RtssSample rtss;
                 string game;
                 lock (_statusLock) { rtss = _status.Rtss.Clone(); game = _status.Game; }
-                List<string> list = Games.RunningApps(rtss);
+                List<string> list = null;
+                ISensorProvider activeProvider = _provider;
+                if (activeProvider != null)
+                {
+                    try { list = activeProvider.RunningApps(); } catch { list = null; }
+                }
+                if (list == null) list = new List<string>();
                 var gsb = new StringBuilder();
                 gsb.Append("{\"rtss\":").Append(rtss.RtssRunning ? "true" : "false");
                 gsb.Append(",\"running\":\"").Append(JsonEscape(game)).Append("\",\"games\":[");
@@ -1104,6 +1139,11 @@ public sealed class BridgeServer
                     return;
                 }
             case "GET /":
+                if (!string.IsNullOrEmpty(WebUiHtml))
+                {
+                    Send(stream, 200, "OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(WebUiHtml), false);
+                    return;
+                }
                 Send(stream, 200, "OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(RootTextOf(s)), false);
                 return;
             default:

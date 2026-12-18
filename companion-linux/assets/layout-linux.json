@@ -1,0 +1,404 @@
+{
+  "_version": 2,
+  "config": [
+    {
+      "id": "cpu",
+      "title": "Processor (CPU)",
+      "pageId": "page_main",
+      "colSpan": 6,
+      "rowSpan": 10,
+      "sensorColumns": 1,
+      "chartLayout": "side",
+      "charts": [
+        {
+          "id": "c_cpu",
+          "title": "CPU Usage",
+          "sensorId": "remotehw_CPU_CPU_Usage",
+          "source": "hwinfo",
+          "color": "#38bdf8",
+          "fontSize": "xl",
+          "decimals": 0,
+          "convert": "percent",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "topProcesses": "cpu",
+          "topProcessFontSize": 100,
+          "historyMinutes": 5
+        },
+        {
+          "id": "c_cpu_temp",
+          "title": "CPU Temperature",
+          "sensorId": "remotehw_CPU_CPU_Temperature",
+          "source": "hwinfo",
+          "color": "#fb7185",
+          "fontSize": "lg",
+          "decimals": 0,
+          "convert": "none",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        }
+      ],
+      "sensors": [
+        {
+          "id": "s_cpu_clock",
+          "label": "Speed",
+          "sensorId": "remotehw_CPU_CPU_Clock",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 1,
+          "convert": "mhz_to_ghz"
+        },
+        {
+          "id": "s_cpu_temp",
+          "label": "Temp",
+          "sensorId": "remotehw_CPU_CPU_Temperature",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 0,
+          "convert": "none"
+        },
+        {
+          "id": "s_cpu_power",
+          "label": "Power",
+          "sensorId": "remotehw_CPU_CPU_Package_Power",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 1,
+          "convert": "watts"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "title": "Memory (RAM)",
+      "pageId": "page_main",
+      "colSpan": 6,
+      "rowSpan": 5,
+      "sensorColumns": 1,
+      "chartLayout": "side",
+      "charts": [
+        {
+          "id": "c_ram",
+          "title": "RAM Usage",
+          "sensorId": "remotehw_Memory_Memory_Usage",
+          "source": "hwinfo",
+          "color": "#a78bfa",
+          "fontSize": "xl",
+          "decimals": 0,
+          "convert": "percent",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "topProcesses": "ram",
+          "topProcessFontSize": 100,
+          "historyMinutes": 5
+        }
+      ],
+      "sensors": [
+        {
+          "id": "s_ram_used",
+          "label": "Used",
+          "sensorId": "remotehw_Memory_Used_Memory",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 1,
+          "convert": "none"
+        },
+        {
+          "id": "s_ram_free",
+          "label": "Free",
+          "sensorId": "remotehw_Memory_Free_Memory",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 1,
+          "convert": "none"
+        }
+      ]
+    },
+    {
+      "id": "gpu",
+      "title": "Graphics (GPU)",
+      "pageId": "page_main",
+      "colSpan": 6,
+      "rowSpan": 5,
+      "sensorColumns": 1,
+      "chartLayout": "side",
+      "charts": [
+        {
+          "id": "c_gpu",
+          "title": "GPU Usage",
+          "sensorId": "remotehw_GPU_GPU_Usage",
+          "source": "hwinfo",
+          "color": "#34d399",
+          "fontSize": "xl",
+          "decimals": 0,
+          "convert": "percent",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        }
+      ],
+      "sensors": [
+        {
+          "id": "s_gpu_temp",
+          "label": "Temp",
+          "sensorId": "remotehw_GPU_GPU_Temperature",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 0,
+          "convert": "none"
+        },
+        {
+          "id": "s_gpu_vram",
+          "label": "VRAM",
+          "sensorId": "remotehw_GPU_GPU_Memory_Used",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 0,
+          "convert": "none"
+        },
+        {
+          "id": "s_gpu_power",
+          "label": "Power",
+          "sensorId": "remotehw_GPU_GPU_Power",
+          "source": "hwinfo",
+          "fontSize": "lg",
+          "decimals": 1,
+          "convert": "watts"
+        }
+      ]
+    },
+    {
+      "id": "io",
+      "title": "Storage and Network",
+      "pageId": "page_main",
+      "colSpan": 12,
+      "rowSpan": 6,
+      "sensorColumns": 2,
+      "chartLayout": "side",
+      "charts": [
+        {
+          "id": "c_disk_read",
+          "title": "Disk Read",
+          "sensorId": "remotehw_Storage_Disk_Read",
+          "source": "hwinfo",
+          "color": "#fbbf24",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        },
+        {
+          "id": "c_disk_write",
+          "title": "Disk Write",
+          "sensorId": "remotehw_Storage_Disk_Write",
+          "source": "hwinfo",
+          "color": "#f97316",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        },
+        {
+          "id": "c_net_down",
+          "title": "Download",
+          "sensorId": "remotehw_Network_Network_Download",
+          "source": "hwinfo",
+          "color": "#22d3ee",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        },
+        {
+          "id": "c_net_up",
+          "title": "Upload",
+          "sensorId": "remotehw_Network_Network_Upload",
+          "source": "hwinfo",
+          "color": "#818cf8",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none",
+          "fill": true,
+          "lineWidth": 2,
+          "displayType": "chart",
+          "historyMinutes": 5
+        }
+      ],
+      "sensors": [
+        {
+          "id": "s_disk_used",
+          "label": "Disk used",
+          "sensorId": "remotehw_Storage_Disk_Used",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none"
+        },
+        {
+          "id": "s_disk_free",
+          "label": "Disk free",
+          "sensorId": "remotehw_Storage_Disk_Free",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "none"
+        },
+        {
+          "id": "s_disk_usage",
+          "label": "Disk usage",
+          "sensorId": "remotehw_Storage_Disk_Usage",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "percent"
+        }
+      ]
+    },
+    {
+      "id": "cooling",
+      "title": "Cooling and Power",
+      "pageId": "page_main",
+      "colSpan": 12,
+      "rowSpan": 4,
+      "sensorColumns": 3,
+      "chartLayout": "side",
+      "charts": [],
+      "sensors": [
+        {
+          "id": "s_cpu_fan",
+          "label": "CPU fan",
+          "sensorId": "remotehw_Fans_CPU_Fan",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "rpm"
+        },
+        {
+          "id": "s_gpu_fan",
+          "label": "GPU fan",
+          "sensorId": "remotehw_Fans_GPU_Fan",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "rpm"
+        },
+        {
+          "id": "s_sys_fan",
+          "label": "System fan",
+          "sensorId": "remotehw_Fans_System_Fan",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "rpm"
+        },
+        {
+          "id": "s_board_temp",
+          "label": "Motherboard",
+          "sensorId": "remotehw_Motherboard_Motherboard_Temperature",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "none"
+        },
+        {
+          "id": "s_cpu_power_2",
+          "label": "CPU power",
+          "sensorId": "remotehw_CPU_CPU_Package_Power",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 1,
+          "convert": "watts"
+        },
+        {
+          "id": "s_battery",
+          "label": "Battery",
+          "sensorId": "remotehw_Battery_Battery_Level",
+          "source": "hwinfo",
+          "fontSize": "md",
+          "decimals": 0,
+          "convert": "percent"
+        }
+      ]
+    }
+  ],
+  "theme": {
+    "--bg": "#0b1020",
+    "--card": "#121a2e",
+    "--card-sub": "#1a2440",
+    "--accent": "#38bdf8",
+    "--text": "#f8fafc",
+    "--muted": "#94a3b8",
+    "--border": "#243150"
+  },
+  "fontFamily": "Inter",
+  "themePreset": "midnight",
+  "cardStyle": "hud",
+  "bgStyle": "solid",
+  "cardTransparency": 35,
+  "settingsFontSize": 100,
+  "lang": "",
+  "resolution": { "width": 1920, "height": 1200 },
+  "bridgeIp": "",
+  "refreshMs": 1000,
+  "chartMaxPoints": 60,
+  "chartTension": 0.4,
+  "clockTimeFormat": "24",
+  "clockDateFormat": "dmy_dot",
+  "clockStyle": "classic",
+  "weatherStyle": "pill",
+  "batteryStyle": "icon",
+  "uiLanguage": "auto",
+  "topBarShowBrand": true,
+  "topBarBrandText": "Hardware Monitor",
+  "topBarBrandAccent": true,
+  "topBarBrandSize": 18,
+  "topBarShowProfile": true,
+  "topBarProfilePrefix": "Profile · ",
+  "topBarShowClock": true,
+  "topBarClockScale": 100,
+  "topBarWeatherScale": 100,
+  "topBarBatteryScale": 100,
+  "topBarGap": 16,
+  "topBarOrder": "game,weather,battery,clock",
+  "topBarShowGame": true,
+  "topBarGameStyle": "pill",
+  "topBarHeight": 68,
+  "topBarPadding": 24,
+  "topBarBackground": true,
+  "topBarBackgroundAlpha": 70,
+  "topBarBorder": true,
+  "batteryEnabled": true,
+  "weatherEnabled": true,
+  "screensaverEnabled": true,
+  "screensaverDelayMin": 10,
+  "activeBrightness": 100,
+  "screensaverBrightness": 25,
+  "pixelShift": true,
+  "alertSound": true,
+  "kioskMode": false,
+  "startOnBoot": false,
+  "brightnessScheduleEnabled": false,
+  "brightnessScheduleStart": 1320,
+  "brightnessScheduleEnd": 420,
+  "brightnessScheduleBrightness": 20,
+  "wolMac": "",
+  "pages": [{ "id": "page_main", "name": "Main" }],
+  "defaultPageId": "page_main",
+  "pageRotateSec": 0,
+  "profiles": [],
+  "minmaxToggles": {}
+}

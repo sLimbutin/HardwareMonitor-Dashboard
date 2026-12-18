@@ -16,6 +16,10 @@ public sealed class UpdateCheckResult
     public string InstallerName = "";
     public long InstallerSize = 0;
     public string InstallerSha256 = "";
+    public string LinuxUrl = "";
+    public string LinuxName = "";
+    public long LinuxSize = 0;
+    public string LinuxSha256 = "";
     public string Error = "";
 }
 
@@ -71,6 +75,29 @@ public static class UpdateChecker
                     if (assetUrl.Length == 0) continue;
                     bool exact = name.Equals("HardwareMonitorCompanion-Setup.exe", StringComparison.OrdinalIgnoreCase);
                     bool setup = exact || (name.StartsWith("HardwareMonitorCompanion-Setup", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+                    bool linux = name.StartsWith("HardwareMonitorCompanion-", StringComparison.OrdinalIgnoreCase) &&
+                                 name.Contains("-linux-", StringComparison.OrdinalIgnoreCase) &&
+                                 name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase);
+                    if (linux)
+                    {
+                        bool x64 = name.Contains("linux-x64", StringComparison.OrdinalIgnoreCase);
+                        if (res.LinuxUrl.Length == 0 || x64)
+                        {
+                            res.LinuxUrl = assetUrl;
+                            res.LinuxName = name;
+                            res.LinuxSize = 0;
+                            res.LinuxSha256 = "";
+                            if (a["size"] is JsonValue lsv)
+                            {
+                                if (lsv.TryGetValue<long>(out long ll)) res.LinuxSize = ll;
+                                else if (lsv.TryGetValue<int>(out int liv)) res.LinuxSize = liv;
+                            }
+                            string ldigest = a["digest"]?.ToString() ?? "";
+                            if (ldigest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                                res.LinuxSha256 = ldigest.Substring(7).Trim();
+                        }
+                        continue;
+                    }
                     if (!setup) continue;
                     if (res.InstallerUrl.Length > 0 && !exact) continue;
                     res.InstallerUrl = assetUrl;
@@ -85,7 +112,7 @@ public static class UpdateChecker
                     string digest = a["digest"]?.ToString() ?? "";
                     if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
                         res.InstallerSha256 = digest.Substring(7).Trim();
-                    if (exact) break;
+                    if (exact && res.LinuxUrl.Length > 0) break;
                 }
             }
             res.UpdateAvailable = CompareVersions(res.LatestVersion, res.CurrentVersion) > 0;

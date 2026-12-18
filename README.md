@@ -1,6 +1,6 @@
 # Hardware Monitor Companion
 
-A desktop companion app and an Android tablet app for PC hardware monitoring. The companion is a C# (.NET 8, WinForms) app with a built-in sensor bridge and dashboard editor; the tablet app is a standard Java Android app.
+A desktop companion app (Windows and Linux) and an Android tablet app for PC hardware monitoring. The Windows companion is a C# (.NET 8, WinForms) app with a built-in sensor bridge and dashboard editor; the Linux companion is a .NET 8 console app with a local web dashboard; the tablet app is a standard Java Android app.
 
 The companion app:
 
@@ -8,6 +8,7 @@ The companion app:
 - serves the sensor data and layouts on your local network for the tablet,
 - includes the dashboard editor with live values, charts, themes, game profiles and JSON import/export,
 - has a system tray icon and closes to the tray, so the bridge keeps serving the tablet while the window is hidden,
+- runs on Linux x64 as a console service with the same bridge and tablet protocol, reads sensors from `/proc` and `/sys`, and serves a local web dashboard and layout editor at `http://127.0.0.1:8765/`,
 - pairs with the Android tablet app (`android/`, Java), which shows the dashboard, has a connection status pill at the top center of the screen that opens the bridge IP popup, shows a first-launch tutorial that points at the pill, finds the bridge automatically on the local network, applies layouts pushed from the PC (colors, card style, background style, font, wallpaper and tablet settings), and reports the tablet model and screen so the companion matches the tablet 1:1.
 
 ![Dashboard](screenshots/dashboard.png)
@@ -20,6 +21,7 @@ The companion app:
 
 - **C# companion app** – built on .NET 8 with WinForms. It uses the Windows drawing APIs directly and reads the sensors only when needed.
 - **Built-in sensor bridge** – no separate bridge app is needed. The same program serves the tablet and feeds the editor.
+- **Linux companion** – a headless .NET 8 companion for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app. It reads CPU usage and clock, memory, GPU (sysfs and `nvidia-smi`), storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`. The local web dashboard shows live cards, charts and top processes, lists every sensor ID with a copy button, and edits and saves layout JSON; saved layouts sync to the Android tablet.
 - **Wide sensor support** – CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs; AMD GPUs (ADL); NVIDIA GPU memory and hot-spot temperatures (PawnIO Nvidia); GPU usage and memory for AMD, NVIDIA and Intel adapters (DXGI/PDH); motherboard Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature; DDR4/DDR5 DIMM temperatures and PMIC values; NVMe and ATA SMART data; AMD RAID; memory and page file; network rates; WHEA error count; weather (Open-Meteo) and RTSS frame rate sensors.
 - **Dashboard editor** – grid dashboard, stat cards, charts, sparklines, gauges, thresholds, color-by-value alerts, themes, backgrounds, pages and game profiles. Theme presets are picked from a dropdown list with color swatches and a live mini dashboard preview.
 - **Custom-drawn UI** – buttons, dropdown lists, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist are custom painted controls, so they follow the theme instead of the default Windows look.
@@ -38,7 +40,7 @@ The companion app:
 - **App icons** – the companion window, the exe, the installer, the tray icon and the Android launcher icon share the same monitor-and-pulse icon (adaptive icon on Android 8+).
 - **FPS and game detection** – reads FPS, frame time and 1% low from RivaTuner Statistics Server when it is running, and detects the running game for game profiles.
 - **Installer** – sets up the app, shortcuts, optional start with Windows and the PawnIO driver.
-- **Automatic updates** – the installed companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release is available, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies its SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time).
+- **Automatic updates** – the installed Windows companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release is available, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies its SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time). The Linux companion checks for updates with `--check-update` and shows the Linux package link; v1.8.0 does not install Linux updates automatically.
 
 ## Download and install
 
@@ -55,6 +57,34 @@ The installer:
 - adds an uninstall entry to Windows.
 
 There is also a portable zip (`HardwareMonitorCompanion-<version>-win64.zip`). Extract it and run `HardwareMonitorCompanion.exe` as administrator.
+
+### Linux (x64)
+
+1. Download `HardwareMonitorCompanion-<version>-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+2. Extract it and start the companion:
+
+   ```bash
+   tar -xzf HardwareMonitorCompanion-1.8.0-linux-x64.tar.gz
+   ./HardwareMonitorCompanion
+   ```
+
+3. Open `http://127.0.0.1:8765/` in a browser for the live dashboard, sensor list and layout editor. The Android tablet connects to the same address and port as on Windows.
+
+Useful options:
+
+```bash
+./HardwareMonitorCompanion --port 8765 --bridge-datadir ~/.local/share/HardwareMonitorBridge
+./HardwareMonitorCompanion --layout hardware-monitor-layout.json --wallpaper wallpaper.jpg
+./HardwareMonitorCompanion --print-sensors
+./HardwareMonitorCompanion --check-update
+```
+
+Linux requirements:
+
+- Linux x64 with glibc (Ubuntu 20.04+, Debian 11+, Fedora 33+ or newer).
+- Read access to `/proc` and `/sys` for the sensors. A normal user account is enough; root is not needed.
+- NVIDIA GPU usage, temperature and memory use `nvidia-smi` when it is installed. AMD and Intel GPU data come from `/sys/class/drm` and hwmon.
+- The Linux build is a console service with a browser dashboard. It does not use PawnIO, RTSS or the Windows WinForms editor, and it does not install updates automatically in v1.8.0.
 
 ### Requirements
 
@@ -77,6 +107,11 @@ PC sensors ──► HardwareMonitorCompanion (C# / .NET 8)
                  ├─ sensor engine (PawnIO, GPU, SMART, RTSS, weather ...)
                  ├─ HTTP bridge on 127.0.0.1:8765  ◄──►  tablet (LAN)
                  └─ dashboard editor (WinForms, GDI+) ── connects to its own bridge
+
+Linux /proc + /sys ──► HardwareMonitorCompanion (C# / .NET 8, companion-linux/)
+                 ├─ Linux sensor engine (CPU, memory, GPU, storage, network, hwmon ...)
+                 ├─ HTTP bridge + web dashboard on 127.0.0.1:8765  ◄──►  tablet (LAN)
+                 └─ browser dashboard and layout editor at http://127.0.0.1:8765/
 ```
 
 | Item | Value |
@@ -84,7 +119,8 @@ PC sensors ──► HardwareMonitorCompanion (C# / .NET 8)
 | Tablet / bridge address | `http://<PC IP>:8765` (shown in Settings → Connection) |
 | Default port | `8765` (saved port in `port.txt` is used when present) |
 | UDP discovery | port `48765`, message `HWMON_BRIDGE_DISCOVER` |
-| Bridge data | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`) |
+| Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`) |
+| Bridge data (Linux) | `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge` |
 | Editor cache | `%APPDATA%\HardwareMonitorEmulator\layout-cache.json` |
 
 Bridge HTTP routes: `/`, `/status`, `/api/v1/sensors` (also `/sensors`), `/api/v1/games`, `/api/v1/layout` (GET, POST), `/api/v1/layout/ack` (POST), `/api/v1/layout/state` (POST), `/api/v1/editor/state?rev=<n>` (includes the last reported `device` and the wallpaper version), `/api/v1/wallpaper` (JPEG of the shared wallpaper), `/api/v1/device` (GET, POST).
@@ -103,7 +139,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.7.6.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.8.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -142,7 +178,23 @@ The app looks for the PawnIO module files in `pawnio\modules` next to the exe. I
 .\build-installer.ps1
 ```
 
-This publishes the companion, packs the payload and compiles `HardwareMonitorCompanion-Setup.exe` with the .NET Framework compiler that ships with Windows. It also creates the portable zip.
+This publishes the companion, packs the payload and compiles `HardwareMonitorCompanion-Setup.exe` with the .NET Framework compiler that ships with Windows. It also creates the portable Windows zip and the Linux `HardwareMonitorCompanion-<version>-linux-x64.tar.gz` package.
+
+### Build the Linux companion
+
+The Linux companion is in `companion-linux/`. It shares `Model.cs`, `UpdateChecker.cs` and the bridge server with the Windows app and has no NuGet package dependencies.
+
+```bash
+cd companion-linux
+dotnet build -c Release
+./bin/Release/net8.0/HardwareMonitorCompanion --demo-sensors
+```
+
+Publish a self-contained single-file Linux x64 build:
+
+```bash
+dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish/linux-x64
+```
 
 ### Command-line options
 
@@ -163,8 +215,25 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 | `--settings-tab <0-4>` | Open a Settings tab at start |
 | `--card <n>` | Open a card in the Card Editor at start |
 
+Linux companion options (`companion-linux/`):
+
+| Option | Effect |
+| --- | --- |
+| `--port <n>` | Bridge HTTP port (default 8765 or the saved `port.txt`) |
+| `--bridge-datadir <dir>` | Bridge data folder (default `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge`) |
+| `--layout <file>` | Import a layout JSON file at start |
+| `--wallpaper <file>` | Share a wallpaper JPEG with the tablet |
+| `--demo-sensors` | Use moving demo values |
+| `--demo-game <name>` | Game name shown in demo mode |
+| `--print-sensors` | Read the Linux sensors, print the IDs and values, and exit |
+| `--check-update` | Check GitHub for a newer release and print the Linux package link |
+| `--update-api <url>` | Use a custom release feed URL with `--check-update` |
+| `--exit-after <ms>` | Stop after the given time (for scripts and tests) |
+| `--version` | Print the version and exit |
+
 ## Current version
 
+- **v1.8.0** – Linux support: the Linux x64 companion reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from `/proc` and `/sys`; serves the same HTTP bridge and UDP discovery as the Windows companion; and has a local web dashboard, sensor list and layout editor at `http://127.0.0.1:8765/` that syncs layouts to the Android tablet. Windows companion and Android app versions now match 1.8.0.
 - **v1.7.6** – automatic update download and install: the installed companion downloads the new installer, verifies its checksum, installs it and starts the new version; the Android app downloads the new APK and opens the Android installer. Usage graph top-process lists now have a font size setting (50%–200%) in the Card Editor.
 - **v1.7.5** – CPU Usage, RAM Usage and GPU Usage graphs show the top 5 processes for that type of usage. The GPU list uses the same GPU adapter as the graph. The Card Editor has a new Top processes setting (Auto, Off, CPU, Memory, GPU), and existing layouts detect usage charts automatically.
 - **v1.7.4** – expanded PawnIO hardware support: Intel CPU temperatures, RAPL power, limits, clocks and voltage; AMD Family 10h–16h CPU temperature, clocks, voltage and C-state residency; Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx Super I/O sensors; Intel PCH temperature; NVIDIA GPU memory and hot-spot temperatures; DDR4/DDR5 SMBus support through I801, NCT6793 and Intel Skylake IMC controllers; and DXGI/PDH GPU usage for NVIDIA and Intel adapters.

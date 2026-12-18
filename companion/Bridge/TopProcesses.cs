@@ -260,35 +260,4 @@ public sealed unsafe class TopProcessReader
         IntPtr heap = GetProcessHeap();
         if (heap != IntPtr.Zero) HeapFree(heap, 0, p);
     }
-
-    public static TopProcessSnapshot Demo()
-    {
-        return new TopProcessSnapshot
-        {
-            Cpu = new List<TopProcessItem>
-            {
-                new() { Name = "chrome", Value = 18.4 },
-                new() { Name = "HardwareMonitorCompanion", Value = 6.2 },
-                new() { Name = "explorer", Value = 2.1 },
-                new() { Name = "Discord", Value = 1.4 },
-                new() { Name = "steam", Value = 0.8 },
-            },
-            Ram = new List<TopProcessItem>
-            {
-                new() { Name = "chrome", Value = 1840.0 },
-                new() { Name = "explorer", Value = 420.0 },
-                new() { Name = "Discord", Value = 380.0 },
-                new() { Name = "steam", Value = 310.0 },
-                new() { Name = "HardwareMonitorCompanion", Value = 120.0 },
-            },
-            Gpu = new List<TopProcessItem>
-            {
-                new() { Name = "chrome", Value = 22.5 },
-                new() { Name = "dwm", Value = 8.1 },
-                new() { Name = "explorer", Value = 2.4 },
-                new() { Name = "Discord", Value = 1.2 },
-                new() { Name = "steam", Value = 0.6 },
-            },
-        };
-    }
 }

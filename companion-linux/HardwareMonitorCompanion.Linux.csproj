@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>HardwareMonitorCompanion</AssemblyName>
+    <RootNamespace>HardwareMonitor</RootNamespace>
+    <Version>1.8.0</Version>
+    <AssemblyVersion>1.8.0.0</AssemblyVersion>
+    <FileVersion>1.8.0.0</FileVersion>
+    <Product>Hardware Monitor</Product>
+    <Company>Hardware Monitor</Company>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <NoWarn>$(NoWarn);CA1416;CS0169;CS0649;CS0414;SYSLIB0014</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../companion/Model.cs" Link="Shared/Model.cs" />
+    <Compile Include="../companion/UpdateChecker.cs" Link="Shared/UpdateChecker.cs" />
+    <Compile Include="../companion/Ui/Loc.cs" Link="Shared/Loc.cs" />
+    <Compile Include="../companion/Bridge/Types.cs" Link="Shared/Types.cs" />
+    <Compile Include="../companion/Bridge/Weather.cs" Link="Shared/Weather.cs" />
+    <Compile Include="../companion/Bridge/Locale.cs" Link="Shared/Locale.cs" />
+    <Compile Include="../companion/Bridge/ISensorProvider.cs" Link="Shared/ISensorProvider.cs" />
+    <Compile Include="../companion/Bridge/Server.cs" Link="Shared/Server.cs" />
+    <EmbeddedResource Include="WebUi.html" LogicalName="webui.html" />
+    <EmbeddedResource Include="assets/layout-linux.json" LogicalName="layout-linux.json" />
+  </ItemGroup>
+
+</Project>

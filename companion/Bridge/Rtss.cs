@@ -5,28 +5,6 @@ using System.Text;
 
 namespace HardwareMonitor.Bridge;
 
-public sealed class RtssSample
-{
-    public bool RtssRunning;
-    public bool Active;
-    public string App = "";
-    public double Fps;
-    public double FrameTimeMs;
-    public double Low1Fps;
-    public List<string> Apps = new();
-
-    public RtssSample Clone() => new()
-    {
-        RtssRunning = RtssRunning,
-        Active = Active,
-        App = App,
-        Fps = Fps,
-        FrameTimeMs = FrameTimeMs,
-        Low1Fps = Low1Fps,
-        Apps = new List<string>(Apps),
-    };
-}
-
 public sealed class RtssMonitor
 {
     private const uint FILE_MAP_READ = 0x0004;

@@ -2,7 +2,7 @@ param([switch]$SkipBuild)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
-$version = "1.7.6"
+$version = "1.8.0"
 
 # 1. Publish the C# companion as a self-contained single-file Windows x64 app.
 $pub = Join-Path $here "companion\publish"
@@ -67,5 +67,35 @@ Copy-Item "$here/companion/assets/fonts/OFL.txt" $portable -Force
 Compress-Archive -Path "$portable\*" -DestinationPath $zip -CompressionLevel Optimal
 Remove-Item $portable -Recurse -Force
 
+# 5. Publish the Linux companion as a self-contained single-file linux-x64 app and pack a tar.gz.
+$linuxPub = Join-Path $here "companion-linux\publish\linux-x64"
+if (-not $SkipBuild) {
+    if (Test-Path $linuxPub) { Remove-Item $linuxPub -Recurse -Force }
+    & dotnet publish (Join-Path $here "companion-linux\HardwareMonitorCompanion.Linux.csproj") -c Release -r linux-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o $linuxPub
+    if ($LASTEXITCODE -ne 0) { throw "Linux dotnet publish failed" }
+}
+
+$linuxExe = Join-Path $linuxPub "HardwareMonitorCompanion"
+if (-not (Test-Path $linuxExe)) { throw "Linux companion not found: $linuxExe" }
+$linuxStage = Join-Path $env:TEMP ("hwm_companion_linux_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $linuxStage | Out-Null
+Copy-Item $linuxExe $linuxStage -Force
+Copy-Item "$here\README.md" $linuxStage -Force
+Copy-Item "$here\LICENSE" $linuxStage -Force
+Copy-Item "$here\companion-linux\assets\layout-linux.json" (Join-Path $linuxStage "layout-linux.json") -Force
+$linuxTar = Join-Path $here "HardwareMonitorCompanion-$version-linux-x64.tar.gz"
+if (Test-Path $linuxTar) { Remove-Item $linuxTar -Force }
+# Prefer Git's GNU tar, which can set the executable bit on Windows.
+$gnuTar = Join-Path $env:ProgramFiles "Git\usr\bin\tar.exe"
+if (Test-Path $gnuTar) {
+    & $gnuTar --force-local --mode="u+rwx,go+rx" -czf "HardwareMonitorCompanion-$version-linux-x64.tar.gz" -C $linuxStage HardwareMonitorCompanion README.md LICENSE layout-linux.json
+} else {
+    & tar -czf $linuxTar -C $linuxStage HardwareMonitorCompanion README.md LICENSE layout-linux.json
+}
+if ($LASTEXITCODE -ne 0) { throw "Linux tar failed" }
+Remove-Item $linuxStage -Recurse -Force
+
 Write-Host "Done: $out"
 Write-Host "Done: $zip"
+Write-Host "Done: $linuxTar"

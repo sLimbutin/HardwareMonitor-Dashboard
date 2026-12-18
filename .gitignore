@@ -2,12 +2,16 @@
 /companion/bin/
 /companion/obj/
 /companion/publish/
+/companion-linux/bin/
+/companion-linux/obj/
+/companion-linux/publish/
 *.user
 
 # Installer build files
 /installer/payload.zip
 /HardwareMonitorCompanion-Setup.exe
 /HardwareMonitorCompanion-*.zip
+/HardwareMonitorCompanion-*.tar.gz
 
 # Local editor files
 *.log
