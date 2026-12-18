@@ -49,6 +49,16 @@ public sealed class NativeSensorEngine
     public bool LowLevelAvailable => _low.Available;
     public string LowLevelStatus => _low.Status();
 
+    public (bool HasLuid, uint High, uint Low) GpuLuid()
+    {
+        try
+        {
+            if (_gpu != null && _gpu.HasLuid) return (true, _gpu.LuidHigh, _gpu.LuidLow);
+        }
+        catch { }
+        return (false, 0, 0);
+    }
+
     public void Read(Sink sink, RtssSample rtss)
     {
         if (_system != null) { try { _system.Read(sink, rtss); } catch { } }
@@ -90,6 +100,11 @@ public sealed class SensorEngine
     public RtssSample Rtss()
     {
         try { return _rtss.Current(); } catch { return _lastRtss.Clone(); }
+    }
+
+    public (bool HasLuid, uint High, uint Low) GpuLuid()
+    {
+        try { return _native.GpuLuid(); } catch { return (false, 0, 0); }
     }
 
     public string ActiveGame()

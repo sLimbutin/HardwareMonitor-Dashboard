@@ -3,6 +3,7 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using HardwareMonitor.Bridge;
 
 namespace HardwareMonitor;
 
@@ -731,10 +732,60 @@ public sealed class CardRenderer
         }
         else
         {
-            List<double> data = Data.LineData(card, ch, IgnoreHistory);
+            string procKind = Model.TopProcessKind(ch);
+            List<TopProcessItem> procs = procKind.Length > 0 ? Snap.TopProcesses?.ForKind(procKind) : null;
+            int procRows = procs != null ? Math.Min(5, procs.Count) : 0;
+            float procText = 10.5f;
+            float procRowH = MathF.Max(12.0f, C.VRow(false, procText) + 1f);
+            float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
+            if (procRows > 0 && bodyH < procListH + 24f) procRows = 0;
             string unit = val != null ? val.Unit : "";
             bool percent = Model.IsPercentSensor(unit, ch.Convert);
-            DrawLineChart(body, data, color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF);
+            if (procRows > 0)
+            {
+                float chartBodyH = MathF.Max(bodyH - procListH - 2f, 8f);
+                var chartBody = new RectangleF(body.X, body.Y, body.Width, chartBodyH * s);
+                DrawLineChart(chartBody, Data.LineData(card, ch, IgnoreHistory), color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF);
+                var listArea = new RectangleF(body.X, body.Y + (chartBodyH + 2f) * s, body.Width, procListH * s);
+                DrawTopProcesses(listArea, procKind, procs, color, alphaF, procText, procRowH, procRows);
+            }
+            else
+            {
+                List<double> data = Data.LineData(card, ch, IgnoreHistory);
+                DrawLineChart(body, data, color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF);
+            }
+        }
+    }
+
+    private static string FormatTopProcessValue(string kind, double value)
+    {
+        if (kind == "ram")
+        {
+            if (value >= 1024.0) return (value / 1024.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
+            return Math.Round(value).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+        }
+        return value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+
+    private void DrawTopProcesses(RectangleF area, string kind, List<TopProcessItem> procs, Color color, float alphaF, float textDp, float rowH, int rows)
+    {
+        float s = S;
+        float bx = (area.X - C.O.X) / s;
+        float by = (area.Y - C.O.Y) / s;
+        float bw = area.Width / s;
+        C.HLine(area.X, area.Right, area.Y + 1f * s, Theme.Alpha(Pal.CardBorder(), 0.75f * alphaF), MathF.Max(1f, 0.8f * s));
+        Color nameCol = Theme.Alpha(Pal.Text, 0.92f * alphaF);
+        Color valCol = Theme.Alpha(color, alphaF);
+        for (int i = 0; i < rows && i < procs.Count; i++)
+        {
+            TopProcessItem item = procs[i];
+            string val = FormatTopProcessValue(kind, item.Value);
+            float valW = MathF.Min(C.VWidth(val, true, textDp) + 4f, bw * 0.45f);
+            float nameW = MathF.Max(bw - valW - 8f, 8f);
+            float y = by + 3f + i * rowH;
+            string name = C.FitText(item.Name ?? "", false, textDp, nameW);
+            C.Text(VR(bx, y, nameW, rowH), "left", name, textDp, false, nameCol);
+            C.Text(VR(bx + bw - valW, y, valW, rowH), "right", val, textDp, true, valCol);
         }
     }
 

@@ -441,6 +441,13 @@ public sealed class BridgeServer
     {
         SensorEngine engine = null;
         try { engine = new SensorEngine(); } catch { }
+        TopProcessReader topProcesses = null;
+        try
+        {
+            var gpuLuid = engine != null ? engine.GpuLuid() : (false, 0u, 0u);
+            topProcesses = new TopProcessReader(gpuLuid.Item1, gpuLuid.Item2, gpuLuid.Item3);
+        }
+        catch { }
         while (_running)
         {
             var t0 = Environment.TickCount64;
@@ -498,7 +505,14 @@ public sealed class BridgeServer
                 _status.Lang = lang;
             }
             string err = ok ? "" : EngineError;
-            Snapshot snap = BuildSnapshot(sink.Entries, sink.Values, ok, err, game, lang, weather, rtss);
+            TopProcessSnapshot procs;
+            if (_demo) procs = TopProcessReader.Demo();
+            else
+            {
+                try { procs = topProcesses != null ? topProcesses.Read() : new TopProcessSnapshot(); }
+                catch { procs = new TopProcessSnapshot(); }
+            }
+            Snapshot snap = BuildSnapshot(sink.Entries, sink.Values, ok, err, game, lang, weather, rtss, procs);
             lock (_snapLock) _snap = snap;
             long elapsed = Environment.TickCount64 - t0;
             long wait = Math.Max(1000 - elapsed, 50);
@@ -563,8 +577,25 @@ public sealed class BridgeServer
         else w.WriteNumberValue(r);
     }
 
+    private static void WriteTopProcesses(Utf8JsonWriter w, string key, List<TopProcessItem> list)
+    {
+        w.WritePropertyName(key);
+        w.WriteStartArray();
+        if (list != null)
+        {
+            foreach (TopProcessItem item in list)
+            {
+                w.WriteStartArray();
+                w.WriteStringValue(item.Name ?? "");
+                WriteNum(w, item.Value, 2);
+                w.WriteEndArray();
+            }
+        }
+        w.WriteEndArray();
+    }
+
     private static Snapshot BuildSnapshot(List<SensorEntry> entries, List<double> values, bool ok, string error,
-        string game, string lang, WeatherInfo weather, RtssSample rtss)
+        string game, string lang, WeatherInfo weather, RtssSample rtss, TopProcessSnapshot procs)
     {
         long ts = Model.UnixMs();
         byte[] plain;
@@ -638,6 +669,12 @@ public sealed class BridgeServer
                     w.WriteEndArray();
                 }
                 w.WriteEndArray();
+                w.WritePropertyName("procs");
+                w.WriteStartObject();
+                WriteTopProcesses(w, "cpu", procs?.Cpu);
+                WriteTopProcesses(w, "ram", procs?.Ram);
+                WriteTopProcesses(w, "gpu", procs?.Gpu);
+                w.WriteEndObject();
                 w.WriteEndObject();
             }
             plain = ms.ToArray();

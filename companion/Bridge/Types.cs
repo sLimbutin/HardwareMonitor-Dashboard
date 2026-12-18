@@ -59,3 +59,25 @@ public sealed class Sink
         Values.Add(value);
     }
 }
+
+public sealed class TopProcessItem
+{
+    public string Name = "";
+    public double Value;
+}
+
+/// <summary>Top 5 processes for each usage type. RAM values are in MB; CPU and GPU values are percent.</summary>
+public sealed class TopProcessSnapshot
+{
+    public List<TopProcessItem> Cpu = new();
+    public List<TopProcessItem> Ram = new();
+    public List<TopProcessItem> Gpu = new();
+
+    public List<TopProcessItem> ForKind(string kind) => kind switch
+    {
+        "cpu" => Cpu,
+        "ram" => Ram,
+        "gpu" => Gpu,
+        _ => null,
+    };
+}

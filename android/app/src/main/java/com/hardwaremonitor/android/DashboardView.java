@@ -1266,9 +1266,64 @@ final class DashboardView extends View {
         } else if (bar) {
             drawBar(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, color, alpha);
         } else {
+            String procKind = Layout.topProcessKind(ch);
+            List<ProcItem> procs = procKind.isEmpty() || snapshot == null ? null : snapshot.procsFor(procKind);
+            int procRows = procs == null ? 0 : Math.min(5, procs.size());
+            float procText = 10.5f * f;
+            float procRowH = Math.max(12.0f, rowH(false, procText) + 1f);
+            float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
+            if (procRows > 0 && bh < procListH + 24f) procRows = 0;
             boolean percent = Layout.isPercentSensor(val == null ? "" : val.unit, ch.convert);
-            drawLineChart(canvas, pal, ix, by, ix + iw, by + bh, data.lineData(card.id, ch), color, ch.fill,
-                    ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha);
+            if (procRows > 0) {
+                float chartBottom = by + Math.max(8f, bh - procListH - 2f);
+                drawLineChart(canvas, pal, ix, by, ix + iw, chartBottom, data.lineData(card.id, ch), color, ch.fill,
+                        ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha);
+                drawTopProcesses(canvas, pal, ix, by + bh - procListH, iw, procKind, procs, color, alpha, procText, procRowH, procRows);
+            } else {
+                drawLineChart(canvas, pal, ix, by, ix + iw, by + bh, data.lineData(card.id, ch), color, ch.fill,
+                        ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha);
+            }
+        }
+    }
+
+    private static String formatProcValue(String kind, double value) {
+        if ("ram".equals(kind)) {
+            if (value >= 1024.0) return String.format(Locale.US, "%.1f GB", value / 1024.0);
+            return String.format(Locale.US, "%.0f MB", value);
+        }
+        return String.format(Locale.US, "%.1f%%", value);
+    }
+
+    private String fitProcName(String s, float size, float maxW) {
+        if (s == null) return "";
+        if (maxW <= 0f) return "";
+        if (textW(s, false, size) <= maxW) return s;
+        int lo = 0, hi = s.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2;
+            if (textW(s.substring(0, mid) + "...", false, size) <= maxW) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo == 0 ? "" : s.substring(0, lo) + "...";
+    }
+
+    private void drawTopProcesses(Canvas canvas, Pal pal, float l, float t, float w, String kind,
+                                   List<ProcItem> procs, int color, double alpha, float textSize, float rowH, int rows) {
+        pLine.setColor(Layout.alpha(Layout.mix(pal.card, pal.text, 0.09), 0.75 * alpha));
+        pLine.setStrokeWidth(1f);
+        pLine.setStyle(Paint.Style.STROKE);
+        canvas.drawLine(l, t + 1f, l + w, t + 1f, pLine);
+        int nameColor = Layout.alpha(pal.text, 0.92 * alpha);
+        int valColor = Layout.alpha(color, alpha);
+        for (int i = 0; i < rows && i < procs.size(); i++) {
+            ProcItem item = procs.get(i);
+            String val = formatProcValue(kind, item.value);
+            float valW = Math.min(textW(val, true, textSize) + 4f, w * 0.45f);
+            float nameW = Math.max(8f, w - valW - 8f);
+            float y = t + 3f + i * rowH;
+            String name = fitProcName(item.name, textSize, nameW);
+            drawText(canvas, name, l, y, l + nameW, y + rowH, textSize, nameColor, false, Paint.Align.LEFT, false);
+            drawText(canvas, val, l + w - valW, y, l + w, y + rowH, textSize, valColor, true, Paint.Align.RIGHT, false);
         }
     }
 

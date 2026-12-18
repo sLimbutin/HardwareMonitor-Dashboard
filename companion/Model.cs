@@ -63,6 +63,7 @@ public sealed class ChartSpec
     public bool Fill = true;
     public int LineWidth = 2;
     public string DisplayType = "chart";
+    public string TopProcesses = "";
     public double? RangeMin;
     public double? RangeMax;
     public int HistoryMinutes;
@@ -1355,6 +1356,7 @@ public static class Model
         c.LineWidth = ClampI(JInt(o, "lineWidth", 2), 1, 8);
         var dt = JStr(o, "displayType", "chart");
         c.DisplayType = (dt == "gauge" || dt == "bar") ? dt : "chart";
+        c.TopProcesses = JStr(o, "topProcesses", "");
         c.RangeMin = JDoubleOpt(o, "rangeMin");
         c.RangeMax = JDoubleOpt(o, "rangeMax");
         c.HistoryMinutes = NormalizeHistoryMinutes(JInt(o, "historyMinutes", 0));
@@ -1534,6 +1536,7 @@ public static class Model
         o["fill"] = c.Fill;
         o["lineWidth"] = c.LineWidth;
         if (!string.IsNullOrEmpty(c.DisplayType) && c.DisplayType != "chart") o["displayType"] = c.DisplayType;
+        if (!string.IsNullOrEmpty(c.TopProcesses)) o["topProcesses"] = c.TopProcesses;
         if (c.RangeMin.HasValue) o["rangeMin"] = JsonNumber(c.RangeMin.Value);
         if (c.RangeMax.HasValue) o["rangeMax"] = JsonNumber(c.RangeMax.Value);
         if (c.HistoryMinutes > 0) o["historyMinutes"] = c.HistoryMinutes;
@@ -1887,6 +1890,21 @@ public static class Model
             if (v >= t.Value && (best == null || t.Value > best.Value)) best = t;
         }
         return best;
+    }
+
+    public static string TopProcessKind(ChartSpec chart)
+    {
+        string v = (chart?.TopProcesses ?? "").Trim().ToLowerInvariant();
+        if (v == "none" || v == "off") return "";
+        if (v == "cpu" || v == "gpu") return v;
+        if (v == "ram" || v == "memory" || v == "mem") return "ram";
+        string t = ((chart?.Title ?? "") + " " + (chart?.SensorId ?? "")).ToLowerInvariant();
+        bool usage = t.Contains("usage") || t.Contains("load") || t.Contains("utilization") || t.Contains("util");
+        if (!usage) return "";
+        if (t.Contains("gpu")) return "gpu";
+        if (t.Contains("ram") || t.Contains("memory")) return "ram";
+        if (t.Contains("cpu")) return "cpu";
+        return "";
     }
 
     public static string ChartColor(ChartSpec chart, double numericVal, double? colorSensorVal)

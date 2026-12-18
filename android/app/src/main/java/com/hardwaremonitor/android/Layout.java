@@ -41,6 +41,7 @@ final class Layout {
         String color = "#38bdf8";
         String fontSize = "md";
         String displayType = "chart";
+        String topProcesses = "";
         int decimals = 1;
         int lineWidth = 2;
         int historyMinutes = 0;
@@ -414,6 +415,20 @@ final class Layout {
         return b != null && b;
     }
 
+    static String topProcessKind(Chart ch) {
+        String v = ch == null || ch.topProcesses == null ? "" : ch.topProcesses.trim().toLowerCase(Locale.ROOT);
+        if (v.equals("none") || v.equals("off")) return "";
+        if (v.equals("cpu") || v.equals("gpu")) return v;
+        if (v.equals("ram") || v.equals("memory") || v.equals("mem")) return "ram";
+        String t = ((ch == null ? "" : ch.title) + " " + (ch == null ? "" : ch.sensorId)).toLowerCase(Locale.ROOT);
+        boolean usage = t.contains("usage") || t.contains("load") || t.contains("utilization") || t.contains("util");
+        if (!usage) return "";
+        if (t.contains("gpu")) return "gpu";
+        if (t.contains("ram") || t.contains("memory")) return "ram";
+        if (t.contains("cpu")) return "cpu";
+        return "";
+    }
+
     // ── JSON helpers ────────────────────────────────────────────────────────
 
     private static void parseCards(List<Card> out, JSONArray arr) {
@@ -459,6 +474,7 @@ final class Layout {
         c.lineWidth = clamp(intv(o, "lineWidth", 2), 1, 8);
         String dt = str(o, "displayType", "chart");
         c.displayType = ("gauge".equals(dt) || "bar".equals(dt)) ? dt : "chart";
+        c.topProcesses = str(o, "topProcesses", "");
         c.rangeMin = dblOpt(o, "rangeMin");
         c.rangeMax = dblOpt(o, "rangeMax");
         int hm = intv(o, "historyMinutes", 0);

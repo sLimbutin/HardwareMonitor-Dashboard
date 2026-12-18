@@ -594,6 +594,23 @@ final class BridgeService {
         s.game = root.optString("game", "").trim();
         s.lang = root.optString("lang", "").trim();
         s.weather = parseWeather(root.optJSONObject("weather"));
+        JSONObject procs = root.optJSONObject("procs");
+        if (procs != null) {
+            for (String kind : new String[]{"cpu", "ram", "gpu"}) {
+                JSONArray pa = procs.optJSONArray(kind);
+                if (pa == null) continue;
+                List<ProcItem> list = new ArrayList<>();
+                for (int i = 0; i < pa.length() && list.size() < 5; i++) {
+                    JSONArray a = pa.optJSONArray(i);
+                    if (a == null || a.length() < 2) continue;
+                    String name = a.optString(0, "").trim();
+                    double v = a.optDouble(1, 0);
+                    if (name.isEmpty() || !Double.isFinite(v)) continue;
+                    list.add(new ProcItem(name, v));
+                }
+                if (!list.isEmpty()) s.procs.put(kind, list);
+            }
+        }
         return s;
     }
 

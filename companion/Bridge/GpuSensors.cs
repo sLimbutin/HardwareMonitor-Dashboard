@@ -396,6 +396,10 @@ public sealed unsafe class GpuSensors
     private bool _hasLuid;
     private uint _luidHigh;
     private uint _luidLow;
+
+    public bool HasLuid => _hasLuid;
+    public uint LuidHigh => _luidHigh;
+    public uint LuidLow => _luidLow;
     private double _dxgiDedicatedMb;
     private double _dxgiSharedMb;
 

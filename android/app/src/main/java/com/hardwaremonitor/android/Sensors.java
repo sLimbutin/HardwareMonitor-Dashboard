@@ -52,6 +52,16 @@ final class WeatherInfo {
     final List<WeatherDay> days = new ArrayList<>();
 }
 
+final class ProcItem {
+    final String name;
+    final double value;
+
+    ProcItem(String name, double value) {
+        this.name = name == null ? "" : name;
+        this.value = value;
+    }
+}
+
 final class Snapshot {
     boolean connected = false;
     String error = "";
@@ -63,9 +73,15 @@ final class Snapshot {
     WeatherInfo weather = new WeatherInfo();
     final Map<String, SensorVal> byId = new HashMap<>();
     final List<SensorVal> catalog = new ArrayList<>();
+    final Map<String, List<ProcItem>> procs = new HashMap<>();
 
     SensorVal get(String id) {
         if (id == null || id.isEmpty()) return null;
         return byId.get(id);
+    }
+
+    List<ProcItem> procsFor(String kind) {
+        if (kind == null || kind.isEmpty()) return null;
+        return procs.get(kind);
     }
 }

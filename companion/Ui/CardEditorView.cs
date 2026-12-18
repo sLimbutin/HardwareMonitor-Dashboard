@@ -524,6 +524,11 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             AddRow(s, "Sensor", SensorCombo(chart.SensorId, id => { chart.SensorId = id; _app.MarkEdited(); Rebuild(); }, 320));
             int dti = Array.IndexOf(Model.DISPLAY_TYPES, chart.DisplayType); if (dti < 0) dti = 0;
             AddRow(s, "Display type", MkCombo(Model.DISPLAY_TYPE_LABELS, dti, i => { chart.DisplayType = Model.DISPLAY_TYPES[i]; _app.MarkEdited(); Rebuild(); }, 200));
+            string[] procKeys = { "", "none", "cpu", "ram", "gpu" };
+            string[] procLabels = { Loc.T("Auto (from title or sensor)"), Loc.T("Off"), "CPU", Loc.T("Memory (RAM)"), "GPU" };
+            int pi = Array.IndexOf(procKeys, (chart.TopProcesses ?? "").Trim().ToLowerInvariant());
+            if (pi < 0) pi = 0;
+            AddRow(s, "Top processes", MkCombo(procLabels, pi, i => { chart.TopProcesses = procKeys[i]; _app.MarkEdited(); }, 260));
             AddRow(s, "Color", MkColorBtn(chart.Color, hx => { chart.Color = hx; _app.MarkEdited(); }));
             int fi = Array.IndexOf(Model.FONT_SIZES, chart.FontSize); if (fi < 0) fi = 1;
             AddRow(s, "Font size", MkCombo(Model.FONT_LABELS, fi, i => { chart.FontSize = Model.FONT_SIZES[i]; _app.MarkEdited(); }, 160));
@@ -618,7 +623,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         {
             Id = c.Id, Title = c.Title, SensorId = c.SensorId, Source = c.Source, Color = c.Color, FontSize = c.FontSize,
             Decimals = c.Decimals, Convert = c.Convert, Fill = c.Fill, LineWidth = c.LineWidth, DisplayType = c.DisplayType,
-            RangeMin = c.RangeMin, RangeMax = c.RangeMax, HistoryMinutes = c.HistoryMinutes,
+            TopProcesses = c.TopProcesses, RangeMin = c.RangeMin, RangeMax = c.RangeMax, HistoryMinutes = c.HistoryMinutes,
             DynamicColor = c.DynamicColor == null ? null : new DynamicColor
             {
                 Enabled = c.DynamicColor.Enabled, BaseColor = c.DynamicColor.BaseColor,

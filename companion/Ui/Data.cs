@@ -38,6 +38,21 @@ public sealed class WeatherData
     }
 }
 
+public sealed class TopProcessData
+{
+    public List<TopProcessItem> Cpu = new();
+    public List<TopProcessItem> Ram = new();
+    public List<TopProcessItem> Gpu = new();
+
+    public List<TopProcessItem> ForKind(string kind) => kind switch
+    {
+        "cpu" => Cpu,
+        "ram" => Ram,
+        "gpu" => Gpu,
+        _ => null,
+    };
+}
+
 public sealed class DashSnapshot
 {
     public bool Connected;
@@ -50,6 +65,7 @@ public sealed class DashSnapshot
     public int LatencyMs;
     public long LastOkMs;
     public WeatherData Weather = new();
+    public TopProcessData TopProcesses = new();
 
     public SensorValue GetValue(string id)
     {
@@ -151,6 +167,7 @@ public sealed class DashSnapshot
         snap.Game = o["game"] is JsonValue gv && gv.TryGetValue<string>(out string gs) ? gs : "";
         snap.Lang = o["lang"] is JsonValue lv && lv.TryGetValue<string>(out string ls) ? ls : "";
         snap.Weather = ParseWeather(o["weather"]);
+        snap.TopProcesses = ParseTopProcesses(o["procs"]);
         if (o["sensors"] is JsonArray arr)
         {
             foreach (JsonNode row in arr)
@@ -179,6 +196,31 @@ public sealed class DashSnapshot
             }
         }
         return snap;
+    }
+
+    public static TopProcessData ParseTopProcesses(JsonNode n)
+    {
+        var data = new TopProcessData();
+        if (n is not JsonObject o) return data;
+        static List<TopProcessItem> ParseList(JsonNode node)
+        {
+            var list = new List<TopProcessItem>();
+            if (node is not JsonArray arr) return list;
+            foreach (JsonNode row in arr)
+            {
+                if (row is not JsonArray a || a.Count < 2) continue;
+                string name = StrOf(a[0]);
+                double val = AsNum(a[1], 0.0);
+                if (name.Length == 0 || !double.IsFinite(val)) continue;
+                list.Add(new TopProcessItem { Name = name, Value = val });
+            }
+            if (list.Count > 5) list.RemoveRange(5, list.Count - 5);
+            return list;
+        }
+        data.Cpu = ParseList(o.TryGetPropertyValue("cpu", out JsonNode cpu) ? cpu : null);
+        data.Ram = ParseList(o.TryGetPropertyValue("ram", out JsonNode ram) ? ram : null);
+        data.Gpu = ParseList(o.TryGetPropertyValue("gpu", out JsonNode gpu) ? gpu : null);
+        return data;
     }
 
     private static string StrOf(JsonNode n)
