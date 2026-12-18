@@ -385,6 +385,8 @@ internal sealed class MenuListControl : Control
     public Action Cancel;
     public Func<int, Font> FontFor;
     public Func<int, Color[]> SwatchesFor;
+    private bool _drag;
+    private int _dragOffset;
 
     public MenuListControl(Pal pal, Color back)
     {
@@ -399,6 +401,31 @@ internal sealed class MenuListControl : Control
 
     public int MaxScroll => Math.Max(0, Items.Length * RowH + 8 - Height);
     public void ClampScroll() { Scroll = Math.Clamp(Scroll, 0, MaxScroll); }
+    public void ScrollByWheel(int delta)
+    {
+        if (MaxScroll <= 0 || delta == 0) return;
+        Scroll = Math.Clamp(Scroll - Math.Sign(delta) * RowH * 2, 0, MaxScroll);
+        Invalidate();
+    }
+    private RectangleF TrackRect() => new(Width - 12f, 6f, 6f, Math.Max(1f, Height - 12f));
+    private RectangleF ThumbRect()
+    {
+        if (MaxScroll <= 0) return RectangleF.Empty;
+        RectangleF t = TrackRect();
+        float contentH = Items.Length * RowH + 8f;
+        float th = MathF.Max(28f, t.Height * Math.Clamp(Height / contentH, 0.08f, 1f));
+        float ty = t.Y + (t.Height - th) * (Scroll / (float)Math.Max(1, MaxScroll));
+        return new RectangleF(t.X, ty, t.Width, th);
+    }
+    private void SetScrollFromMouse(int y)
+    {
+        RectangleF t = TrackRect();
+        RectangleF th = ThumbRect();
+        float span = MathF.Max(1f, t.Height - th.Height);
+        float frac = Math.Clamp((y - _dragOffset - t.Y) / span, 0f, 1f);
+        Scroll = (int)MathF.Round(frac * MaxScroll);
+        Invalidate();
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -441,16 +468,22 @@ internal sealed class MenuListControl : Control
         }
         if (MaxScroll > 0)
         {
-            float trackH = Height - 16f;
-            float thumbH = MathF.Max(24f, trackH * Height / (Items.Length * RowH + 8f));
-            float thumbY = 8f + (trackH - thumbH) * (Scroll / (float)Math.Max(1, MaxScroll));
-            UiPaint.FillRound(g, new RectangleF(Width - 7, thumbY, 3.5f, thumbH), 1.75f, Theme.Alpha(Pal.Muted, 0.55f));
+            RectangleF tr = TrackRect();
+            RectangleF th = ThumbRect();
+            UiPaint.FillRound(g, tr, tr.Width / 2f, Theme.Alpha(Pal.Muted, 0.14f));
+            UiPaint.FillRound(g, th, th.Width / 2f, Theme.Alpha(_drag ? Pal.Accent : Pal.Muted, _drag ? 0.85f : 0.55f));
         }
     }
 
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        if (CanFocus) Focus();
+    }
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_drag) { SetScrollFromMouse(e.Y); return; }
         int idx = (e.Y - 4 + Scroll) / RowH;
         int h = idx >= 0 && idx < Items.Length ? idx : -1;
         if (h != Hover) { Hover = h; Invalidate(); }
@@ -460,14 +493,28 @@ internal sealed class MenuListControl : Control
     {
         base.OnMouseDown(e);
         Focus();
+        if (e.Button == MouseButtons.Left && MaxScroll > 0 && e.X >= Width - 16)
+        {
+            RectangleF th = ThumbRect();
+            _drag = true;
+            _dragOffset = th.Contains(e.Location) ? (int)(e.Y - th.Y) : (int)(th.Height / 2f);
+            if (!th.Contains(e.Location)) SetScrollFromMouse(e.Y);
+            Capture = true;
+            Invalidate();
+            return;
+        }
         int idx = (e.Y - 4 + Scroll) / RowH;
         if (e.Button == MouseButtons.Left && idx >= 0 && idx < Items.Length) Pick?.Invoke(idx);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_drag) { _drag = false; Capture = false; Invalidate(); }
     }
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        Scroll = Math.Clamp(Scroll - Math.Sign(e.Delta) * RowH * 2, 0, MaxScroll);
-        Invalidate();
+        ScrollByWheel(e.Delta);
     }
     protected override bool IsInputKey(Keys keyData) => keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Escape || base.IsInputKey(keyData);
     protected override void OnKeyDown(KeyEventArgs e)
@@ -533,6 +580,8 @@ internal static class UiPopupList
         };
         popup.Deactivate += (_, _) => { try { popup.Close(); } catch { } };
         popup.FormClosed += (_, _) => { try { onClose?.Invoke(); } catch { } };
+        popup.MouseWheel += (_, e) => list.ScrollByWheel(e.Delta);
+        popup.Shown += (_, _) => { try { popup.Activate(); list.Focus(); } catch { } };
         // Position below the anchor, inside the working area of the screen.
         Rectangle wa = Screen.FromControl(owner).WorkingArea;
         int x = Math.Clamp(screenAnchor.Left, wa.Left + 4, Math.Max(wa.Left + 4, wa.Right - popup.Width - 4));
