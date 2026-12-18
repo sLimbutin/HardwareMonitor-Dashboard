@@ -21,10 +21,11 @@ The companion app:
 - **C# companion app** – rewritten from Rust to C# on .NET 8 with WinForms. It uses the Windows drawing APIs directly and reads the sensors only when needed, so it uses less CPU and memory than the old version.
 - **Built-in sensor bridge** – no separate bridge app is needed. The same program serves the tablet and feeds the editor.
 - **Wide sensor support** – CPU package and core sensors through PawnIO, AMD GPU (ADL), NVMe and ATA SMART data, AMD RAID, motherboard Super I/O sensors, DIMM temperatures, memory and page file, network rates, WHEA error count, weather (Open-Meteo) and RTSS frame rate sensors.
-- **Dashboard editor** – grid dashboard, stat cards, charts, sparklines, gauges, thresholds, color-by-value alerts, themes, backgrounds, pages and game profiles. Theme presets are picked from a dropdown list with a live color swatch row.
+- **Dashboard editor** – grid dashboard, stat cards, charts, sparklines, gauges, thresholds, color-by-value alerts, themes, backgrounds, pages and game profiles. Theme presets are picked from a dropdown list with color swatches and a live mini dashboard preview.
 - **Custom-drawn UI** – buttons, dropdown lists, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist are custom painted controls, so they follow the theme instead of the default Windows look.
 - **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so the tablet shows the same background picture.
-- **Card editor** – edit a card's title, grid size, charts, sensors, colors, thresholds and more with a live card preview.
+- **Card editor** – edit a card's title, grid size, charts, sensors, colors, thresholds and more with a live card preview. The editor scrolls with the mouse wheel or the scrollbar, so all sensor settings and color rules are easy to reach.
+- **Google Fonts** – 52 Google Font families are built into the companion and tablet apps. Pick a font in Settings → Appearance with a live preview; old system font names map to matching Google fonts. Text size scales from 50% to 200%.
 - **Hidden sensors** – hide any sensor from the editor and from the tablet in Settings → Connection.
 - **Tablet sync** – the tablet polls the bridge for pending layouts and confirms them. The last tablet layout is stored in `tablet-layout.json`, the same file the old bridge used, so existing tablets keep working.
 - **Device detection and 1:1 match** – the Android app reads the tablet model, Android version and screen resolution and posts them to the bridge (`/api/v1/device`, saved in `device.json`). The companion sets the layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
@@ -87,7 +88,7 @@ Bridge HTTP routes: `/`, `/status`, `/api/v1/sensors` (also `/sensors`), `/api/v
 The tablet app in `android/` is a standard Android app written in Java. It uses only the Android framework (no NDK, no external libraries, no AndroidX) and draws the dashboard with the Android canvas.
 
 - Shows the dashboard from the bridge layout (pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock and an optional battery indicator) with the monitor-and-pulse launcher icon.
-- **Full look support** – applies the theme colors, card style (solid, glass, liquid, HUD, material, outline), card transparency, background style (solid, gradient, glow, aurora, tonal, wallpaper image), font family, font size and page rotation of the main dashboard and of each game profile. The custom wallpaper from the companion is downloaded and cached on the tablet.
+- **Full look support** – applies the theme colors, card style (solid, glass, liquid, HUD, material, outline), card transparency, background style (solid, gradient, glow, aurora, tonal, wallpaper image), font family (52 bundled Google Fonts), font size (50%–200%) and page rotation of the main dashboard and of each game profile. The custom wallpaper from the companion is downloaded and cached on the tablet.
 - **Tablet settings** – battery indicator, screensaver (large clock with pixel shift after the bridge has been offline for the set time, tap to wake), active / screensaver / night-schedule brightness, alert beep when a sensor crosses its alert threshold, and start on tablet boot.
 - **Connection status pill** – the pill at the top center of the header shows the connection status (Searching…, Connecting…, Connected · N sensors, No bridge). The pill is also the dashboard IP setting: tap it to open the small **Bridge connection** popup with the PC bridge address (IP:port), **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live connection status and the tablet device info.
 - **First-launch tutorial** – on the first start, an overlay dims the dashboard, highlights the connection pill at the top center and shows a short card: "Set the dashboard IP address". **Set IP address** opens the connection popup; **Later** closes the tutorial. The tutorial is shown once.
@@ -96,7 +97,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.3.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.4.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -158,6 +159,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 
 ## Project status
 
+- **v1.4.0** – 52 Google Fonts with a live preview in the companion and tablet apps; font size range 50%–200%; theme previews and color swatches; larger Settings text; scrollable Card Editor.
 - **v1.3.0** – the companion app has a custom-drawn UI (dropdown menus, checkboxes, input and number boxes, color chips) with theme presets in a dropdown list; the tablet applies all dashboard and profile look settings plus the shared custom wallpaper; the connection pill moved to the top center of the screen; the tablet gets battery, screensaver, brightness schedule, alert beep and start-on-boot support; paint and network optimizations on both apps.
 - **v1.2.0** – the companion app is rewritten in C# (.NET 8, WinForms) with a tray icon; the Android app has a connection status pill that opens the bridge IP popup, and a first-launch tutorial that points to the pill; fresh screenshots and website.
 - **v1.0.1** – the Android tablet app is now a standard Java Android app: automatic UDP bridge detection, device reporting, cached layout upload, full screen dashboard with pages, charts, gauges and bars.
@@ -166,6 +168,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 ## Credits
 
 - [PawnIO](https://pawnio.eu/) – signed driver and modules for low-level hardware access. The module files in `pawnio/modules` are redistributed with their license (`pawnio/modules/COPYING`).
+- [Google Fonts](https://fonts.google.com/) – bundled font families (SIL Open Font License, see `companion/assets/fonts/OFL.txt`).
 - Open-Meteo – weather data.
 - RTSS (RivaTuner Statistics Server) – frame rate data.
 - .NET 8 and Windows Forms – desktop UI toolkit.

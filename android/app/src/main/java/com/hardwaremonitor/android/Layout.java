@@ -195,7 +195,7 @@ final class Layout {
             l.brightnessScheduleEnd = clamp(intv(o, "brightnessScheduleEnd", 7 * 60), 0, 1439);
             l.brightnessScheduleBrightness = clamp(intv(o, "brightnessScheduleBrightness", 20), 1, 100);
             l.cardTransparency = clamp(intv(o, "cardTransparency", 0), 0, 100);
-            l.settingsFontSize = clamp(intv(o, "settingsFontSize", 100), 70, 130);
+            l.settingsFontSize = clamp(intv(o, "settingsFontSize", 100), 50, 200);
             l.pageRotateSec = clamp(intv(o, "pageRotateSec", 0), 0, 3600);
             JSONObject th = o.optJSONObject("theme");
             if (th != null) {
@@ -241,7 +241,7 @@ final class Layout {
                     p.bgStyle = str(po, "bgStyle", "");
                     p.fontFamily = str(po, "fontFamily", "");
                     p.themePreset = str(po, "themePreset", "");
-                    if (po.has("settingsFontSize")) p.settingsFontSize = clamp(intv(po, "settingsFontSize", 100), 70, 130);
+                    if (po.has("settingsFontSize")) p.settingsFontSize = clamp(intv(po, "settingsFontSize", 100), 50, 200);
                     if (po.has("pageRotateSec")) p.pageRotateSec = clamp(intv(po, "pageRotateSec", 0), 0, 3600);
                     JSONObject pth = po.optJSONObject("theme");
                     if (pth != null) {

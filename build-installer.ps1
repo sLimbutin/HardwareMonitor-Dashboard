@@ -2,7 +2,7 @@ param([switch]$SkipBuild)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
-$version = "1.3.0"
+$version = "1.4.0"
 
 # 1. Publish the C# companion as a self-contained single-file Windows x64 app.
 $pub = Join-Path $here "companion\publish"
@@ -26,6 +26,7 @@ Copy-Item "$here\pawnio\modules\*" (Join-Path $stage "pawnio\modules") -Force
 Copy-Item "$here\installer\PawnIO_setup.exe" $stage -Force
 Copy-Item "$here\README.md" $stage -Force
 Copy-Item "$here\LICENSE" $stage -Force
+Copy-Item "$here/companion/assets/fonts/OFL.txt" $stage -Force
 
 $payload = Join-Path $here "installer\payload.zip"
 if (Test-Path $payload) { Remove-Item $payload -Force }
@@ -62,6 +63,7 @@ Copy-Item $exe $portable -Force
 Copy-Item "$here\pawnio\modules\*" (Join-Path $portable "pawnio\modules") -Force
 Copy-Item "$here\README.md" $portable -Force
 Copy-Item "$here\LICENSE" $portable -Force
+Copy-Item "$here/companion/assets/fonts/OFL.txt" $portable -Force
 Compress-Archive -Path "$portable\*" -DestinationPath $zip -CompressionLevel Optimal
 Remove-Item $portable -Recurse -Force
 

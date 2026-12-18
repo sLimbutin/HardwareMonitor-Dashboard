@@ -16,7 +16,7 @@ namespace HardwareMonitorCompanionSetup
         public const string ExeName = "HardwareMonitorCompanion.exe";
         public const string TaskName = "HardwareMonitorCompanion";
         public const string OldTaskName = "HardwareMonitorBridge";
-        public const string Version = "1.3.0";
+        public const string Version = "1.4.0";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HardwareMonitorCompanion";
 
         [STAThread]

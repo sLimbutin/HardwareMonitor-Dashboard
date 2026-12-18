@@ -2,12 +2,14 @@
 
 namespace HardwareMonitor;
 
-public sealed class CardEditorView : UserControl
+public sealed class CardEditorView : UserControl, IMessageFilter
 {
     private readonly MainForm _app;
     private readonly Panel _header;
-    private readonly TableLayoutPanel _body;
+    private readonly Panel _body;
     private readonly Panel _scroll;
+    private readonly Panel _content;
+    private readonly UiScrollBar _vbar;
     private readonly Panel _previewPanel;
     private readonly CardPreviewControl _preview;
     private readonly Label _subtitle;
@@ -22,6 +24,7 @@ public sealed class CardEditorView : UserControl
     private int _lastWidth = -1;
     private int _lastTickSec = -1;
     private int _lastCatalogCount = -1;
+    private int _scrollY;
 
     public CardEditorView(MainForm app)
     {
@@ -45,12 +48,18 @@ public sealed class CardEditorView : UserControl
         _header.Controls.Add(_subtitle);
         Controls.Add(_header);
 
-        _body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
-        _body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66f));
-        _body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34f));
-        _body.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
-        _previewPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(0) };
+        _body = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
+        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = false, Margin = new Padding(0) };
+        _content = new Panel { Location = new Point(0, 0), Margin = new Padding(0) };
+        _scroll.Controls.Add(_content);
+        _vbar = new UiScrollBar(P) { Dock = DockStyle.Right, Width = 14 };
+        _vbar.ValueChanged += (_, _) => { _scrollY = _vbar.Value; _content.Top = -_scrollY; };
+        _previewPanel = new Panel { Dock = DockStyle.Right, Width = 400, Padding = new Padding(12), Margin = new Padding(0) };
+        _body.Resize += (_, _) =>
+        {
+            _previewPanel.Width = Math.Max(260, (int)(_body.ClientSize.Width * 0.34f));
+            LayoutScroll();
+        };
         _preview = new CardPreviewControl { Dock = DockStyle.Fill };
         _previewHint = new Label
         {
@@ -60,17 +69,63 @@ public sealed class CardEditorView : UserControl
         };
         _previewPanel.Controls.Add(_preview);
         _previewPanel.Controls.Add(_previewHint);
-        _body.Controls.Add(_scroll, 0, 0);
-        _body.Controls.Add(_previewPanel, 1, 0);
+        _body.Controls.Add(_scroll);
+        _body.Controls.Add(_vbar);
+        _body.Controls.Add(_previewPanel);
         Controls.Add(_body);
         _body.BringToFront();
 
         _scroll.Resize += (_, _) =>
         {
             if (_inRebuild || !IsHandleCreated || !Visible) return;
-            int w = Math.Max(480, _scroll.ClientSize.Width - 36);
+            int w = TargetWidth();
             if (Math.Abs(w - _lastWidth) > 8) Rebuild();
+            else LayoutScroll();
         };
+    }
+
+    private void LayoutScroll()
+    {
+        if (_content == null || _scroll == null || _vbar == null) return;
+        _content.Width = Math.Max(100, _scroll.ClientSize.Width);
+        _content.Height = Math.Max(10, _y + 8);
+        _vbar.Configure(_content.Height, _scroll.ClientSize.Height);
+        _scrollY = Math.Clamp(_scrollY, 0, _vbar.MaxValue);
+        _content.Top = -_scrollY;
+        _vbar.Value = _scrollY;
+    }
+
+    private void ScrollBy(int dy)
+    {
+        if (_vbar == null) return;
+        _scrollY = Math.Clamp(_scrollY + dy, 0, _vbar.MaxValue);
+        _content.Top = -_scrollY;
+        _vbar.Value = _scrollY;
+    }
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != 0x020A || !Visible || _scroll == null || !_scroll.IsHandleCreated) return false;
+        Point pos = Cursor.Position;
+        Rectangle sr = _scroll.RectangleToScreen(_scroll.ClientRectangle);
+        Rectangle vr = _vbar.RectangleToScreen(_vbar.ClientRectangle);
+        if (!sr.Contains(pos) && !vr.Contains(pos)) return false;
+        int delta = (short)((long)m.WParam >> 16);
+        if (delta == 0) return false;
+        ScrollBy(-Math.Sign(delta) * Math.Max(64, _scroll.ClientSize.Height / 5));
+        return true;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Application.AddMessageFilter(this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Application.RemoveMessageFilter(this);
+        base.Dispose(disposing);
     }
 
     private Pal P => Theme.BuildPalette(_app.Layout, string.IsNullOrEmpty(_profileId) ? null : _app.Layout.ProfileIndex(_profileId), _app.MaterialDark);
@@ -217,7 +272,7 @@ public sealed class CardEditorView : UserControl
             stack.Controls.Add(ld);
         }
         panel.Controls.Add(stack);
-        _scroll.Controls.Add(panel);
+        _content.Controls.Add(panel);
         return s;
     }
 
@@ -227,7 +282,8 @@ public sealed class CardEditorView : UserControl
         s.Stack.Size = new Size(s.Width, prefH);
         s.Panel.Height = prefH + 30;
         _y += s.Panel.Height + 12;
-        _scroll.AutoScrollMinSize = new Size(TargetWidth() + 36, _y + 8);
+        _content.Height = _y + 8;
+        LayoutScroll();
     }
 
     private void AddRow(Sec s, string label, Control c, int labelW = 190)
@@ -286,17 +342,20 @@ public sealed class CardEditorView : UserControl
             _lastWidth = TargetWidth();
             _lastCatalogCount = _app.Sensors.Catalog.Count;
             _y = 14;
-            _scroll.SuspendLayout();
-            foreach (Control c in _scroll.Controls.Cast<Control>().ToList()) c.Dispose();
-            _scroll.Controls.Clear();
-            _scroll.AutoScrollPosition = new Point(0, 0);
+            _scrollY = 0;
+            _content.Top = 0;
+            _content.SuspendLayout();
+            foreach (Control c in _content.Controls.Cast<Control>().ToList()) c.Dispose();
+            _content.Controls.Clear();
             Pal p = P;
             BackColor = p.Bg;
+            _body.BackColor = p.Bg;
             _scroll.BackColor = p.Bg;
+            _content.BackColor = p.Bg;
             _header.BackColor = p.Bg;
             _previewPanel.BackColor = p.Bg;
             _previewHint.ForeColor = p.Muted;
-            _scroll.AutoScroll = true;
+            _vbar.SetPal(p);
 
             // Header controls (recreate each rebuild to refresh colors)
             foreach (Control c in _header.Controls.Cast<Control>().ToList()) if (c != _subtitle) c.Dispose();
@@ -327,7 +386,8 @@ public sealed class CardEditorView : UserControl
             BuildCardSection(card);
             BuildChartsSection(card);
             BuildSensorsSection(card);
-            _scroll.ResumeLayout(true);
+            _content.ResumeLayout(true);
+            LayoutScroll();
             SyncLive();
         }
         finally { _loading = false; _inRebuild = false; }

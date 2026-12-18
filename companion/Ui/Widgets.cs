@@ -3,6 +3,8 @@
 
 using System.Globalization;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
 
 namespace HardwareMonitor;
 
@@ -22,6 +24,171 @@ internal static class UiFonts
     }
 
     public static Font Mono(float sizePx, bool bold = true) => Get(sizePx, bold, "Consolas");
+}
+
+/// <summary>Google Fonts bundled with the app (SIL Open Font License). Loaded once from embedded TTF files.</summary>
+internal static class GoogleFonts
+{
+    public sealed class Def
+    {
+        public string Name;
+        public string Family;
+        public string[] Files;
+        public Def(string name, string family, params string[] files) { Name = name; Family = family; Files = files; }
+    }
+
+    private static readonly Def[] Defs =
+    {
+        new("Inter", "Inter", "Inter.ttf"),
+        new("Roboto", "Roboto", "Roboto.ttf"),
+        new("Montserrat", "Montserrat", "Montserrat.ttf"),
+        new("Open Sans", "Open Sans", "OpenSans.ttf"),
+        new("Poppins", "Poppins", "Poppins-Regular.ttf", "Poppins-Bold.ttf"),
+        new("Lato", "Lato", "Lato-Regular.ttf", "Lato-Bold.ttf"),
+        new("Barlow", "Barlow", "Barlow-Regular.ttf", "Barlow-Bold.ttf"),
+        new("Barlow Condensed", "Barlow Condensed", "BarlowCondensed-Regular.ttf", "BarlowCondensed-Bold.ttf"),
+        new("Fira Sans", "Fira Sans", "FiraSans-Regular.ttf", "FiraSans-Bold.ttf"),
+        new("Rubik", "Rubik", "Rubik.ttf"),
+        new("Quicksand", "Quicksand", "Quicksand.ttf"),
+        new("Space Grotesk", "Space Grotesk", "SpaceGrotesk.ttf"),
+        new("DM Sans", "DM Sans 14pt", "DMSans.ttf"),
+        new("Outfit", "Outfit", "Outfit.ttf"),
+        new("Sora", "Sora", "Sora.ttf"),
+        new("Manrope", "Manrope", "Manrope.ttf"),
+        new("Work Sans", "Work Sans", "WorkSans.ttf"),
+        new("Oswald", "Oswald", "Oswald.ttf"),
+        new("Rajdhani", "Rajdhani", "Rajdhani-Regular.ttf", "Rajdhani-Bold.ttf"),
+        new("Chakra Petch", "Chakra Petch", "ChakraPetch-Regular.ttf", "ChakraPetch-Bold.ttf"),
+        new("Exo 2", "Exo 2", "Exo2.ttf"),
+        new("Orbitron", "Orbitron", "Orbitron.ttf"),
+        new("Oxanium", "Oxanium", "Oxanium.ttf"),
+        new("Teko", "Teko", "Teko.ttf"),
+        new("JetBrains Mono", "JetBrains Mono", "JetBrainsMono.ttf"),
+        new("Space Mono", "Space Mono", "SpaceMono-Regular.ttf", "SpaceMono-Bold.ttf"),
+        new("IBM Plex Mono", "IBM Plex Mono", "IBMPlexMono-Regular.ttf", "IBMPlexMono-Bold.ttf"),
+        new("Share Tech Mono", "Share Tech Mono", "ShareTechMono-Regular.ttf"),
+        new("VT323", "VT323", "VT323-Regular.ttf"),
+        new("Press Start 2P", "Press Start 2P", "PressStart2P-Regular.ttf"),
+        new("Silkscreen", "Silkscreen", "Silkscreen-Regular.ttf", "Silkscreen-Bold.ttf"),
+        new("Courier Prime", "Courier Prime", "CourierPrime-Regular.ttf", "CourierPrime-Bold.ttf"),
+        new("Playfair Display", "Playfair Display", "PlayfairDisplay.ttf"),
+        new("PT Sans", "PT Sans", "PT_Sans-Web-Regular.ttf", "PT_Sans-Web-Bold.ttf"),
+        new("Kanit", "Kanit", "Kanit-Regular.ttf", "Kanit-Bold.ttf"),
+        new("Prompt", "Prompt", "Prompt-Regular.ttf", "Prompt-Bold.ttf"),
+        new("Mitr", "Mitr", "Mitr-Regular.ttf", "Mitr-Bold.ttf"),
+        new("Hind", "Hind", "Hind-Regular.ttf", "Hind-Bold.ttf"),
+        new("Mukta", "Mukta", "Mukta-Regular.ttf", "Mukta-Bold.ttf"),
+        new("Bebas Neue", "Bebas Neue", "BebasNeue-Regular.ttf"),
+        new("Anton", "Anton", "Anton-Regular.ttf"),
+        new("Righteous", "Righteous", "Righteous-Regular.ttf"),
+        new("Audiowide", "Audiowide", "Audiowide-Regular.ttf"),
+        new("Pacifico", "Pacifico", "Pacifico-Regular.ttf"),
+        new("Lobster", "Lobster", "Lobster-Regular.ttf"),
+        new("Varela Round", "Varela Round", "VarelaRound-Regular.ttf"),
+        new("Caveat", "Caveat", "Caveat.ttf"),
+        new("Comfortaa", "Comfortaa", "Comfortaa.ttf"),
+        new("Fredoka", "Fredoka", "Fredoka.ttf"),
+        new("Baloo 2", "Baloo 2", "Baloo2.ttf"),
+        new("Catamaran", "Catamaran", "Catamaran.ttf"),
+        new("IBM Plex Sans", "IBM Plex Sans", "IBMPlexSans.ttf"),
+    };
+
+    private static readonly Dictionary<string, Def> ByName = BuildIndex();
+    private static readonly Dictionary<(string name, int half, bool bold), Font> Cache = new();
+    private static readonly object Sync = new();
+    private static Dictionary<string, FontFamily> _families;
+    private static PrivateFontCollection _pfc;
+
+    private static Dictionary<string, Def> BuildIndex()
+    {
+        var d = new Dictionary<string, Def>(StringComparer.OrdinalIgnoreCase);
+        foreach (Def x in Defs) { d[x.Name] = x; d[x.Family] = x; }
+        return d;
+    }
+
+    public static string[] Names => Defs.Select(d => d.Name).ToArray();
+
+    private static void Ensure()
+    {
+        if (_families != null) return;
+        lock (Sync)
+        {
+            if (_families != null) return;
+            var pfc = new PrivateFontCollection();
+            var asm = typeof(GoogleFonts).Assembly;
+            foreach (Def d in Defs)
+            {
+                foreach (string file in d.Files)
+                {
+                    using Stream s = asm.GetManifestResourceStream("fonts/" + file);
+                    if (s == null) continue;
+                    byte[] buf = new byte[s.Length];
+                    int off = 0;
+                    while (off < buf.Length)
+                    {
+                        int n = s.Read(buf, off, buf.Length - off);
+                        if (n <= 0) break;
+                        off += n;
+                    }
+                    IntPtr mem = Marshal.AllocHGlobal(buf.Length);
+                    Marshal.Copy(buf, 0, mem, buf.Length);
+                    try { pfc.AddMemoryFont(mem, buf.Length); } catch { }
+                }
+            }
+            var map = new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+            foreach (FontFamily ff in pfc.Families) map[ff.Name] = ff;
+            _pfc = pfc;
+            _families = map;
+        }
+    }
+
+    public static string Normalize(string family)
+    {
+        string f = (family ?? "").Trim();
+        if (f.Length == 0) return "Inter";
+        string l = f.ToLowerInvariant();
+        switch (l)
+        {
+            case "sans-serif": case "system-ui": case "segoe ui": case "arial": case "calibri": case "tahoma": case "verdana": case "helvetica": case "helvetica neue":
+                return "Inter";
+            case "monospace": case "consolas": case "courier new": case "courier":
+                return "JetBrains Mono";
+            case "serif": case "georgia": case "times new roman": case "times": case "cambria":
+                return "Playfair Display";
+        }
+        if (ByName.TryGetValue(f, out Def d)) return d.Name;
+        return "Inter";
+    }
+
+    public static string ResolveFamily(string family) => ByName.TryGetValue(Normalize(family), out Def d) ? d.Family : "Inter";
+
+    public static bool TryGetFamily(string family, out FontFamily ff)
+    {
+        Ensure();
+        string name = Normalize(family);
+        Def d = ByName[name];
+        return _families.TryGetValue(d.Family, out ff);
+    }
+
+    public static Font CreateFont(string family, float px, bool bold)
+    {
+        string name = Normalize(family);
+        int half = (int)MathF.Round(MathF.Max(1f, px) * 2f);
+        var key = (name, half, bold);
+        lock (Cache) { if (Cache.TryGetValue(key, out Font f)) return f; }
+        Font font;
+        if (TryGetFamily(name, out FontFamily ff))
+        {
+            FontStyle style = bold && ff.IsStyleAvailable(FontStyle.Bold) ? FontStyle.Bold : FontStyle.Regular;
+            font = new Font(ff, MathF.Max(1f, half / 2f), style, GraphicsUnit.Pixel);
+        }
+        else
+        {
+            font = new Font("Segoe UI", MathF.Max(1f, half / 2f), bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+        }
+        lock (Cache) Cache[key] = font;
+        return font;
+    }
 }
 
 internal static class UiPaint
@@ -216,6 +383,8 @@ internal sealed class MenuListControl : Control
     public Color Back;
     public Action<int> Pick;
     public Action Cancel;
+    public Func<int, Font> FontFor;
+    public Func<int, Color[]> SwatchesFor;
 
     public MenuListControl(Pal pal, Color back)
     {
@@ -247,8 +416,19 @@ internal sealed class MenuListControl : Control
             bool hov = i == Hover;
             if (sel) UiPaint.FillRound(g, row, 8f, Pal.TonalBg());
             else if (hov) UiPaint.FillRound(g, row, 8f, Theme.Mix(Back, Pal.Text, 0.07f));
-            var tr = new RectangleF(row.X + 12, row.Y, row.Width - 40, row.Height);
-            UiPaint.Text(g, tr, Items[i], Font, sel ? Pal.Text : Pal.Text);
+            Color[] sw = SwatchesFor?.Invoke(i);
+            float rightPad = sw != null && sw.Length > 0 ? 92f : 40f;
+            var tr = new RectangleF(row.X + 12, row.Y, row.Width - rightPad, row.Height);
+            UiPaint.Text(g, tr, Items[i], FontFor?.Invoke(i) ?? Font, sel ? Pal.Text : Pal.Text);
+            if (sw != null && sw.Length > 0)
+            {
+                for (int k = 0; k < Math.Min(4, sw.Length); k++)
+                {
+                    var dot = new RectangleF(row.Right - 84 + k * 15f, row.Y + row.Height / 2f - 5f, 10f, 10f);
+                    UiPaint.FillRound(g, dot, 5f, sw[k]);
+                    UiPaint.StrokeRound(g, dot, 5f, Theme.Alpha(Pal.Text, 0.25f), 1f);
+                }
+            }
             if (sel)
             {
                 using var pen = new Pen(Pal.Accent, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
@@ -317,7 +497,7 @@ internal sealed class MenuListControl : Control
 internal static class UiPopupList
 {
     /// <summary>Shows a custom drop-down list under screenAnchor. Closes on outside click, Esc or pick.</summary>
-    public static Form Show(Control owner, Rectangle screenAnchor, string[] items, int selected, Pal pal, Action<int> onPick, Action onClose = null)
+    public static Form Show(Control owner, Rectangle screenAnchor, string[] items, int selected, Pal pal, Action<int> onPick, Action onClose = null, Func<int, Font> itemFont = null, Func<int, Color[]> swatches = null)
     {
         if (items == null || items.Length == 0) return null;
         int width = Math.Max(screenAnchor.Width, 120);
@@ -337,6 +517,7 @@ internal static class UiPopupList
         var list = new MenuListControl(pal, back)
         {
             Items = items, Selected = Math.Clamp(selected, 0, items.Length - 1), Dock = DockStyle.Fill,
+            FontFor = itemFont, SwatchesFor = swatches,
         };
         list.Pick = i =>
         {
@@ -377,6 +558,8 @@ public sealed class Dropdown : Control
     private bool _hover;
     private int _closedTick;
 
+    public Func<int, Font> ItemFont;
+    public Func<int, Color[]> SwatchesFor;
     public event EventHandler SelectedIndexChanged;
 
     public Dropdown(string[] items, int selected, Pal pal, int width)
@@ -457,7 +640,7 @@ public sealed class Dropdown : Control
         {
             _closedTick = Environment.TickCount;
             Invalidate();
-        });
+        }, ItemFont, SwatchesFor);
         Invalidate();
     }
 
@@ -523,6 +706,7 @@ public sealed class Toggle : Control
     }
 
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); AutoWidth(); Invalidate(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); AutoWidth(); Invalidate(); }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
@@ -1029,5 +1213,272 @@ public sealed class CheckList : Control
         }
         finally { g.Restore(state); }
         UiPaint.StrokeRound(g, outer, 10f, Focused ? Theme.Mix(p.InputBorder(), p.Accent, 0.6f) : p.InputBorder(), 1f);
+    }
+}
+
+
+// ── Theme preview (mini dashboard mockup for the selected theme preset) ──────
+
+public sealed class ThemePreview : Control
+{
+    private readonly Pal _pal;
+    private readonly Color _bg, _card, _cardSub, _accent, _text, _muted, _border;
+    private readonly bool _glass;
+
+    public ThemePreview(Preset preset, LayoutModel layout, int? pid, Pal pal)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        _pal = pal;
+        string[] c;
+        if (preset != null)
+        {
+            c = Model.PresetColors(preset);
+            string key = preset.Key ?? "";
+            string nm = preset.Name ?? "";
+            _glass = key.StartsWith("glass", StringComparison.OrdinalIgnoreCase) || nm.Contains("Glass", StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            string[] def = Model.PresetColors(Model.PRESETS[0]);
+            c = new string[Model.THEME_KEYS.Length];
+            for (int i = 0; i < c.Length; i++) c[i] = layout.ThemeColor(pid, Model.THEME_KEYS[i], def[i]);
+            string cs = layout.GetCardStyle(pid) ?? "";
+            _glass = cs == "glass" || cs == "liquid";
+        }
+        _bg = Theme.ParseHex(c[0], Color.Black);
+        _card = Theme.ParseHex(c[1], Color.FromArgb(18, 18, 18));
+        _cardSub = Theme.ParseHex(c[2], Color.FromArgb(26, 26, 26));
+        _accent = Theme.ParseHex(c[3], Color.FromArgb(56, 189, 248));
+        _text = Theme.ParseHex(c[4], Color.White);
+        _muted = Theme.ParseHex(c[5], Color.Gray);
+        _border = Theme.ParseHex(c[6], Color.FromArgb(60, 60, 60));
+        Width = 600;
+        Height = 150;
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(UiPaint.ParentBg(this, _pal));
+        if (Width < 40 || Height < 40) return;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        using var path = DashCanvas.RoundPath(r, 12f);
+        var state = g.Save();
+        try
+        {
+            g.SetClip(path, CombineMode.Intersect);
+            using (var lg = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), _bg, Theme.Mix(_bg, _accent, _glass ? 0.30f : 0.10f), 35f))
+                g.FillRectangle(lg, 0, 0, Width, Height);
+            if (_glass)
+            {
+                using var glow = new SolidBrush(Theme.Alpha(_accent, 0.16f));
+                g.FillEllipse(glow, Width * 0.52f, -Height * 0.55f, Width * 0.72f, Height * 1.7f);
+            }
+            Font fTitle = GoogleFonts.CreateFont("Inter", 12f, true);
+            Font fClock = GoogleFonts.CreateFont("Inter", 10.5f, false);
+            Font fSmall = GoogleFonts.CreateFont("Inter", 8.5f, true);
+            Font fBig = GoogleFonts.CreateFont("Inter", 22f, true);
+            Font fGauge = GoogleFonts.CreateFont("Inter", 15f, true);
+            UiPaint.Text(g, new RectangleF(14, 7, Width * 0.6f, 20), "Hardware Monitor", fTitle, _text);
+            UiPaint.Text(g, new RectangleF(Width - 84, 7, 70, 20), "14:05", fClock, _muted, StringAlignment.Far);
+            float top = 34f, bottom = Height - 12f;
+            float cw = (Width - 28f - 10f) * 0.56f;
+            float ch = bottom - top;
+            var c1 = new RectangleF(14f, top, cw, ch);
+            var c2 = new RectangleF(14f + cw + 10f, top, Width - 28f - cw - 10f, ch);
+            Color cardFill = _glass ? Theme.Alpha(_card, 215) : _card;
+            UiPaint.FillRound(g, c1, 9f, cardFill);
+            UiPaint.StrokeRound(g, c1, 9f, Theme.Alpha(_border, 0.9f), 1f);
+            UiPaint.FillRound(g, c2, 9f, cardFill);
+            UiPaint.StrokeRound(g, c2, 9f, Theme.Alpha(_border, 0.9f), 1f);
+            UiPaint.Text(g, new RectangleF(c1.X + 10, c1.Y + 5, c1.Width - 20, 15), "CPU TEMPERATURE", fSmall, _muted);
+            UiPaint.Text(g, new RectangleF(c1.X + 10, c1.Y + 19, c1.Width - 20, 28), "54°C", fBig, _accent);
+            float gx = c1.X + 10, gy = c1.Y + 52, gw = c1.Width - 20, gh = c1.Height - 62;
+            if (gh > 10)
+            {
+                var pts = new[]
+                {
+                    new PointF(gx, gy + gh * 0.72f), new PointF(gx + gw * 0.18f, gy + gh * 0.34f),
+                    new PointF(gx + gw * 0.36f, gy + gh * 0.56f), new PointF(gx + gw * 0.55f, gy + gh * 0.20f),
+                    new PointF(gx + gw * 0.74f, gy + gh * 0.46f), new PointF(gx + gw, gy + gh * 0.14f),
+                };
+                using var fp = new GraphicsPath();
+                fp.AddLines(pts);
+                fp.AddLine(pts[pts.Length - 1].X, gy + gh, pts[0].X, gy + gh);
+                fp.CloseFigure();
+                using var fb = new SolidBrush(Theme.Alpha(_accent, 0.18f));
+                g.FillPath(fb, fp);
+                using var pen = new Pen(_accent, 2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawLines(pen, pts);
+            }
+            float cx = c2.X + c2.Width / 2f, cy = c2.Y + c2.Height * 0.50f;
+            float rad = MathF.Min(c2.Width, c2.Height) * 0.27f;
+            using (var track = new Pen(Theme.Alpha(_muted, 0.25f), 6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(track, cx - rad, cy - rad, rad * 2, rad * 2, 135f, 270f);
+            using (var arc = new Pen(_accent, 6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(arc, cx - rad, cy - rad, rad * 2, rad * 2, 135f, 190f);
+            UiPaint.Text(g, new RectangleF(c2.X, cy - 12, c2.Width, 24), "68%", fGauge, _text, StringAlignment.Center);
+            UiPaint.Text(g, new RectangleF(c2.X, c2.Y + 5, c2.Width, 15), "GPU LOAD", fSmall, _muted, StringAlignment.Center);
+            float barY = c2.Y + c2.Height - 22f;
+            for (int i = 0; i < 3; i++)
+            {
+                float bx = c2.X + 10 + i * ((c2.Width - 20) / 3f);
+                float bw = (c2.Width - 20) / 3f - 6f;
+                UiPaint.FillRound(g, new RectangleF(bx, barY, MathF.Max(4, bw), 5f), 2.5f, Theme.Alpha(_muted, 0.25f));
+                UiPaint.FillRound(g, new RectangleF(bx, barY, MathF.Max(4, bw) * (0.45f + i * 0.2f), 5f), 2.5f, _accent);
+            }
+        }
+        finally { g.Restore(state); }
+        UiPaint.StrokeRound(g, r, 12f, Theme.Alpha(_border, 0.9f), 1f);
+    }
+}
+
+// ── Font preview (sample text in the selected Google font) ───────────────────
+
+public sealed class FontPreview : Control
+{
+    private readonly string _family;
+    private readonly Pal _pal;
+
+    public FontPreview(string family, Pal pal)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        _family = family ?? "Inter";
+        _pal = pal;
+        Width = 500;
+        Height = 96;
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(UiPaint.ParentBg(this, _pal));
+        var r = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        UiPaint.FillRound(g, r, 10f, Theme.Over(_pal.InputBg(), _pal.Card));
+        UiPaint.StrokeRound(g, r, 10f, _pal.InputBorder(), 1f);
+        Font big = GoogleFonts.CreateFont(_family, 30f, true);
+        Font mid = GoogleFonts.CreateFont(_family, 15f, false);
+        Font small = GoogleFonts.CreateFont(_family, 12f, false);
+        UiPaint.Text(g, new RectangleF(14, 6, Width - 28, 40), "Aa 0123456789", big, _pal.Text);
+        UiPaint.Text(g, new RectangleF(14, 46, Width - 28, 24), "CPU 54°C · GPU 68% · 1920×1080 · Fan 1200 RPM", mid, _pal.Text);
+        UiPaint.Text(g, new RectangleF(14, 70, Width - 28, 20), "The quick brown fox jumps over the lazy dog", small, _pal.Muted);
+    }
+}
+
+// ── Vertical scroll bar (themed, used by the card editor) ────────────────────
+
+public sealed class UiScrollBar : Control
+{
+    private Pal _pal;
+    private int _value, _max, _large = 1;
+    private bool _drag, _hover;
+    private int _dragOffset;
+
+    public event EventHandler ValueChanged;
+
+    public UiScrollBar(Pal pal)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
+            | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        _pal = pal;
+        Width = 14;
+        TabStop = false;
+        BackColor = Color.Transparent;
+    }
+
+    public int Value
+    {
+        get => _value;
+        set
+        {
+            int v = Math.Clamp(value, 0, MaxValue);
+            if (v == _value) return;
+            _value = v;
+            Invalidate();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public int MaxValue => Math.Max(0, _max - _large);
+
+    public void Configure(int contentHeight, int viewportHeight)
+    {
+        _max = Math.Max(0, contentHeight);
+        _large = Math.Max(1, viewportHeight);
+        _value = Math.Clamp(_value, 0, MaxValue);
+        Invalidate();
+    }
+
+    public void SetPal(Pal pal) { _pal = pal; Invalidate(); }
+
+    private RectangleF Track() => new(4f, 4f, Math.Max(2f, Width - 8f), Math.Max(1f, Height - 8f));
+
+    private RectangleF Thumb()
+    {
+        RectangleF t = Track();
+        int mv = MaxValue;
+        if (mv <= 0) return RectangleF.Empty;
+        float th = MathF.Max(28f, t.Height * Math.Clamp(_large / (float)Math.Max(1, _max), 0.05f, 1f));
+        float ty = t.Y + (t.Height - th) * (_value / (float)mv);
+        return new RectangleF(t.X, ty, t.Width, th);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(UiPaint.ParentBg(this, _pal));
+        if (MaxValue <= 0) return;
+        RectangleF t = Track();
+        RectangleF th = Thumb();
+        UiPaint.FillRound(g, t, t.Width / 2f, Theme.Alpha(_pal.Muted, 0.14f));
+        UiPaint.FillRound(g, th, th.Width / 2f, Theme.Alpha(_drag || _hover ? _pal.Accent : _pal.Muted, _drag || _hover ? 0.85f : 0.55f));
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || MaxValue <= 0) return;
+        RectangleF th = Thumb();
+        if (th.Contains(e.Location)) { _drag = true; _dragOffset = (int)(e.Y - th.Y); }
+        else { _drag = true; _dragOffset = (int)(th.Height / 2f); SetFromMouse(e.Y); }
+        Capture = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_drag) SetFromMouse(e.Y);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_drag) { _drag = false; Capture = false; Invalidate(); }
+    }
+
+    private void SetFromMouse(int y)
+    {
+        RectangleF t = Track();
+        RectangleF th = Thumb();
+        float span = MathF.Max(1f, t.Height - th.Height);
+        float frac = Math.Clamp((y - _dragOffset - t.Y) / span, 0f, 1f);
+        Value = (int)MathF.Round(frac * MaxValue);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        Value -= Math.Sign(e.Delta) * Math.Max(48, _large / 4);
     }
 }

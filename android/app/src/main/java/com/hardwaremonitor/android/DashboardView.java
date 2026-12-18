@@ -111,27 +111,10 @@ final class DashboardView extends View {
         String fam = layout.effectiveFontFamily(profile);
         if (fam.equals(fontKey)) return;
         fontKey = fam;
-        String lf = fam.toLowerCase(Locale.ROOT);
-        if (lf.contains("mono") || lf.contains("consolas") || lf.contains("courier")) {
-            tfRegular = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL);
-            tfBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD);
-            tfMedium = tfRegular;
-        } else if (lf.contains("serif") || lf.contains("georgia") || lf.contains("times")) {
-            tfRegular = Typeface.create(Typeface.SERIF, Typeface.NORMAL);
-            tfBold = Typeface.create(Typeface.SERIF, Typeface.BOLD);
-            tfMedium = tfRegular;
-        } else if (lf.startsWith("sans") || lf.startsWith("system") || lf.startsWith("roboto")) {
-            tfRegular = Typeface.create("sans-serif", Typeface.NORMAL);
-            tfBold = Typeface.create("sans-serif", Typeface.BOLD);
-            tfMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        } else {
-            // Try the exact family name; unknown families fall back to the system sans-serif.
-            Typeface base = Typeface.create(fam, Typeface.NORMAL);
-            tfRegular = base != null ? base : Typeface.create("sans-serif", Typeface.NORMAL);
-            Typeface b = Typeface.create(fam, Typeface.BOLD);
-            tfBold = b != null ? b : Typeface.create(tfRegular, Typeface.BOLD);
-            tfMedium = tfRegular;
-        }
+        Typeface[] tf = Fonts.get(getContext(), fam);
+        tfRegular = tf[0];
+        tfBold = tf[1];
+        tfMedium = tf[2];
     }
 
     void setLayout(Layout l) {
@@ -225,7 +208,7 @@ final class DashboardView extends View {
         p.warning = 0xFFF59E0B;
         p.success = 0xFF10B981;
         p.radius = p.hud ? 14f : p.liquid ? 26f : p.material ? 28f : 20f;
-        p.fontScale = Layout.clampD(layout.effectiveSettingsFontSize(profile) / 100.0, 0.7, 1.3);
+        p.fontScale = Layout.clampD(layout.effectiveSettingsFontSize(profile) / 100.0, 0.5, 2.0);
 
         double ft = 1.0 - transp / 100.0;
         int fill;

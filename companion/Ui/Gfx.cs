@@ -30,7 +30,7 @@ public sealed class DashCanvas : IDisposable
         lock (FontPool)
         {
             if (FontPool.TryGetValue(key, out Font f)) return f;
-            f = new Font(family, MathF.Max(1f, half / 2f), bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+            f = GoogleFonts.CreateFont(family, MathF.Max(1f, half / 2f), bold);
             FontPool[key] = f;
             return f;
         }
@@ -51,20 +51,7 @@ public sealed class DashCanvas : IDisposable
 
     public static string ResolveFamily(string css)
     {
-        string f = (css ?? "").Trim().ToLowerInvariant();
-        string name = f switch
-        {
-            "" or "sans-serif" or "system-ui" or "roboto" or "inter" => "Segoe UI",
-            "monospace" => "Consolas",
-            "serif" => "Georgia",
-            _ => css.Trim().Trim('"', '\''),
-        };
-        try
-        {
-            using var test = new FontFamily(name);
-            return name;
-        }
-        catch { return "Segoe UI"; }
+        return GoogleFonts.ResolveFamily(css);
     }
 
     public Font GetFont(bool bold, float px)

@@ -432,7 +432,7 @@ public sealed class LayoutModel
         RefreshMs = Math.Max(RefreshMs, 1000);
         ChartMaxPoints = Model.ClampI(ChartMaxPoints, 5, 300);
         ChartTension = Model.ClampF(ChartTension, 0.0, 1.0);
-        SettingsFontSize = Model.ClampI(SettingsFontSize, 70, 130);
+        SettingsFontSize = Model.ClampI(SettingsFontSize, 50, 200);
         CardTransparency = Model.ClampI(CardTransparency, 0, 100);
         ScreensaverDelayMin = Model.ClampI(ScreensaverDelayMin, 1, 120);
         ActiveBrightness = Model.ClampI(ActiveBrightness, 1, 100);
@@ -599,7 +599,7 @@ public sealed class LayoutModel
         if (!Model.ValidBgStyle(pr.BgStyle)) pr.BgStyle = Model.ValidBgStyle(main.BgStyle) ? main.BgStyle : "solid";
         if (string.IsNullOrWhiteSpace(pr.FontFamily)) pr.FontFamily = string.IsNullOrWhiteSpace(main.FontFamily) ? "sans-serif" : main.FontFamily;
         if (string.IsNullOrEmpty(pr.ThemePreset)) pr.ThemePreset = main.ThemePreset ?? "";
-        pr.SettingsFontSize = Model.ClampI(pr.SettingsFontSize, 70, 130);
+        pr.SettingsFontSize = Model.ClampI(pr.SettingsFontSize, 50, 200);
         pr.CardTransparency = Model.ClampI(pr.CardTransparency, 0, 100);
         pr.PageRotateSec = Model.ClampI(pr.PageRotateSec, 0, 3600);
         if (pr.PageRotateSec > 0 && pr.PageRotateSec < 5) pr.PageRotateSec = 5;

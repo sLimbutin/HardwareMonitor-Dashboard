@@ -5,7 +5,7 @@ using HardwareMonitor.Bridge;
 
 namespace HardwareMonitor;
 
-public sealed class SettingsView : UserControl
+public sealed class SettingsView : UserControl, IMessageFilter
 {
     private readonly MainForm _app;
     private readonly Panel _headerPanel;
@@ -44,8 +44,8 @@ public sealed class SettingsView : UserControl
     {
         _app = app;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-        _tabPanel = new Panel { Dock = DockStyle.Top, Height = 52 };
-        _headerPanel = new Panel { Dock = DockStyle.Top, Height = 62 };
+        _tabPanel = new Panel { Dock = DockStyle.Top, Height = 54 };
+        _headerPanel = new Panel { Dock = DockStyle.Top, Height = 66 };
         _content = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         Controls.Add(_content);
         Controls.Add(_tabPanel);
@@ -77,6 +77,31 @@ public sealed class SettingsView : UserControl
         };
     }
 
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != 0x020A || !Visible || _content == null || !_content.IsHandleCreated) return false;
+        if (!_content.RectangleToScreen(_content.ClientRectangle).Contains(Cursor.Position)) return false;
+        int delta = (short)((long)m.WParam >> 16);
+        if (delta == 0) return false;
+        int cur = Math.Max(0, -_content.AutoScrollPosition.Y);
+        int max = Math.Max(0, _content.AutoScrollMinSize.Height - _content.ClientSize.Height);
+        int next = Math.Clamp(cur - Math.Sign(delta) * Math.Max(64, _content.ClientSize.Height / 5), 0, max);
+        _content.AutoScrollPosition = new Point(0, next);
+        return true;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Application.AddMessageFilter(this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Application.RemoveMessageFilter(this);
+        base.Dispose(disposing);
+    }
+
     private Pal P => Theme.BuildPalette(_app.Layout, _app.ProfileIndexOpt(), _app.MaterialDark);
     private int? Pid => _app.ProfileIndexOpt();
 
@@ -99,17 +124,17 @@ public sealed class SettingsView : UserControl
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         using (var b = new SolidBrush(p.Bg)) g.FillRectangle(b, _headerPanel.ClientRectangle);
         using (var tb = new SolidBrush(p.Text))
-        using (var f = new Font("Segoe UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var f = new Font("Segoe UI", 22f, FontStyle.Bold, GraphicsUnit.Pixel))
             g.DrawString("Settings", f, tb, 22f, 8f, (StringFormat)StringFormat.GenericTypographic.Clone());
         using (var sb = new SolidBrush(p.Muted))
-        using (var sf = new Font("Segoe UI", 11.5f, FontStyle.Regular, GraphicsUnit.Pixel))
-            g.DrawString(DashboardLabel(), sf, sb, 24f, 38f, (StringFormat)StringFormat.GenericTypographic.Clone());
-        using (var cf = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var sf = new Font("Segoe UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel))
+            g.DrawString(DashboardLabel(), sf, sb, 24f, 40f, (StringFormat)StringFormat.GenericTypographic.Clone());
+        using (var cf = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel))
         {
             var tsf = (StringFormat)StringFormat.GenericTypographic.Clone();
             tsf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces;
             float tw = g.MeasureString("Close", cf, 9999, tsf).Width + 32f;
-            _closeRect = new RectangleF(_headerPanel.Width - 22f - tw, 15f, tw, 32f);
+            _closeRect = new RectangleF(_headerPanel.Width - 22f - tw, 17f, tw, 34f);
             using var path = DashCanvas.RoundPath(_closeRect, 10f);
             using (var fill = new SolidBrush(_closeHover ? Theme.Mix(p.SoftChip(), p.Text, 0.06f) : p.SoftChip())) g.FillPath(fill, path);
             using (var pen = new Pen(p.SoftChipBorder(), 1f)) g.DrawPath(pen, path);
@@ -124,7 +149,7 @@ public sealed class SettingsView : UserControl
     {
         float xx = 18f;
         using Graphics g = CreateGraphics();
-        using Font f = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+        using Font f = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel);
         for (int i = 0; i < TABS.Length; i++)
         {
             float tw = g.MeasureString(TABS[i], f, 9999, StringFormat.GenericTypographic).Width + 26;
@@ -144,12 +169,12 @@ public sealed class SettingsView : UserControl
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float x = 18f;
         float cy = _tabPanel.Height / 2f;
-        using Font f = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+        using Font f = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel);
         for (int i = 0; i < TABS.Length; i++)
         {
             string t = TABS[i];
             float tw = g.MeasureString(t, f, 9999, StringFormat.GenericTypographic).Width + 26;
-            var r = new RectangleF(x, cy - 16, tw, 32);
+            var r = new RectangleF(x, cy - 17, tw, 34);
             bool active = i == _app.SettingsTab;
             using (var path = DashCanvas.RoundPath(r, 10))
             {
@@ -180,13 +205,16 @@ public sealed class SettingsView : UserControl
     // ── Control factories ────────────────────────────────────────────────────
 
     private static Color Mix(Color a, Color b, float t) => Theme.Mix(a, b, t);
+    private const float FS = 1.12f;
+    private static float S(float px) => px * FS;
+    private Font F(float px, bool bold = false) => UiFonts.Get(S(px), bold);
 
-    private Label MkLabel(string text, Color color, float px = 12.5f, bool bold = false, int maxWidth = 0)
+    private Label MkLabel(string text, Color color, float px = 14f, bool bold = false, int maxWidth = 0)
     {
         var l = new Label
         {
             Text = text, AutoSize = true, ForeColor = color, BackColor = Color.Transparent,
-            Font = UiFonts.Get(px, bold),
+            Font = F(px, bold),
             Margin = new Padding(0, 3, 0, 3),
         };
         if (maxWidth > 0) l.MaximumSize = new Size(maxWidth, 0);
@@ -196,7 +224,8 @@ public sealed class SettingsView : UserControl
     private UiButton MkBtn(string text, Action click, string kind = "secondary", int width = 0)
     {
         Pal p = P;
-        var b = new UiButton(text, p, kind) { Height = 32, Margin = new Padding(0, 3, 6, 3) };
+        var b = new UiButton(text, p, kind) { Height = 34, Margin = new Padding(0, 3, 6, 3) };
+        b.Font = F(12.5f, true);
         b.Width = width > 0 ? width : UiButton.Measure(text, b.Font);
         b.Click += (_, _) => { try { click(); } catch { } };
         return b;
@@ -212,33 +241,40 @@ public sealed class SettingsView : UserControl
 
     private InputBox MkText(string value, int width = 300, string placeholder = "")
     {
-        return new InputBox(value, P, width, placeholder) { Margin = new Padding(0, 3, 0, 3) };
+        var t = new InputBox(value, P, width, placeholder) { Height = 34, Margin = new Padding(0, 3, 0, 3) };
+        t.Inner.Font = F(13.5f);
+        return t;
     }
 
     private Dropdown MkCombo(string[] items, int selected, Action<int> changed, int width = 260)
     {
-        var cb = new Dropdown(items, selected, P, width);
+        var cb = new Dropdown(items, selected, P, width) { Height = 34 };
+        cb.Font = F(13.5f);
         cb.SelectedIndexChanged += (_, _) => { if (!_loading) changed(cb.SelectedIndex); };
         return cb;
     }
 
     private NumberBox MkNum(decimal val, decimal min, decimal max, decimal step, Action<decimal> changed, int width = 110)
     {
-        var n = new NumberBox(val, min, max, step, P, width);
+        var n = new NumberBox(val, min, max, step, P, width) { Height = 34 };
+        n.Inner.Font = F(13.5f);
         n.ValueChanged += (_, _) => { if (!_loading) changed(n.Value); };
         return n;
     }
 
     private Toggle MkCheck(string text, bool val, Action<bool> changed)
     {
-        var c = new Toggle(text, val, P) { Margin = new Padding(0, 3, 10, 3) };
+        var c = new Toggle(text, val, P) { Height = 26, Margin = new Padding(0, 3, 10, 3) };
+        c.Font = F(13.5f);
         c.CheckedChanged += (_, _) => { if (!_loading) changed(c.Checked); };
         return c;
     }
 
     private ColorChip MkColorBtn(string hex, Action<string> changed)
     {
-        return new ColorChip(hex, P, hx => { if (!_loading) changed(hx); }) { Margin = new Padding(0, 3, 6, 3) };
+        var c = new ColorChip(hex, P, hx => { if (!_loading) changed(hx); }) { Margin = new Padding(0, 3, 6, 3) };
+        c.Font = F(12.5f, true);
+        return c;
     }
 
     private sealed class Sec
@@ -262,12 +298,12 @@ public sealed class SettingsView : UserControl
         };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, w - 32));
         var s = new Sec { Panel = panel, Stack = stack, Width = w - 32, P = p };
-        var lblT = MkLabel(title, p.Text, 15f, true);
+        var lblT = MkLabel(title, p.Text, 16f, true);
         lblT.Margin = new Padding(0, 0, 0, 2);
         stack.Controls.Add(lblT);
         if (!string.IsNullOrEmpty(desc))
         {
-            var lblD = MkLabel(desc, p.Muted, 11.5f, false, w - 36);
+            var lblD = MkLabel(desc, p.Muted, 12.5f, false, w - 36);
             lblD.Margin = new Padding(0, 0, 0, 8);
             stack.Controls.Add(lblD);
         }
@@ -285,14 +321,14 @@ public sealed class SettingsView : UserControl
         _content.AutoScrollMinSize = new Size(Math.Max(TargetWidth() + 36, _content.ClientSize.Width), y + 8);
     }
 
-    private void AddRow(Sec s, string label, Control c, int labelW = 236)
+    private void AddRow(Sec s, string label, Control c, int labelW = 250)
     {
         Pal p = s.P;
-        var row = new Panel { Width = s.Width, Height = Math.Max(34, c.Height + 6), Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
+        var row = new Panel { Width = s.Width, Height = Math.Max(36, c.Height + 6), Margin = new Padding(0, 2, 0, 2), BackColor = p.Card };
         var l = new Label
         {
-            Text = label, AutoSize = false, Width = labelW, Height = 32, TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f), Location = new Point(0, (row.Height - 32) / 2),
+            Text = label, AutoSize = false, Width = labelW, Height = 34, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f), Location = new Point(0, (row.Height - 34) / 2),
         };
         c.Location = new Point(labelW, Math.Max(0, (row.Height - c.Height) / 2));
         c.Width = Math.Min(c.Width, Math.Max(120, s.Width - labelW - 6));
@@ -312,7 +348,7 @@ public sealed class SettingsView : UserControl
         s.Stack.Controls.Add(fl);
     }
 
-    private void AddPara(Sec s, string text, Color color, float px = 11.5f)
+    private void AddPara(Sec s, string text, Color color, float px = 12.5f)
     {
         var l = MkLabel(text, color, px, false, s.Width - 8);
         l.Margin = new Padding(0, 2, 0, 2);
@@ -335,6 +371,7 @@ public sealed class SettingsView : UserControl
         {
             _loading = true;
             _lastBuildWidth = TargetWidth();
+            int keepScroll = _lastTab == _app.SettingsTab ? Math.Max(0, -_content.AutoScrollPosition.Y) : 0;
             _lastTab = _app.SettingsTab;
             _content.SuspendLayout();
             foreach (Control c in _content.Controls.Cast<Control>().ToList()) c.Dispose();
@@ -357,6 +394,7 @@ public sealed class SettingsView : UserControl
                 default: BuildImportExport(ref y); break;
             }
             _content.ResumeLayout(true);
+            if (keepScroll > 0) _content.AutoScrollPosition = new Point(0, keepScroll);
             _tabPanel.Invalidate();
             _headerPanel.Invalidate();
         }
@@ -383,7 +421,8 @@ public sealed class SettingsView : UserControl
             AddRow(s, "Search", _tbHiddenSearch);
             _lblHiddenCount = MkLabel("", p.Muted, 11.5f);
             s.Stack.Controls.Add(_lblHiddenCount);
-            _clHidden = new CheckList(p, s.Width - 8, 216) { Margin = new Padding(0, 4, 0, 4) };
+            _clHidden = new CheckList(p, s.Width - 8, 230) { Margin = new Padding(0, 4, 0, 4) };
+            _clHidden.Font = F(13f);
             _clHidden.ItemToggled += (idx, on) =>
             {
                 if (_hiddenLoading || _app.Bridge == null) return;
@@ -505,9 +544,9 @@ public sealed class SettingsView : UserControl
 
     private Control FieldBox(string label, Control c)
     {
-        var p = new Panel { Width = c.Width + 8, Height = 56, Margin = new Padding(0, 0, 16, 0), BackColor = P.Card };
-        var l = new Label { Text = label, AutoSize = false, Width = c.Width + 8, Height = 20, ForeColor = P.Muted, BackColor = P.Card, Font = UiFonts.Get(11f, true), Location = new Point(0, 0) };
-        c.Location = new Point(0, 22);
+        var p = new Panel { Width = c.Width + 8, Height = 60, Margin = new Padding(0, 0, 16, 0), BackColor = P.Card };
+        var l = new Label { Text = label, AutoSize = false, Width = c.Width + 8, Height = 22, ForeColor = P.Muted, BackColor = P.Card, Font = F(11.5f, true), Location = new Point(0, 0) };
+        c.Location = new Point(0, 24);
         p.Controls.Add(l);
         p.Controls.Add(c);
         return p;
@@ -516,10 +555,10 @@ public sealed class SettingsView : UserControl
     private void AddCheckRow(Sec s, string label, string desc, bool val, Action<bool> changed)
     {
         Pal p = s.P;
-        var panel = new Panel { Width = s.Width, Height = 44, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
+        var panel = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
         var cb = MkCheck(label, val, changed);
         cb.Location = new Point(0, 2);
-        var l = new Label { Text = desc, AutoSize = false, Width = s.Width - 28, Height = 17, ForeColor = p.Muted, BackColor = p.Card, Font = UiFonts.Get(11f), Location = new Point(26, 25) };
+        var l = new Label { Text = desc, AutoSize = false, Width = s.Width - 28, Height = 19, ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f), Location = new Point(26, 27) };
         panel.Controls.Add(cb);
         panel.Controls.Add(l);
         s.Stack.Controls.Add(panel);
@@ -692,23 +731,42 @@ public sealed class SettingsView : UserControl
         int? pid = Pid;
         // Theme presets
         {
-            Sec s = NewSection("Theme preset", "Ready-made color themes for the selected dashboard. Pick a preset from the list to apply its colors, card style and background.", y);
+            Sec s = NewSection("Theme preset", "Ready-made color themes for the selected dashboard. Pick a preset from the list to apply its colors, card style and background. The preview shows the selected theme.", y);
             string curPreset = _app.Layout.GetThemePreset(pid);
             int presetIdx = Array.FindIndex(Model.PRESETS, pr => pr.Key == curPreset);
             var presetNames = new List<string>();
             if (presetIdx < 0) presetNames.Add("Custom colors");
             presetNames.AddRange(Model.PRESETS.Select(pr => PresetLabel(pr.Name)));
             int offset = presetIdx < 0 ? 1 : 0;
-            AddRow(s, "Theme", MkCombo(presetNames.ToArray(), presetIdx < 0 ? 0 : presetIdx + offset, i =>
+            Color[] CurrentSwatches()
+            {
+                string[] def = Model.PresetColors(Model.PRESETS[0]);
+                var arr = new Color[Model.THEME_KEYS.Length];
+                for (int k = 0; k < arr.Length; k++) arr[k] = Theme.ParseHex(_app.Layout.ThemeColor(pid, Model.THEME_KEYS[k], def[k]), Color.Black);
+                return arr;
+            }
+            var themeCombo = new Dropdown(presetNames.ToArray(), presetIdx < 0 ? 0 : presetIdx + offset, p, 300) { Height = 34 };
+            themeCombo.Font = F(13.5f);
+            themeCombo.SwatchesFor = i =>
             {
                 int pi = i - offset;
+                if (pi < 0 || pi >= Model.PRESETS.Length) return CurrentSwatches();
+                return Model.PresetColors(Model.PRESETS[pi]).Select(h => Theme.ParseHex(h, Color.Black)).ToArray();
+            };
+            themeCombo.SelectedIndexChanged += (_, _) =>
+            {
+                if (_loading) return;
+                int pi = themeCombo.SelectedIndex - offset;
                 if (pi < 0 || pi >= Model.PRESETS.Length) return;
                 _app.Layout.ApplyPreset(pid, Model.PRESETS[pi].Key);
                 _app.MarkEdited();
                 Rebuild();
-            }, 300));
+            };
+            AddRow(s, "Theme", themeCombo);
+            Preset selPreset = presetIdx >= 0 ? Model.PRESETS[presetIdx] : null;
+            AddRow(s, "Preview", new ThemePreview(selPreset, _app.Layout, pid, p) { Height = 150, Width = Math.Max(200, s.Width - 250 - 6) });
             AddRow(s, "Current colors", new ThemeSwatches(_app.Layout, pid, p));
-            AddPara(s, "A preset also sets the card style (Glass for glass presets) and the background style. Fine-tune them below, or pick custom colors in Colors.", p.Muted, 11f);
+            AddPara(s, "A preset also sets the card style (Glass for glass presets) and the background style. Fine-tune them below, or pick custom colors in Colors.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // UI style
@@ -739,7 +797,7 @@ public sealed class SettingsView : UserControl
                     _app.Toast("Wallpaper removed");
                     Rebuild();
                 }, "secondary"));
-            AddPara(s, $"Font family: {_app.Layout.GetFontFamily(pid)}. Settings text size: {_app.Layout.GetSettingsFontSize(pid)}%.", p.Muted, 11f);
+            AddPara(s, $"Font family: {GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid))}. Settings text size: {_app.Layout.GetSettingsFontSize(pid)}%.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // Colors
@@ -761,23 +819,24 @@ public sealed class SettingsView : UserControl
         }
         // Typography
         {
-            Sec s = NewSection("Typography", "The font is used for dashboard cards and numbers. Text size changes the scale of card text.", y);
-            var fams = new List<string> { "sans-serif", "monospace", "serif" };
-            try
+            Sec s = NewSection("Typography", "Google Fonts are built in. Pick a font for dashboard cards and numbers; the preview shows the selected font. Text size scales card text from 50% to 200%.", y);
+            string[] fams = GoogleFonts.Names;
+            string curFam = GoogleFonts.Normalize(_app.Layout.GetFontFamily(pid));
+            int famIdx = Array.IndexOf(fams, curFam); if (famIdx < 0) famIdx = 0;
+            var cbFam = new Dropdown(fams, famIdx, p, 280) { Height = 34 };
+            cbFam.Font = F(13.5f);
+            cbFam.ItemFont = i => GoogleFonts.CreateFont(fams[i], 13.5f, false);
+            cbFam.SelectedIndexChanged += (_, _) =>
             {
-                using var installed = new System.Drawing.Text.InstalledFontCollection();
-                foreach (FontFamily ff in installed.Families)
-                {
-                    if (ff.Name.StartsWith("@" ) || ff.Name.StartsWith(".")) continue;
-                    if (!fams.Contains(ff.Name)) fams.Add(ff.Name);
-                }
-            }
-            catch { }
-            string curFam = _app.Layout.GetFontFamily(pid);
-            if (!fams.Contains(curFam)) fams.Insert(0, curFam);
-            var cbFam = MkCombo(fams.ToArray(), fams.IndexOf(curFam), i => { _app.Layout.SetFontFamily(pid, fams[i]); _app.MarkEdited(); }, 240);
+                if (_loading) return;
+                _app.Layout.SetFontFamily(pid, fams[cbFam.SelectedIndex]);
+                _app.MarkEdited();
+                Rebuild();
+            };
             AddRow(s, "Font", cbFam);
+            AddRow(s, "Preview", new FontPreview(fams[cbFam.SelectedIndex], p) { Height = 96, Width = Math.Max(200, s.Width - 250 - 6) });
             AddRow(s, "Text size (%)", MkNum(_app.Layout.GetSettingsFontSize(pid), 50, 200, 5, v => { _app.Layout.SetSettingsFontSize(pid, (int)v); _app.MarkEdited(); }));
+            AddPara(s, "Text size range: 50% to 200%. The same value is sent to the tablet.", p.Muted, 11.5f);
             FinishSection(s, ref y);
         }
         // Clock, weather & battery
@@ -906,9 +965,9 @@ public sealed class SettingsView : UserControl
                 CardSpec card = _app.Layout.CardsOf(pid)[ci];
                 string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? "Card" : DashCanvas.CleanText(card.Title))}";
                 string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} rows  ·  {card.Charts.Count} charts  ·  {card.Sensors.Count} sensors";
-                var row = new Panel { Width = s.Width, Height = 44, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
-                var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 290, Height = 20, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f, true), AutoEllipsis = true };
-                var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 290, Height = 18, Location = new Point(0, 22), ForeColor = p.Muted, BackColor = p.Card, Font = UiFonts.Get(11f) };
+                var row = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
+                var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 290, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
+                var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 290, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
                 row.Controls.Add(l1); row.Controls.Add(l2);
                 int rx = s.Width - 282;
                 string cardId = card.Id;
@@ -960,13 +1019,13 @@ public sealed class SettingsView : UserControl
                 {
                     string pidStr = pr.Id;
                     string match = string.IsNullOrEmpty(pr.Match) ? "no match text" : pr.Match;
-                    var row = new Panel { Width = s.Width, Height = 38, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
+                    var row = new Panel { Width = s.Width, Height = 42, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
                     bool active = sel != null && sel.Id == pr.Id;
                     var l = new Label
                     {
                         Text = $"{DashCanvas.CleanText(pr.Name)}  ·  {pr.Cards.Count} cards  ·  match: {match}",
-                        AutoSize = false, Width = s.Width - 250, Height = 32, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
-                        ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f, active), AutoEllipsis = true,
+                        AutoSize = false, Width = s.Width - 250, Height = 34, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
+                        ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = F(12.5f, active), AutoEllipsis = true,
                     };
                     var bSel = MkBtn(active ? "Selected" : "Select", () => { _app.EditPid = pidStr; _app.CardsPageId = ""; if (_app.PreviewPid != "auto") _app.PreviewPid = pidStr; Rebuild(); }, active ? "tonal" : "secondary", 86);
                     bSel.Location = new Point(s.Width - 236, 4);
