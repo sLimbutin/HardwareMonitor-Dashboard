@@ -113,6 +113,7 @@ internal static class Program
         try
         {
             ApplicationConfiguration.Initialize();
+            Application.AddMessageFilter(new WheelRouter());
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (_, e) => LogCrash(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception);

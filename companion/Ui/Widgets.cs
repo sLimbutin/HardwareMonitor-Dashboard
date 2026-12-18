@@ -8,6 +8,49 @@ using System.Runtime.InteropServices;
 
 namespace HardwareMonitor;
 
+/// <summary>Control that can scroll itself when the mouse wheel turns over it.</summary>
+internal interface IWheelScrollable
+{
+    bool HandleWheel(int delta);
+}
+
+/// <summary>Routes mouse wheel messages to the control under the cursor, not only to the focused control.</summary>
+internal sealed class WheelRouter : IMessageFilter
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT p);
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != 0x020A) return false;
+        int delta = (short)((long)m.WParam >> 16);
+        if (delta == 0) return false;
+        Point pos = Cursor.Position;
+        IntPtr hwnd = WindowFromPoint(new POINT { X = pos.X, Y = pos.Y });
+        Control c = Control.FromHandle(hwnd) ?? Control.FromChildHandle(hwnd);
+        if (c == null) return false;
+        for (Control x = c; x != null; x = x.Parent)
+        {
+            if (x is IWheelScrollable ws && ws.HandleWheel(delta)) return true;
+            if (x is ScrollableControl sc && sc.AutoScroll)
+            {
+                int cur = Math.Max(0, -sc.AutoScrollPosition.Y);
+                int contentH = sc.AutoScrollMinSize.Height > 0 ? sc.AutoScrollMinSize.Height : sc.DisplayRectangle.Height;
+                int max = Math.Max(0, contentH - sc.ClientSize.Height);
+                if (max > 0)
+                {
+                    int next = Math.Clamp(cur - Math.Sign(delta) * Math.Max(64, sc.ClientSize.Height / 5), 0, max);
+                    sc.AutoScrollPosition = new Point(0, next);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}
+
 /// <summary>Shared GDI font cache: views rebuild often, and a new Font per control leaks GDI handles.</summary>
 internal static class UiFonts
 {
@@ -372,7 +415,7 @@ internal sealed class PopupForm : Form
     }
 }
 
-internal sealed class MenuListControl : Control
+internal sealed class MenuListControl : Control, IWheelScrollable
 {
     public string[] Items = Array.Empty<string>();
     public int Selected;
@@ -406,6 +449,12 @@ internal sealed class MenuListControl : Control
         if (MaxScroll <= 0 || delta == 0) return;
         Scroll = Math.Clamp(Scroll - Math.Sign(delta) * RowH * 2, 0, MaxScroll);
         Invalidate();
+    }
+    public bool HandleWheel(int delta)
+    {
+        if (MaxScroll <= 0) return false;
+        ScrollByWheel(delta);
+        return true;
     }
     private RectangleF TrackRect() => new(Width - 12f, 6f, 6f, Math.Max(1f, Height - 12f));
     private RectangleF ThumbRect()
@@ -870,7 +919,7 @@ public sealed class InputBox : Control
 
 // ── Number box (rounded field with − / + buttons) ────────────────────────────
 
-public sealed class NumberBox : Control
+public sealed class NumberBox : Control, IWheelScrollable
 {
     private readonly TextBox _edit;
     private Pal _pal;
@@ -923,11 +972,18 @@ public sealed class NumberBox : Control
             else if (e.KeyCode == Keys.Up) { Step(+1); e.Handled = true; }
             else if (e.KeyCode == Keys.Down) { Step(-1); e.Handled = true; }
         };
-        _edit.MouseWheel += (_, e) => Step(Math.Sign(e.Delta));
+        _edit.MouseWheel += (_, e) => HandleWheel(e.Delta);
         _edit.Enter += (_, _) => HandleInvalidate();
         _edit.Leave += (_, _) => HandleInvalidate();
         Controls.Add(_edit);
         LayoutEdit();
+    }
+
+    public bool HandleWheel(int delta)
+    {
+        if (!Enabled || delta == 0 || !(_edit.Focused || Focused)) return false;
+        Step(Math.Sign(delta));
+        return true;
     }
 
     public decimal Value
@@ -1140,13 +1196,14 @@ public sealed class ThemeSwatches : Control
 
 // ── Hidden sensor check list (custom scrollable checklist) ───────────────────
 
-public sealed class CheckList : Control
+public sealed class CheckList : Control, IWheelScrollable
 {
     private readonly List<(string text, bool on)> _rows = new();
     private Pal _pal;
     private int _scroll, _hover = -1;
     private const int RowH = 28, PadY = 4, Box = 16;
-    private bool _update;
+    private bool _update, _drag;
+    private int _dragOffset;
 
     /// <summary>Raised with (rowIndex, newChecked).</summary>
     public event Action<int, bool> ItemToggled;
@@ -1165,6 +1222,33 @@ public sealed class CheckList : Control
 
     public int Count => _rows.Count;
     public int MaxScroll => Math.Max(0, _rows.Count * RowH + PadY * 2 - Height);
+    private RectangleF TrackRect() => new(Width - 12f, 6f, 6f, Math.Max(1f, Height - 12f));
+    private RectangleF ThumbRect()
+    {
+        if (MaxScroll <= 0) return RectangleF.Empty;
+        RectangleF t = TrackRect();
+        float contentH = _rows.Count * RowH + PadY * 2f;
+        float th = MathF.Max(28f, t.Height * Math.Clamp(Height / Math.Max(1f, contentH), 0.08f, 1f));
+        float ty = t.Y + (t.Height - th) * (_scroll / (float)Math.Max(1, MaxScroll));
+        return new RectangleF(t.X, ty, t.Width, th);
+    }
+    private void SetScrollFromMouse(int y)
+    {
+        RectangleF t = TrackRect();
+        RectangleF th = ThumbRect();
+        float span = MathF.Max(1f, t.Height - th.Height);
+        float frac = Math.Clamp((y - _dragOffset - t.Y) / span, 0f, 1f);
+        _scroll = (int)MathF.Round(frac * MaxScroll);
+        Invalidate();
+    }
+    public bool HandleWheel(int delta)
+    {
+        if (MaxScroll <= 0 || delta == 0) return false;
+        _scroll = Math.Clamp(_scroll - Math.Sign(delta) * RowH * 3, 0, MaxScroll);
+        UpdateHover(PointToClient(Cursor.Position));
+        Invalidate();
+        return true;
+    }
     public void BeginUpdate() { _update = true; }
     public void EndUpdate() { _update = false; Invalidate(); }
     public void Clear() { _rows.Clear(); _scroll = 0; Invalidate(); }
@@ -1184,10 +1268,7 @@ public sealed class CheckList : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        int step = Math.Max(RowH, RowH * 3);
-        _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * step, 0, MaxScroll);
-        UpdateHover(PointToClient(Cursor.Position));
-        Invalidate();
+        HandleWheel(e.Delta);
     }
 
     private int IndexAt(int y)
@@ -1202,18 +1283,38 @@ public sealed class CheckList : Control
         if (h != _hover) { _hover = h; Invalidate(); }
     }
 
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); UpdateHover(e.Location); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_drag) { SetScrollFromMouse(e.Y); return; }
+        UpdateHover(e.Location);
+    }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover != -1) { _hover = -1; Invalidate(); } }
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         Focus();
+        if (e.Button == MouseButtons.Left && MaxScroll > 0 && e.X >= Width - 16)
+        {
+            RectangleF th = ThumbRect();
+            _drag = true;
+            _dragOffset = th.Contains(e.Location) ? (int)(e.Y - th.Y) : (int)(th.Height / 2f);
+            if (!th.Contains(e.Location)) SetScrollFromMouse(e.Y);
+            Capture = true;
+            Invalidate();
+            return;
+        }
         int idx = IndexAt(e.Y);
         if (idx < 0 || e.Button != MouseButtons.Left) return;
         bool on = !_rows[idx].on;
         _rows[idx] = (_rows[idx].text, on);
         Invalidate();
         ItemToggled?.Invoke(idx, on);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_drag) { _drag = false; Capture = false; Invalidate(); }
     }
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); _scroll = Math.Clamp(_scroll, 0, MaxScroll); }
@@ -1254,10 +1355,10 @@ public sealed class CheckList : Control
             }
             if (MaxScroll > 0)
             {
-                float trackH = Height - 16f;
-                float thumbH = MathF.Max(28f, trackH * Height / Math.Max(1f, _rows.Count * RowH + PadY * 2f));
-                float thumbY = 8f + (trackH - thumbH) * (_scroll / (float)Math.Max(1, MaxScroll));
-                UiPaint.FillRound(g, new RectangleF(Width - 8, thumbY, 4, thumbH), 2f, Theme.Alpha(p.Muted, 0.55f));
+                RectangleF tr = TrackRect();
+                RectangleF th = ThumbRect();
+                UiPaint.FillRound(g, tr, tr.Width / 2f, Theme.Alpha(p.Muted, 0.14f));
+                UiPaint.FillRound(g, th, th.Width / 2f, Theme.Alpha(_drag ? p.Accent : p.Muted, _drag ? 0.85f : 0.55f));
             }
         }
         finally { g.Restore(state); }
@@ -1422,7 +1523,7 @@ public sealed class FontPreview : Control
 
 // ── Vertical scroll bar (themed, used by the card editor) ────────────────────
 
-public sealed class UiScrollBar : Control
+public sealed class UiScrollBar : Control, IWheelScrollable
 {
     private Pal _pal;
     private int _value, _max, _large = 1;
@@ -1525,9 +1626,16 @@ public sealed class UiScrollBar : Control
         Value = (int)MathF.Round(frac * MaxValue);
     }
 
+    public bool HandleWheel(int delta)
+    {
+        if (MaxValue <= 0 || delta == 0) return false;
+        Value -= Math.Sign(delta) * Math.Max(48, _large / 4);
+        return true;
+    }
+
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        Value -= Math.Sign(e.Delta) * Math.Max(48, _large / 4);
+        HandleWheel(e.Delta);
     }
 }

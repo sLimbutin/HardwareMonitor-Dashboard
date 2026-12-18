@@ -159,7 +159,7 @@ This publishes the companion, packs the payload and compiles `HardwareMonitorCom
 
 ## Project status
 
-- **v1.4.1** – dropdown menus scroll with the mouse wheel and a draggable scrollbar.
+- **v1.4.1** – mouse wheel scrolling works over dropdown menus, the hidden sensors list, Settings and the Card Editor; dropdowns and the hidden sensors list have a draggable scrollbar.
 - **v1.4.0** – 52 Google Fonts with a live preview in the companion and tablet apps; font size range 50%–200%; theme previews and color swatches; larger Settings text; scrollable Card Editor.
 - **v1.3.0** – the companion app has a custom-drawn UI (dropdown menus, checkboxes, input and number boxes, color chips) with theme presets in a dropdown list; the tablet applies all dashboard and profile look settings plus the shared custom wallpaper; the connection pill moved to the top center of the screen; the tablet gets battery, screensaver, brightness schedule, alert beep and start-on-boot support; paint and network optimizations on both apps.
 - **v1.2.0** – the companion app is rewritten in C# (.NET 8, WinForms) with a tray icon; the Android app has a connection status pill that opens the bridge IP popup, and a first-launch tutorial that points to the pill; fresh screenshots and website.

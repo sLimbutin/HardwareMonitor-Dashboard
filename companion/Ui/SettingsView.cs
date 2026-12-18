@@ -5,7 +5,7 @@ using HardwareMonitor.Bridge;
 
 namespace HardwareMonitor;
 
-public sealed class SettingsView : UserControl, IMessageFilter
+public sealed class SettingsView : UserControl
 {
     private readonly MainForm _app;
     private readonly Panel _headerPanel;
@@ -75,31 +75,6 @@ public sealed class SettingsView : UserControl, IMessageFilter
                 if (Math.Abs(w - _lastBuildWidth) > 8) Rebuild();
             }
         };
-    }
-
-    public bool PreFilterMessage(ref Message m)
-    {
-        if (m.Msg != 0x020A || !Visible || _content == null || !_content.IsHandleCreated) return false;
-        if (!_content.RectangleToScreen(_content.ClientRectangle).Contains(Cursor.Position)) return false;
-        int delta = (short)((long)m.WParam >> 16);
-        if (delta == 0) return false;
-        int cur = Math.Max(0, -_content.AutoScrollPosition.Y);
-        int max = Math.Max(0, _content.AutoScrollMinSize.Height - _content.ClientSize.Height);
-        int next = Math.Clamp(cur - Math.Sign(delta) * Math.Max(64, _content.ClientSize.Height / 5), 0, max);
-        _content.AutoScrollPosition = new Point(0, next);
-        return true;
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        Application.AddMessageFilter(this);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Application.RemoveMessageFilter(this);
-        base.Dispose(disposing);
     }
 
     private Pal P => Theme.BuildPalette(_app.Layout, _app.ProfileIndexOpt(), _app.MaterialDark);

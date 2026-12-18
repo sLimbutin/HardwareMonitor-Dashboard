@@ -2,7 +2,7 @@
 
 namespace HardwareMonitor;
 
-public sealed class CardEditorView : UserControl, IMessageFilter
+public sealed class CardEditorView : UserControl, IWheelScrollable
 {
     private readonly MainForm _app;
     private readonly Panel _header;
@@ -103,29 +103,15 @@ public sealed class CardEditorView : UserControl, IMessageFilter
         _vbar.Value = _scrollY;
     }
 
-    public bool PreFilterMessage(ref Message m)
+    public bool HandleWheel(int delta)
     {
-        if (m.Msg != 0x020A || !Visible || _scroll == null || !_scroll.IsHandleCreated) return false;
+        if (!Visible || _scroll == null || _vbar == null || _vbar.MaxValue <= 0 || delta == 0) return false;
         Point pos = Cursor.Position;
         Rectangle sr = _scroll.RectangleToScreen(_scroll.ClientRectangle);
         Rectangle vr = _vbar.RectangleToScreen(_vbar.ClientRectangle);
         if (!sr.Contains(pos) && !vr.Contains(pos)) return false;
-        int delta = (short)((long)m.WParam >> 16);
-        if (delta == 0) return false;
         ScrollBy(-Math.Sign(delta) * Math.Max(64, _scroll.ClientSize.Height / 5));
         return true;
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        Application.AddMessageFilter(this);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) Application.RemoveMessageFilter(this);
-        base.Dispose(disposing);
     }
 
     private Pal P => Theme.BuildPalette(_app.Layout, string.IsNullOrEmpty(_profileId) ? null : _app.Layout.ProfileIndex(_profileId), _app.MaterialDark);
