@@ -3,551 +3,1422 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hardware Monitor Companion – Sensors, bridge and dashboard editor in one app</title>
+    <meta name="description" content="HardwareMonitor Companion — PC hardware monitoring, dashboard editor and Android tablet sync in one native app.">
+    <meta name="theme-color" content="#070c0a">
+    <title>HardwareMonitor Companion — Every sensor, one clear view</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #000000;
-            --card: #121212;
-            --card-sub: #1a1a1a;
-            --accent: #38bdf8;
-            --accent-glow: rgba(56, 189, 248, 0.15);
-            --accent-hover: #0ea5e9;
-            --text: #f8fafc;
-            --muted: #8a8a8a;
-            --border: #262626;
+            --bg: #070c0a;
+            --bg-soft: #0a110e;
+            --panel: #0e1612;
+            --panel-2: #121c17;
+            --ink: #eef5ef;
+            --muted: #92a79a;
+            --dim: #61776a;
+            --line: #1d2c24;
+            --line-2: #2a3d32;
+            --acid: #c9f26b;
+            --acid-ink: #0a1206;
+            --sky: #7dd3fc;
+            --amber: #fbbf24;
+            --rose: #fb7185;
+            --sidebar: 270px;
+            --radius: 18px;
+            --font-display: 'Sora', sans-serif;
+            --font-body: 'DM Sans', sans-serif;
+            --font-mono: 'IBM Plex Mono', monospace;
         }
 
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html {
+            scroll-behavior: smooth;
+            scroll-padding-top: 28px;
+        }
 
         body {
             background: var(--bg);
-            color: var(--text);
-            line-height: 1.6;
-            padding: 40px 20px;
+            color: var(--ink);
+            font-family: var(--font-body);
+            line-height: 1.65;
+            -webkit-font-smoothing: antialiased;
+            overflow-x: hidden;
+        }
+
+        ::selection { background: var(--acid); color: var(--acid-ink); }
+
+        a { color: inherit; text-decoration: none; }
+        img { display: block; max-width: 100%; }
+        button { font: inherit; color: inherit; cursor: pointer; }
+        code, .mono { font-family: var(--font-mono); }
+
+        :focus-visible {
+            outline: 2px solid var(--acid);
+            outline-offset: 3px;
+        }
+
+        .skip-link {
+            position: fixed;
+            top: -60px;
+            left: 20px;
+            z-index: 200;
+            background: var(--acid);
+            color: var(--acid-ink);
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-weight: 700;
+            transition: top .2s;
+        }
+        .skip-link:focus { top: 16px; }
+
+        /* Blueprint grid backdrop */
+        .bg-grid {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background-image:
+                linear-gradient(rgba(201, 242, 107, .055) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(201, 242, 107, .055) 1px, transparent 1px);
+            background-size: 64px 64px;
+            -webkit-mask-image: radial-gradient(ellipse 85% 70% at 65% 10%, #000 0%, transparent 78%);
+            mask-image: radial-gradient(ellipse 85% 70% at 65% 10%, #000 0%, transparent 78%);
+        }
+
+        .bg-glow {
+            position: fixed;
+            z-index: 0;
+            pointer-events: none;
+            width: 720px;
+            height: 720px;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: .16;
+            background: var(--acid);
+            top: -280px;
+            right: -160px;
+        }
+
+        /* ── Sidebar ─────────────────────────────────────────────── */
+        .sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: var(--sidebar);
+            z-index: 60;
             display: flex;
             flex-direction: column;
+            padding: 28px 22px;
+            background: rgba(7, 12, 10, .92);
+            border-right: 1px solid var(--line);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        .brand {
+            display: inline-flex;
             align-items: center;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 1000px;
-        }
-
-        a { color: var(--accent); }
-
-        header {
-            text-align: center;
-            margin-bottom: 60px;
-        }
-
-        .badge {
-            display: inline-block;
-            background: var(--card);
-            border: 1px solid var(--border);
-            color: var(--accent);
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.8rem;
-            padding: 5px 12px;
-            border-radius: 999px;
-            margin-bottom: 18px;
-        }
-
-        h1 {
-            font-size: 3rem;
-            font-weight: 800;
-            letter-spacing: -1px;
-            margin-bottom: 16px;
-        }
-
-        h1 span { color: var(--accent); }
-
-        p.subtitle {
-            font-size: 1.15rem;
-            color: var(--muted);
-            max-width: 700px;
-            margin: 0 auto 30px auto;
-        }
-
-        .cta-group {
-            display: flex;
-            gap: 16px;
-            justify-content: center;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-        }
-
-        .btn {
-            background: linear-gradient(135deg, var(--accent), var(--accent-hover));
-            color: #000000;
-            border: none;
-            padding: 14px 28px;
-            border-radius: 12px;
+            gap: 11px;
+            font-family: var(--font-display);
             font-weight: 700;
-            font-size: 1rem;
-            cursor: pointer;
-            transition: all 0.2s;
-            text-decoration: none;
+            letter-spacing: -0.03em;
+            font-size: 1.02rem;
+        }
+        .brand-mark {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            border: 1px solid var(--line-2);
+            background: var(--panel-2);
+            display: grid;
+            place-items: center;
+            color: var(--acid);
+            flex: none;
+        }
+        .brand span.accent { color: var(--acid); }
+        .brand small {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: .58rem;
+            font-weight: 500;
+            letter-spacing: .16em;
+            text-transform: uppercase;
+            color: var(--dim);
+            margin-top: 2px;
+        }
+
+        .side-nav {
+            margin-top: 52px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .side-nav a {
+            display: flex;
+            align-items: baseline;
+            gap: 12px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            color: var(--muted);
+            font-size: .93rem;
+            font-weight: 500;
+            border: 1px solid transparent;
+            transition: color .18s, background .18s, border-color .18s;
+        }
+        .side-nav a .n {
+            font-family: var(--font-mono);
+            font-size: .68rem;
+            color: var(--dim);
+            letter-spacing: .06em;
+        }
+        .side-nav a:hover { color: var(--ink); background: var(--panel); }
+        .side-nav a.active {
+            color: var(--ink);
+            background: var(--panel);
+            border-color: var(--line);
+        }
+        .side-nav a.active .n { color: var(--acid); }
+
+        .side-foot {
+            margin-top: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .version-pill {
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            box-shadow: 0 0 20px rgba(56, 189, 248, 0.2);
+            width: fit-content;
+            padding: 6px 10px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            font-family: var(--font-mono);
+            font-size: .68rem;
+            color: var(--muted);
+            background: var(--panel);
         }
+        .pulse-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--acid);
+            box-shadow: 0 0 0 4px rgba(201, 242, 107, .14);
+            flex: none;
+        }
+        .side-link {
+            font-family: var(--font-mono);
+            font-size: .72rem;
+            color: var(--dim);
+            transition: color .18s;
+        }
+        .side-link:hover { color: var(--acid); }
 
-        .btn:hover {
+        /* ── Buttons ─────────────────────────────────────────────── */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            padding: 11px 16px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            font-weight: 600;
+            font-size: .92rem;
+            line-height: 1;
+            transition: transform .18s, background .18s, border-color .18s, color .18s, box-shadow .18s;
+            white-space: nowrap;
+        }
+        .btn svg { width: 15px; height: 15px; flex: none; }
+        .btn-primary {
+            background: var(--acid);
+            color: var(--acid-ink);
+            box-shadow: 0 0 0 0 rgba(201, 242, 107, 0);
+        }
+        .btn-primary:hover {
             transform: translateY(-2px);
-            box-shadow: 0 0 25px rgba(56, 189, 248, 0.4);
+            box-shadow: 0 10px 30px rgba(201, 242, 107, .22);
+        }
+        .btn-ghost {
+            background: var(--panel);
+            border-color: var(--line-2);
+            color: var(--ink);
+        }
+        .btn-ghost:hover {
+            border-color: var(--acid);
+            color: var(--acid);
+            transform: translateY(-2px);
+        }
+        .btn-lg { padding: 14px 20px; font-size: .98rem; border-radius: 12px; }
+
+        /* ── Mobile top bar ──────────────────────────────────────── */
+        .mobile-top {
+            display: none;
+            position: fixed;
+            inset: 0 0 auto 0;
+            z-index: 70;
+            height: 58px;
+            padding: 0 18px;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(7, 12, 10, .94);
+            border-bottom: 1px solid var(--line);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+        }
+        .mobile-top .brand { font-size: .95rem; white-space: nowrap; }
+        .mobile-top .brand small { display: none; }
+        .mobile-top .brand-mark { width: 30px; height: 30px; }
+        .mobile-top .btn { padding: 9px 13px; font-size: .82rem; }
+
+        /* ── Main layout ─────────────────────────────────────────── */
+        main {
+            position: relative;
+            z-index: 1;
+            margin-left: var(--sidebar);
+        }
+        .wrap {
+            width: min(100% - 72px, 1240px);
+            margin: 0 auto;
         }
 
-        .btn-secondary {
-            background: var(--card);
-            color: var(--text);
-            border: 1px solid var(--border);
-            box-shadow: none;
+        /* ── Hero ────────────────────────────────────────────────── */
+        .hero {
+            padding: 78px 0 70px;
+            position: relative;
         }
-
-        .btn-secondary:hover {
-            border-color: var(--accent);
-            box-shadow: 0 0 20px rgba(56, 189, 248, 0.15);
-        }
-
-        .hero-note {
-            color: var(--muted);
-            font-size: 0.9rem;
-            font-family: 'JetBrains Mono', monospace;
-        }
-
-        .section-box {
-            background: var(--card);
-            border: 1px solid var(--border);
-            border-radius: 20px;
-            padding: 30px;
-            margin-bottom: 40px;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.8);
-        }
-
-        .section-box h2 {
-            font-size: 1.5rem;
-            margin-bottom: 20px;
-            color: var(--text);
-            letter-spacing: -0.5px;
-        }
-
-        .section-box h2 span {
-            color: var(--accent);
-        }
-
-        .section-box > p.section-desc {
-            color: var(--muted);
-            margin-bottom: 20px;
-        }
-
-        /* Gallery / screenshots */
-        .image-grid {
+        .hero-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-            gap: 20px;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+            align-items: center;
+            gap: 52px;
+        }
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font-family: var(--font-mono);
+            font-size: .7rem;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+            color: var(--muted);
+            margin-bottom: 24px;
+        }
+        .hero h1 {
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: clamp(2.8rem, 4.05vw, 4.2rem);
+            line-height: .98;
+            letter-spacing: -0.055em;
+            margin-bottom: 24px;
+        }
+        @media (min-width: 1240px) {
+            .hero h1 em { white-space: nowrap; }
+        }
+        .hero h1 em {
+            font-style: normal;
+            color: var(--acid);
+            display: inline-block;
+        }
+        .lead {
+            font-size: 1.08rem;
+            color: var(--muted);
+            max-width: 520px;
+            margin-bottom: 30px;
+        }
+        .hero-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 38px;
+        }
+        .hero-meta {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1px;
+            background: var(--line);
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            overflow: hidden;
+            max-width: 520px;
+        }
+        .hero-meta div {
+            background: rgba(14, 22, 18, .88);
+            padding: 13px 16px;
+        }
+        .hero-meta dt {
+            font-family: var(--font-mono);
+            font-size: .6rem;
+            letter-spacing: .13em;
+            text-transform: uppercase;
+            color: var(--dim);
+            margin-bottom: 3px;
+        }
+        .hero-meta dd {
+            font-size: .88rem;
+            font-weight: 500;
+            color: var(--ink);
         }
 
-        .mockup-card {
-            background: var(--card-sub);
-            border: 1px solid var(--border);
-            border-radius: 14px;
+        .hero-visual { position: relative; }
+        .hero-visual::before {
+            content: "";
+            position: absolute;
+            inset: 12% 4% -6% 8%;
+            background: radial-gradient(ellipse at center, rgba(201, 242, 107, .22), transparent 65%);
+            filter: blur(42px);
+            z-index: -1;
+        }
+        .frame {
+            position: relative;
+            background: var(--panel);
+            border: 1px solid var(--line-2);
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 36px 80px rgba(0, 0, 0, .55), 0 0 0 1px rgba(201, 242, 107, .05);
+            transform: rotate(-1deg);
+            transition: transform .35s ease, border-color .35s ease;
+        }
+        .frame:hover { transform: rotate(0deg); border-color: rgba(201, 242, 107, .38); }
+        .frame-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            height: 38px;
+            padding: 0 14px;
+            border-bottom: 1px solid var(--line);
+            background: var(--panel-2);
+            font-family: var(--font-mono);
+            font-size: .65rem;
+            color: var(--dim);
+        }
+        .frame-dots { display: flex; gap: 5px; margin-right: 4px; }
+        .frame-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); display: block; }
+        .frame-dots i:first-child { background: var(--rose); opacity: .7; }
+        .frame-dots i:nth-child(2) { background: var(--amber); opacity: .7; }
+        .frame-dots i:nth-child(3) { background: var(--acid); opacity: .7; }
+        .frame-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .frame-tag {
+            color: var(--acid);
+            border: 1px solid rgba(201, 242, 107, .28);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: .58rem;
+            letter-spacing: .1em;
+        }
+        .shot-btn {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: #060a08;
+            text-align: left;
+            cursor: zoom-in;
+        }
+        .shot-btn img { width: 100%; height: auto; }
+        .shot-btn:hover img { opacity: .94; }
+
+        .chip {
+            position: absolute;
+            display: flex;
+            align-items: baseline;
+            gap: 7px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            background: rgba(10, 17, 14, .93);
+            border: 1px solid var(--line-2);
+            box-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+            backdrop-filter: blur(10px);
+            font-family: var(--font-mono);
+            font-size: .62rem;
+            color: var(--muted);
+            letter-spacing: .03em;
+        }
+        .chip b { font-size: .86rem; color: var(--acid); font-weight: 600; }
+        .chip-a { top: -20px; right: 20px; }
+        .chip-b { bottom: 48px; left: -24px; }
+        .chip-c { bottom: -18px; right: 44px; }
+
+        /* ── Ticker ──────────────────────────────────────────────── */
+        .ticker {
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+            background: rgba(14, 22, 18, .72);
+            overflow: hidden;
+            padding: 14px 0;
+        }
+        .ticker-track {
+            display: flex;
+            width: max-content;
+            gap: 34px;
+            animation: ticker 38s linear infinite;
+            font-family: var(--font-mono);
+            font-size: .68rem;
+            letter-spacing: .16em;
+            text-transform: uppercase;
+            color: var(--dim);
+            white-space: nowrap;
+        }
+        .ticker-track span { display: inline-flex; align-items: center; gap: 34px; }
+        .ticker-track span::after { content: "◆"; color: var(--acid); font-size: .5rem; opacity: .7; }
+        @keyframes ticker { to { transform: translateX(-50%); } }
+
+        /* ── Sections ────────────────────────────────────────────── */
+        .section { padding: 96px 0; }
+        .section + .section { border-top: 1px solid var(--line); }
+        .section-head {
+            display: grid;
+            grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+            gap: 36px;
+            align-items: end;
+            margin-bottom: 42px;
+        }
+        .kicker {
+            font-family: var(--font-mono);
+            font-size: .68rem;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+            color: var(--acid);
+            margin-bottom: 14px;
+        }
+        h2 {
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: clamp(2rem, 3.4vw, 3.35rem);
+            line-height: 1.04;
+            letter-spacing: -0.045em;
+        }
+        h2 .accent { color: var(--acid); }
+        .section-desc {
+            color: var(--muted);
+            font-size: 1rem;
+            max-width: 480px;
+            justify-self: end;
+        }
+
+        /* ── Gallery ─────────────────────────────────────────────── */
+        .gallery-grid {
+            display: grid;
+            grid-template-columns: repeat(12, minmax(0, 1fr));
+            gap: 18px;
+        }
+        .g-card {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            transition: border-color 0.2s;
+            transition: border-color .22s, transform .22s, box-shadow .22s;
         }
-
-        .mockup-card:hover {
-            border-color: var(--accent);
+        .g-card:hover {
+            border-color: rgba(201, 242, 107, .38);
+            transform: translateY(-4px);
+            box-shadow: 0 22px 50px rgba(0, 0, 0, .35);
         }
-
-        .mockup-screen {
-            background: #080808;
-            height: 260px;
+        .g-wide { grid-column: span 7; }
+        .g-tall { grid-column: span 5; }
+        .g-small { grid-column: span 3; }
+        .g-shot {
+            background: #050907;
+            padding: 12px;
+            border: 0;
+            width: 100%;
             display: flex;
             align-items: center;
             justify-content: center;
-            border-bottom: 1px solid var(--border);
-            padding: 15px;
-            cursor: pointer;
-            position: relative;
+            cursor: zoom-in;
+            border-bottom: 1px solid var(--line);
+            flex: 1;
         }
-
-        .mockup-screen img {
+        .g-wide .g-shot { height: 360px; }
+        .g-tall .g-shot { height: 360px; }
+        .g-small .g-shot { height: 170px; padding: 9px; }
+        .g-shot img {
             width: 100%;
             height: 100%;
             object-fit: contain;
-            border-radius: 6px;
-            transition: transform 0.2s;
+            border-radius: 9px;
+            transition: transform .25s ease;
         }
-
-        .mockup-screen:hover img {
-            transform: scale(1.02);
+        .g-card:hover .g-shot img { transform: scale(1.015); }
+        .g-info { padding: 18px 20px 20px; }
+        .g-info .tag {
+            display: inline-block;
+            font-family: var(--font-mono);
+            font-size: .6rem;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+            color: var(--acid);
+            margin-bottom: 7px;
         }
-
-        .mockup-screen::after {
-            content: attr(data-zoom-text);
-            position: absolute;
-            bottom: 20px;
-            right: 20px;
-            background: rgba(0, 0, 0, 0.75);
-            color: var(--accent);
-            padding: 4px 8px;
-            font-size: 0.75rem;
-            border-radius: 4px;
-            opacity: 0;
-            transition: opacity 0.2s;
-            pointer-events: none;
-            border: 1px solid var(--border);
-        }
-
-        .mockup-screen:hover::after {
-            opacity: 1;
-        }
-
-        .mockup-info {
-            padding: 18px;
-        }
-
-        .mockup-info h3 {
-            color: var(--accent);
-            font-size: 1.1rem;
+        .g-info h3 {
+            font-family: var(--font-display);
+            font-size: 1.08rem;
+            font-weight: 600;
+            letter-spacing: -0.025em;
             margin-bottom: 6px;
         }
-
-        .mockup-info p {
+        .g-info p {
             color: var(--muted);
-            font-size: 0.95rem;
-            margin-bottom: 0;
+            font-size: .86rem;
+            line-height: 1.55;
         }
+        .g-small .g-info { padding: 15px 16px 17px; }
+        .g-small .g-info h3 { font-size: .94rem; }
+        .g-small .g-info p { font-size: .8rem; }
 
-        /* Lightbox */
-        .lightbox {
-            display: none;
-            position: fixed;
-            z-index: 1000;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.9);
-            backdrop-filter: blur(5px);
-            justify-content: center;
-            align-items: center;
-            padding: 40px;
+        /* ── Features ────────────────────────────────────────────── */
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(12, minmax(0, 1fr));
+            gap: 18px;
         }
-
-        .lightbox.active {
+        .f-card {
+            grid-column: span 4;
+            position: relative;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 24px 24px 26px;
+            overflow: hidden;
+            transition: border-color .22s, transform .22s;
+        }
+        .f-card:hover { border-color: rgba(201, 242, 107, .35); transform: translateY(-3px); }
+        .f-card.f-large {
+            grid-column: span 6;
+            padding: 30px 30px 32px;
+            background:
+                radial-gradient(ellipse 80% 100% at 100% 0%, rgba(201, 242, 107, .10), transparent 62%),
+                var(--panel);
+        }
+        .f-card.f-wide { grid-column: span 12; }
+        .f-top {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+        .f-no {
+            font-family: var(--font-mono);
+            font-size: .64rem;
+            letter-spacing: .12em;
+            color: var(--dim);
+        }
+        .f-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--line-2);
+            background: var(--panel-2);
+            display: grid;
+            place-items: center;
+            color: var(--acid);
+        }
+        .f-icon svg { width: 17px; height: 17px; }
+        .f-card h3 {
+            font-family: var(--font-display);
+            font-size: 1.1rem;
+            font-weight: 600;
+            letter-spacing: -0.025em;
+            margin-bottom: 9px;
+        }
+        .f-card.f-large h3 { font-size: 1.45rem; margin-bottom: 12px; }
+        .f-card p {
+            color: var(--muted);
+            font-size: .88rem;
+            line-height: 1.6;
+        }
+        .f-card p + p { margin-top: 10px; }
+        .ticks {
+            list-style: none;
+            display: grid;
+            gap: 8px;
+            margin-top: 18px;
+        }
+        .ticks li {
+            display: flex;
+            gap: 9px;
+            color: var(--muted);
+            font-size: .84rem;
+        }
+        .ticks li::before {
+            content: "→";
+            color: var(--acid);
+            font-family: var(--font-mono);
+            font-size: .78rem;
+            line-height: 1.55;
+        }
+        .sensor-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-top: 18px;
+        }
+        .sensor-tags span {
+            font-family: var(--font-mono);
+            font-size: .63rem;
+            color: var(--muted);
+            border: 1px solid var(--line-2);
+            background: var(--panel-2);
+            border-radius: 999px;
+            padding: 5px 9px;
         }
 
-        .lightbox-content {
-            max-width: 90%;
-            max-height: 90vh;
+        /* ── Numbers band ────────────────────────────────────────── */
+        .numbers {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
+            background: rgba(14, 22, 18, .55);
+        }
+        .stat {
+            padding: 30px 26px;
+            border-right: 1px solid var(--line);
+        }
+        .stat:last-child { border-right: 0; }
+        .stat strong {
+            display: block;
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: clamp(1.7rem, 2.6vw, 2.5rem);
+            letter-spacing: -0.045em;
+            color: var(--acid);
+            line-height: 1;
+            margin-bottom: 8px;
+        }
+        .stat span {
+            font-family: var(--font-mono);
+            font-size: .64rem;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+            color: var(--dim);
+        }
+
+        /* ── Quick start ─────────────────────────────────────────── */
+        .split {
+            display: grid;
+            grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+            gap: 56px;
+            align-items: start;
+        }
+        .split-head { position: sticky; top: 34px; }
+        .split-head .section-desc { justify-self: start; margin-top: 20px; }
+        .callout {
+            margin-top: 26px;
+            padding: 18px 18px 18px 20px;
+            border-left: 2px solid var(--acid);
+            background: var(--panel);
+            border-radius: 0 12px 12px 0;
+            color: var(--muted);
+            font-size: .86rem;
+        }
+        .callout strong { color: var(--ink); font-weight: 600; }
+        .steps {
+            list-style: none;
+            position: relative;
+            display: grid;
+            gap: 0;
+        }
+        .steps li {
+            position: relative;
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr);
+            gap: 18px;
+            padding: 0 0 30px;
+        }
+        .steps li:last-child { padding-bottom: 0; }
+        .steps li::before {
+            content: "";
+            position: absolute;
+            left: 21px;
+            top: 44px;
+            bottom: 0;
+            width: 1px;
+            background: var(--line);
+        }
+        .steps li:last-child::before { display: none; }
+        .step-no {
+            width: 44px;
+            height: 44px;
             border-radius: 12px;
-            border: 1px solid var(--border);
-            box-shadow: 0 0 50px rgba(0,0,0,0.9);
-            object-fit: contain;
+            border: 1px solid var(--line-2);
+            background: var(--panel-2);
+            display: grid;
+            place-items: center;
+            font-family: var(--font-mono);
+            font-size: .8rem;
+            color: var(--acid);
+            position: relative;
+            z-index: 1;
         }
+        .steps h3 {
+            font-family: var(--font-display);
+            font-size: 1.04rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            margin: 9px 0 7px;
+        }
+        .steps p {
+            color: var(--muted);
+            font-size: .9rem;
+        }
+        .inline-code {
+            font-family: var(--font-mono);
+            font-size: .8em;
+            color: var(--acid);
+            background: rgba(201, 242, 107, .08);
+            border: 1px solid rgba(201, 242, 107, .16);
+            border-radius: 5px;
+            padding: 1px 5px;
+            white-space: nowrap;
+        }
+        .step-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+        .step-link:hover { color: var(--acid); text-decoration-color: var(--acid); }
 
+        /* ── Data panel ──────────────────────────────────────────── */
+        .data-wrap {
+            display: grid;
+            grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+            gap: 56px;
+            align-items: start;
+        }
+        .data-panel {
+            border: 1px solid var(--line-2);
+            border-radius: 16px;
+            background: var(--panel);
+            overflow: hidden;
+        }
+        .data-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 16px;
+            background: var(--panel-2);
+            border-bottom: 1px solid var(--line);
+            font-family: var(--font-mono);
+            font-size: .64rem;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+            color: var(--dim);
+        }
+        .data-row {
+            display: grid;
+            grid-template-columns: minmax(130px, .7fr) minmax(0, 1.3fr);
+            gap: 16px;
+            padding: 13px 16px;
+            border-bottom: 1px solid var(--line);
+            align-items: baseline;
+        }
+        .data-row:last-child { border-bottom: 0; }
+        .data-row span {
+            font-family: var(--font-mono);
+            font-size: .68rem;
+            color: var(--muted);
+            letter-spacing: .02em;
+        }
+        .data-row code {
+            color: var(--acid);
+            font-size: .77rem;
+            line-height: 1.55;
+            overflow-wrap: anywhere;
+        }
+        .data-note {
+            margin-top: 16px;
+            color: var(--dim);
+            font-size: .82rem;
+        }
+        .route-line {
+            font-family: var(--font-mono);
+            font-size: .7rem;
+            line-height: 1.9;
+            color: var(--muted);
+            margin-top: 22px;
+            padding-top: 20px;
+            border-top: 1px solid var(--line);
+        }
+        .route-line b { color: var(--acid); font-weight: 500; }
+
+        /* ── Footer ──────────────────────────────────────────────── */
+        footer {
+            position: relative;
+            z-index: 1;
+            margin-left: var(--sidebar);
+            border-top: 1px solid var(--line);
+            padding: 54px 0 34px;
+            overflow: hidden;
+        }
+        .footer-brand {
+            font-family: var(--font-display);
+            font-weight: 700;
+            font-size: clamp(2.4rem, 7vw, 5.6rem);
+            letter-spacing: -0.06em;
+            line-height: .95;
+            color: var(--ink);
+            margin-bottom: 34px;
+        }
+        .footer-brand span { color: var(--acid); }
+        .footer-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            justify-content: space-between;
+            padding-top: 22px;
+            border-top: 1px solid var(--line);
+            color: var(--dim);
+            font-size: .8rem;
+        }
+        .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
+        .footer-links a { color: var(--muted); transition: color .18s; }
+        .footer-links a:hover { color: var(--acid); }
+        .footer-note { font-family: var(--font-mono); font-size: .66rem; letter-spacing: .04em; }
+
+        /* ── Lightbox ────────────────────────────────────────────── */
+        .lightbox {
+            position: fixed;
+            inset: 0;
+            z-index: 300;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 32px;
+            background: rgba(3, 7, 5, .92);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            cursor: zoom-out;
+        }
+        .lightbox.open { display: flex; }
+        .lightbox img {
+            max-width: min(96vw, 1500px);
+            max-height: 88vh;
+            border-radius: 12px;
+            border: 1px solid var(--line-2);
+            box-shadow: 0 40px 100px rgba(0, 0, 0, .8);
+            object-fit: contain;
+            cursor: default;
+        }
         .lightbox-close {
             position: absolute;
-            top: 20px;
-            right: 30px;
-            color: var(--text);
-            font-size: 2.5rem;
-            font-weight: bold;
-            cursor: pointer;
-            transition: color 0.2s;
-            background: none;
-            border: none;
-        }
-
-        .lightbox-close:hover {
-            color: var(--accent);
-        }
-
-        /* Features grid */
-        .features-grid {
+            top: 18px;
+            right: 22px;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: 1px solid var(--line-2);
+            background: var(--panel);
+            color: var(--ink);
+            font-size: 1.35rem;
+            line-height: 1;
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 20px;
+            place-items: center;
+            transition: border-color .18s, color .18s, transform .18s;
+        }
+        .lightbox-close:hover { border-color: var(--acid); color: var(--acid); transform: rotate(90deg); }
+
+        /* ── Responsive ──────────────────────────────────────────── */
+        @media (max-width: 1180px) {
+            .hero-grid { gap: 34px; }
+            .hero h1 { font-size: clamp(2.6rem, 4.6vw, 4rem); }
+            .chip-b { left: 10px; }
+            .chip-c { right: 24px; }
+            .g-small { grid-column: span 6; }
+            .f-card { grid-column: span 6; }
+            .f-card.f-large { grid-column: span 12; }
         }
 
-        .feature-card {
-            background: var(--card);
-            border: 1px solid var(--border);
-            border-radius: 16px;
-            padding: 24px;
+        @media (max-width: 980px) {
+            :root { --sidebar: 0px; }
+            .sidebar { display: none; }
+            .mobile-top { display: flex; }
+            main, footer { margin-left: 0; }
+            main { padding-top: 58px; }
+            .hero { padding: 54px 0 58px; }
+            .hero-grid { grid-template-columns: 1fr; gap: 52px; }
+            .hero-copy { max-width: 680px; }
+            .hero-visual { max-width: 820px; }
+            .section { padding: 72px 0; }
+            .section-head { grid-template-columns: 1fr; gap: 14px; align-items: start; }
+            .section-desc { justify-self: start; }
+            .split, .data-wrap { grid-template-columns: 1fr; gap: 32px; }
+            .split-head { position: static; }
+            .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .stat:nth-child(2) { border-right: 0; }
+            .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+            footer { padding-top: 40px; }
         }
 
-        .feature-card h3 {
-            color: var(--accent);
-            margin-bottom: 10px;
-            font-size: 1.1rem;
-            font-weight: 700;
+        @media (max-width: 720px) {
+            .wrap { width: min(100% - 36px, 1240px); }
+            .hero h1 { font-size: clamp(2.5rem, 11vw, 3.6rem); }
+            .lead { font-size: 1rem; }
+            .hero-meta { grid-template-columns: 1fr; }
+            .chip { display: none; }
+            .frame { transform: none; }
+            .g-wide, .g-tall, .g-small { grid-column: span 12; }
+            .g-wide .g-shot, .g-tall .g-shot { height: auto; min-height: 220px; }
+            .g-small .g-shot { height: 200px; }
+            .f-card, .f-card.f-large { grid-column: span 12; }
+            .data-row { grid-template-columns: 1fr; gap: 4px; }
+            .footer-row { flex-direction: column; align-items: flex-start; }
+            .footer-note { font-size: .62rem; }
         }
 
-        .feature-card p {
-            color: var(--muted);
-            font-size: 0.95rem;
+        @media (max-width: 440px) {
+            .numbers { grid-template-columns: 1fr; }
+            .stat { border-right: 0; border-bottom: 1px solid var(--line); }
+            .stat:last-child { border-bottom: 0; }
         }
 
-        /* Instructions */
-        .instructions ol {
-            padding-left: 20px;
-            color: var(--muted);
+        @media (prefers-reduced-motion: reduce) {
+            html { scroll-behavior: auto; }
+            .ticker-track { animation: none; }
+            *, *::before, *::after { transition-duration: .01ms !important; }
         }
-
-        .instructions li {
-            margin-bottom: 12px;
-            font-size: 1.05rem;
-        }
-
-        .instructions li strong {
-            color: var(--text);
-        }
-
-        .table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 8px;
-            font-size: 0.95rem;
-        }
-
-        .table th, .table td {
-            text-align: left;
-            padding: 10px 12px;
-            border-bottom: 1px solid var(--border);
-            color: var(--muted);
-        }
-
-        .table th {
-            color: var(--text);
-            font-weight: 600;
-        }
-
-        .table td code, .inline-code {
-            font-family: 'JetBrains Mono', monospace;
-            color: var(--accent);
-            font-size: 0.88rem;
-        }
-
-        .note {
-            color: var(--muted);
-            font-size: 0.95rem;
-            margin-top: 14px;
-        }
-
-        footer {
-            text-align: center;
-            color: var(--muted);
-            font-size: 0.9rem;
-            margin-top: 20px;
-            border-top: 1px solid var(--border);
-            padding-top: 30px;
-            width: 100%;
-        }
-
-        footer a { text-decoration: none; }
     </style>
 </head>
-<body>
+<body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
 
-    <div class="container">
+    <aside class="sidebar" aria-label="Site navigation">
+        <a class="brand" href="#top" aria-label="HardwareMonitor Companion home">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M6 21h12M12 17v4M5 11h3l1.5-3 2.5 6 2-4 1.5 1h3.5"/></svg>
+            </span>
+            <span>Hardware<span class="accent">Monitor</span><small>Companion</small></span>
+        </a>
+
+        <nav class="side-nav" aria-label="Page sections">
+            <a href="#overview" class="active"><span class="n">01</span> Overview</a>
+            <a href="#gallery"><span class="n">02</span> Screenshots</a>
+            <a href="#features"><span class="n">03</span> Features</a>
+            <a href="#quickstart"><span class="n">04</span> Quick start</a>
+            <a href="#data"><span class="n">05</span> Ports &amp; data</a>
+        </nav>
+
+        <div class="side-foot">
+            <div class="version-pill"><span class="pulse-dot"></span> v1.7.4 · Windows + Android</div>
+            <a class="btn btn-primary" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>
+                Download for Windows
+            </a>
+            <a class="side-link" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard">Source on GitHub ↗</a>
+        </div>
+    </aside>
+
+    <header class="mobile-top">
+        <a class="brand" href="#top">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M6 21h12M12 17v4M5 11h3l1.5-3 2.5 6 2-4 1.5 1h3.5"/></svg>
+            </span>
+            <span>Hardware<span class="accent">Monitor</span></span>
+        </a>
+        <a class="btn btn-primary" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Download</a>
+    </header>
+
+    <main id="main">
         <!-- Hero -->
-        <header>
-            <div class="badge">v1.7.4 · Windows + Android · C# desktop + Java Android app</div>
-            <h1>HardwareMonitor <span>Companion</span></h1>
-            <p class="subtitle">One desktop app for PC hardware monitoring: it reads your sensors, edits your dashboards, serves the Android tablet on your local network and scales itself to match the tablet screen 1:1. It has a system tray icon, closes to the tray and keeps the bridge running. No separate bridge app and no browser tab needed. The companion is written in C# (.NET 8); the tablet app is a native Java Android app.</p>
-            <div class="cta-group">
-                <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest" class="btn">💾 Download for Windows</a>
-                <a href="#quickstartguide" class="btn btn-secondary">⚡ Quick Start Guide</a>
-                <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard" class="btn btn-secondary">📋 Repository</a>
+        <section id="overview" class="hero">
+            <div class="wrap">
+                <div class="hero-grid">
+                    <div class="hero-copy">
+                        <p class="eyebrow"><span class="pulse-dot"></span> PC hardware monitoring · C# desktop + Java Android</p>
+                        <h1>Every sensor.<br><em>One clear view.</em></h1>
+                        <p class="lead">HardwareMonitor Companion reads your PC sensors, builds your dashboard, and serves your Android tablet on your local network. One native app. No separate bridge. No browser tab.</p>
+                        <div class="hero-actions">
+                            <a class="btn btn-primary btn-lg" href="#quickstart">Quick start guide</a>
+                            <a class="btn btn-ghost btn-lg" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Download for Windows</a>
+                        </div>
+                        <dl class="hero-meta">
+                            <div><dt>Current release</dt><dd>v1.7.4</dd></div>
+                            <div><dt>Desktop</dt><dd>Windows 10 / 11 · 64-bit</dd></div>
+                            <div><dt>Tablet</dt><dd>Android 7.0+</dd></div>
+                            <div><dt>License</dt><dd>MIT · free and open source</dd></div>
+                        </dl>
+                    </div>
+
+                    <div class="hero-visual">
+                        <div class="frame">
+                            <div class="frame-bar">
+                                <span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                                <span class="frame-title">Hardware Monitor — Dashboard</span>
+                                <span class="frame-tag">LIVE</span>
+                            </div>
+                            <button class="shot-btn" type="button" onclick="openLightbox('img/dashboard.png')" aria-label="Enlarge dashboard screenshot">
+                                <img src="img/dashboard.png" alt="Customized Hardware Monitor dashboard with live sensor values and top processes">
+                            </button>
+                        </div>
+                        <div class="chip chip-a"><b>1 s</b><span>refresh</span></div>
+                        <div class="chip chip-b"><b>1:1</b><span>tablet match</span></div>
+                        <div class="chip chip-c"><b>52</b><span>Google Fonts</span></div>
+                    </div>
+                </div>
             </div>
-            <p class="hero-note">HardwareMonitorCompanion-Setup.exe · HardwareMonitorAndroid-1.7.4.apk · Windows 10 / 11 64-bit · Android 7.0+ · free and open source (MIT)</p>
-        </header>
+        </section>
 
-        <!-- Screenshots / Gallery -->
-        <div class="section-box">
-            <h2><span>Views &</span> Interface</h2>
-            <p class="section-desc">A desktop dashboard editor with live sensor values and a custom-drawn UI, the Android tablet app on the same layout, the connection status pill at the top center that opens the bridge IP popup, the first-launch tutorial, and a settings panel for themes, wallpaper, cards, game profiles and the built-in sensor bridge. Click the images to enlarge them.</p>
-
-            <div class="image-grid">
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/dashboard.png')">
-                        <img src="img/dashboard.png" alt="Dashboard editor with live sensor values">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>Dashboard editor</h3>
-                        <p>Real sensor values, charts, gauges, thresholds and live sync status at a glance.</p>
-                    </div>
-                </div>
-
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/android.png')">
-                        <img src="img/android.png" alt="Android tablet app showing the dashboard">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>Android tablet app</h3>
-                        <p>The native Java tablet app shows the same dashboard with live values, charts, min/max, weather, clock and an optional battery indicator. The connection status pill at the top center shows the link state; tap it to open the bridge IP popup. It applies the full look pushed from the PC (theme colors, card style, background style, font, custom wallpaper and per-game profile looks) and supports screensaver, brightness schedule, alert beep and start on boot.</p>
-                    </div>
-                </div>
-
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/tutorial.png')">
-                        <img src="img/tutorial.png" alt="First-launch tutorial pointing at the connection pill">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>First-launch IP tutorial</h3>
-                        <p>On the first start, the tablet app dims the dashboard, highlights the connection pill at the top center and asks you to set the dashboard IP address. One tap opens the bridge connection popup; you can also dismiss it with Later.</p>
-                    </div>
-                </div>
-
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/android-connection.png')">
-                        <img src="img/android-connection.png" alt="Bridge connection popup on the tablet">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>Connection pill &amp; IP popup</h3>
-                        <p>Tap the status pill at the top center to set the PC bridge IP address and port. Save &amp; Connect, Find bridge (UDP discovery), Refresh and Close, with live connection status and the tablet device info right in the popup.</p>
-                    </div>
-                </div>
-
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/settings.png')">
-                        <img src="img/settings.png" alt="Appearance settings with theme presets">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>Settings &amp; themes</h3>
-                        <p>60+ theme presets in a dropdown list with a live color swatch row, six UI styles, gradients, glow, aurora and custom wallpaper, plus custom-drawn dropdowns, checkboxes, number boxes and color chips.</p>
-                    </div>
-                </div>
-
-                <div class="mockup-card">
-                    <div class="mockup-screen" data-zoom-text="🔍 Click to enlarge" onclick="openLightbox('img/connection.png')">
-                        <img src="img/connection.png" alt="Settings connection tab with tablet device detection">
-                    </div>
-                    <div class="mockup-info">
-                        <h3>Tablet match &amp; device detection</h3>
-                        <p>The tablet reports its model and screen. The companion sets the layout canvas to the tablet resolution, shows the device and scales its window to the tablet shape while staying resizable.</p>
-                    </div>
-                </div>
+        <!-- Ticker -->
+        <div class="ticker" aria-hidden="true">
+            <div class="ticker-track">
+                <span>CPU</span><span>GPU</span><span>Memory</span><span>Storage</span><span>Network</span><span>Fans</span><span>FPS</span><span>Weather</span><span>Top processes</span><span>Tablet sync</span>
+                <span>CPU</span><span>GPU</span><span>Memory</span><span>Storage</span><span>Network</span><span>Fans</span><span>FPS</span><span>Weather</span><span>Top processes</span><span>Tablet sync</span>
             </div>
         </div>
+
+        <!-- Gallery -->
+        <section id="gallery" class="section">
+            <div class="wrap">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">02 / Screenshots</p>
+                        <h2>Built to be <span class="accent">looked at.</span></h2>
+                    </div>
+                    <p class="section-desc">A desktop dashboard editor with live sensor values and a custom-drawn UI, the Android tablet app on the same layout, setup screens and connection tools. Click any image to enlarge it.</p>
+                </div>
+
+                <div class="gallery-grid">
+                    <article class="g-card g-wide">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/dashboard.png')" aria-label="Enlarge dashboard editor screenshot">
+                            <img src="img/dashboard.png" alt="Dashboard editor with live sensor values, charts and top process lists">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Desktop · Editor</span>
+                            <h3>Dashboard editor</h3>
+                            <p>Real sensor values, charts, gauges, thresholds, top processes in usage graphs and live sync status at a glance.</p>
+                        </div>
+                    </article>
+
+                    <article class="g-card g-tall">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/android.png')" aria-label="Enlarge Android tablet screenshot">
+                            <img src="img/android.png" alt="Android tablet app showing the same customized dashboard">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Android · Tablet</span>
+                            <h3>Android tablet app</h3>
+                            <p>The native Java app shows the same dashboard with live values, charts, min/max, weather, clock and battery. Tap the top-center pill to set the bridge IP, or let it find the bridge on your network.</p>
+                        </div>
+                    </article>
+
+                    <article class="g-card g-small">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/tutorial.png')" aria-label="Enlarge tutorial screenshot">
+                            <img src="img/tutorial.png" alt="First-launch tutorial pointing at the connection pill">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Onboarding</span>
+                            <h3>First-launch tutorial</h3>
+                            <p>Points new users to the connection pill and asks them to set the tablet address.</p>
+                        </div>
+                    </article>
+
+                    <article class="g-card g-small">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/android-connection.png')" aria-label="Enlarge connection popup screenshot">
+                            <img src="img/android-connection.png" alt="Bridge connection popup on the tablet">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Tablet · Network</span>
+                            <h3>Connection pill &amp; IP popup</h3>
+                            <p>Set the bridge address, run UDP discovery, refresh the link and see tablet device info.</p>
+                        </div>
+                    </article>
+
+                    <article class="g-card g-small">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/settings.png')" aria-label="Enlarge settings screenshot">
+                            <img src="img/settings.png" alt="Appearance settings with theme presets and wallpaper controls">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Desktop · Look</span>
+                            <h3>Settings &amp; themes</h3>
+                            <p>Theme presets, UI styles, wallpaper, fonts and custom-drawn controls.</p>
+                        </div>
+                    </article>
+
+                    <article class="g-card g-small">
+                        <button class="g-shot" type="button" onclick="openLightbox('img/connection.png')" aria-label="Enlarge connection tab screenshot">
+                            <img src="img/connection.png" alt="Settings connection tab with tablet device detection">
+                        </button>
+                        <div class="g-info">
+                            <span class="tag">Desktop · Tablet</span>
+                            <h3>Tablet match &amp; device detection</h3>
+                            <p>The tablet reports its model and screen; the companion matches the layout resolution.</p>
+                        </div>
+                    </article>
+                </div>
+            </div>
+        </section>
 
         <!-- Features -->
-        <div class="section-box">
-            <h2><span>Features</span></h2>
-            <p class="section-desc">Everything you need in one small native app.</p>
-            <div class="features-grid">
-                <div class="feature-card">
-                    <h3>⚙️ One companion app in C#</h3>
-                    <p>The sensor bridge, the dashboard editor and the tablet server live in the same C# (.NET 8) program, and the Android tablet app is a native Java app. It uses the Windows drawing APIs directly, reads sensors only when needed, and starts in a moment.</p>
+        <section id="features" class="section">
+            <div class="wrap">
+                <div class="section-head">
+                    <div>
+                        <p class="kicker">03 / Features</p>
+                        <h2>Everything in <span class="accent">one app.</span></h2>
+                    </div>
+                    <p class="section-desc">The sensor bridge, dashboard editor and tablet server share one native program. The Android app is a native Java app with a matching dashboard.</p>
                 </div>
-                <div class="feature-card">
-                    <h3>🌡️ Wide sensor support</h3>
-                    <p>CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs; AMD GPUs (ADL); NVIDIA GPU memory and hot-spot temperatures; GPU usage and memory for AMD, NVIDIA and Intel adapters (DXGI/PDH); motherboard Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature; DDR4/DDR5 DIMM temperatures and PMIC values; NVMe and ATA SMART data; AMD RAID; memory and page file; network rates; WHEA errors; weather and RTSS frame rates.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>📊 Dashboard editor</h3>
-                    <p>Grid layout, stat cards, charts, sparklines, gauges, value thresholds and alerts, pages, game profiles and JSON import / export. The Card Editor scrolls with the mouse wheel or the scrollbar, so all sensor settings are easy to reach. Dropdown menus, the hidden sensors list, Settings and the Card Editor scroll with the mouse wheel; dropdowns and the hidden sensors list have a draggable scrollbar. Buttons, dropdown lists, checkboxes, input and number boxes and color chips are custom painted to match the theme.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>🎨 Themes &amp; UI styles</h3>
-                    <p>Built-in theme presets (Midnight Obsidian, Cyberpunk Neon, Arctic Glacier and many more) with color swatches and a live mini dashboard preview, Solid, Glass, Outline, Liquid Glass, Material You and HUD styles. 52 Google Fonts are built in with a live preview, and text size scales from 50% to 200%. Pick a clock style (Classic, Card, Minimal, Bold accent, Neon, Pill, Badge, Stacked), a weather style (Inline, Compact, Card, Stacked, Text only, Pill, Banner, Minimal) and a battery style (Icon, Pill, Bar, Text only, Segments, Ring, Dot, Stacked) in Settings → Appearance; a live preview shows the result, and the tablet applies the same styles. Customize the whole top bar: height, padding, background, brand text and size, profile pill, clock/weather/battery scales, item gap, game pill style and the left-to-right order of clock, weather, battery and game. On the tablet, tap the weather in the top bar to open full details: feels-like temperature, humidity, wind, rain, pressure, hourly forecast and daily forecast. Game profiles pick the executable from running apps or a file browser; RTSS only checks whether the profile process is running full screen. The companion and tablet apps follow the device language (English and Finnish). Both apps check GitHub for a newer release on startup and from the settings UI, show the current version, and open the release page when an update is available.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>📱 Tablet sync &amp; connection pill</h3>
-                    <p>The companion serves HTTP on port 8765 and answers UDP discovery on port 48765. The Java Android tablet app finds the bridge automatically and shows a connection status pill at the top center; tap the pill to set the bridge IP, use Find bridge, or let the first-launch tutorial show you where it is. The shared wallpaper is served from <span class="inline-code">/api/v1/wallpaper</span> and cached on the tablet. Download <span class="inline-code">HardwareMonitorAndroid-1.7.4.apk</span> from the releases page (Android 7.0+).</p>
-                </div>
-                <div class="feature-card">
-                    <h3>📲 Tablet detection &amp; 1:1 match</h3>
-                    <p>The tablet detects its model, Android version and screen, and reports them to the bridge. The companion sets the layout canvas to the tablet resolution and scales its window to the tablet shape; the window stays resizable.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>🖥️ Tray icon &amp; app icons</h3>
-                    <p>The companion has a system tray icon. Closing the window hides it to the tray while the bridge keeps serving the tablet. Left-click the tray icon or choose Open to bring it back, choose Exit to quit. The window, exe, installer, tray and Android launcher share one monitor-and-pulse icon.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>🙈 Hidden sensors</h3>
-                    <p>Clear a sensor in Settings → Connection to hide it from the editor and from the tablet. The choice is saved in <span class="inline-code">hidden-sensors.json</span>.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>🚀 Installer &amp; autostart</h3>
-                    <p>The setup installs the app, shortcuts and the PawnIO driver. Optional: start with Windows at sign-in. Clean uninstall from Windows settings.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>⚙️ Live bridge status</h3>
-                    <p>See the sensor count, the tablet address, PawnIO status and the active game right in the app. A portable zip is also available.</p>
+
+                <div class="feature-grid">
+                    <article class="f-card f-large">
+                        <div class="f-top">
+                            <span class="f-no">01 / CORE</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+                            </span>
+                        </div>
+                        <h3>One companion app in C#</h3>
+                        <p>The sensor bridge, dashboard editor and tablet server live in the same C# (.NET 8) program. It uses the Windows drawing APIs directly, reads sensors only when needed, and starts quickly.</p>
+                        <ul class="ticks">
+                            <li>Built-in sensor bridge and HTTP server</li>
+                            <li>System tray icon with close-to-tray</li>
+                            <li>One installer for app, shortcuts and PawnIO driver</li>
+                        </ul>
+                    </article>
+
+                    <article class="f-card f-large">
+                        <div class="f-top">
+                            <span class="f-no">02 / SENSORS</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.2-6 4.2 12L15.5 9l1.8 3H21"/><circle cx="12" cy="12" r="9.5" opacity=".35"/></svg>
+                            </span>
+                        </div>
+                        <h3>Wide sensor support</h3>
+                        <p>CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs. GPU usage, memory and temperatures, motherboard Super I/O, DIMMs, NVMe, RAID, network, weather and RTSS frame rates.</p>
+                        <div class="sensor-tags">
+                            <span>CPU + RAPL</span><span>GPU ADL / DXGI / PDH</span><span>NVIDIA memory</span><span>Super I/O</span><span>DDR4 / DDR5</span><span>NVMe / ATA</span><span>AMD RAID</span><span>RTSS FPS</span><span>Weather</span>
+                        </div>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">03 / EDITOR</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6v6H4zM14 5h6v10h-6zM4 13h6v6H4zM14 17h6v2h-6z"/></svg>
+                            </span>
+                        </div>
+                        <h3>Dashboard editor</h3>
+                        <p>Grid layout, stat cards, charts, sparklines, gauges, thresholds, alerts, pages, game profiles and JSON import / export. The Card Editor scrolls with the mouse wheel or scrollbar, and all controls are custom painted to match the theme.</p>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">04 / LOOK</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2.3-1.2 1.8-2.4-.5-1.3.4-2.6 1.8-2.6H17a4 4 0 0 0 4-4c0-5-4-9-9-9Z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.3" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/></svg>
+                            </span>
+                        </div>
+                        <h3>Themes, fonts &amp; styles</h3>
+                        <p>Theme presets with live preview, six UI styles (Solid, Glass, Outline, Liquid Glass, Material You, HUD), 52 bundled Google Fonts, text scaling from 50% to 200%, plus clock, weather and battery styles. Customize the whole top bar and item order.</p>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">05 / INSIGHT</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M7 15l3.5-4 3 2.5L18 8"/></svg>
+                            </span>
+                        </div>
+                        <h3>Top processes in usage graphs</h3>
+                        <p>CPU Usage, RAM Usage and GPU Usage charts list the top 5 processes for that type of usage. The GPU list uses the same adapter as the graph. Choose Auto, Off, CPU, Memory or GPU in the Card Editor.</p>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">06 / TABLET</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M10 18.5h4"/></svg>
+                            </span>
+                        </div>
+                        <h3>Tablet sync &amp; 1:1 match</h3>
+                        <p>The Java tablet app finds the bridge with UDP discovery and shows a connection status pill at the top center. The tablet reports its model and screen; the companion sets the layout canvas to that resolution and scales its window to match.</p>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">07 / TABLET</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 10h2l1-2 2 4 1-2h4"/></svg>
+                            </span>
+                        </div>
+                        <h3>Tablet settings &amp; screensaver</h3>
+                        <p>Battery indicator, screensaver with pixel shift, active / screensaver / night brightness, alert beep when a sensor crosses its limit, start on tablet boot, and the shared wallpaper cached on the tablet.</p>
+                    </article>
+
+                    <article class="f-card">
+                        <div class="f-top">
+                            <span class="f-no">08 / UTILITY</span>
+                            <span class="f-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 6v6c0 4.7 3.2 8.2 8 9.5 4.8-1.3 8-4.8 8-9.5V6l-8-3.5Z"/><path d="m8.8 12.2 2.2 2.2 4.2-4.4"/></svg>
+                            </span>
+                        </div>
+                        <h3>Installer, tray &amp; updates</h3>
+                        <p>The setup installs the app, shortcuts, optional start with Windows and the PawnIO driver, with a clean uninstall. The companion and tablet check GitHub for a newer release and open the release page.</p>
+                    </article>
                 </div>
             </div>
+        </section>
+
+        <!-- Numbers -->
+        <div class="numbers" aria-label="At a glance">
+            <div class="stat"><strong>52</strong><span>Google Fonts built in</span></div>
+            <div class="stat"><strong>6</strong><span>UI card styles</span></div>
+            <div class="stat"><strong>8</strong><span>Styles each for clock, weather &amp; battery</span></div>
+            <div class="stat"><strong>1:1</strong><span>Tablet screen match</span></div>
         </div>
 
-        <!-- Quick Start -->
-        <div class="section-box instructions" id="quickstartguide">
-            <h2>Quick Start Guide</h2>
-            <ol>
-                <li><span>Download <strong>HardwareMonitorCompanion-Setup.exe</strong> from the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a>.</span></li>
-                <li><span>Run the installer and allow administrator rights. The app needs them for PawnIO hardware access.</span></li>
-                <li><span>Keep the default options and click <strong>Install</strong>. The installer frees port 8765 for the companion.</span></li>
-                <li><span>Start <strong>Hardware Monitor Companion</strong>. Open <strong>Settings → Connection</strong> to see the tablet address (for example <span class="inline-code">192.168.1.50:8765</span>). Closing the window hides the app to the tray.</span></li>
-                <li><span>Build your dashboard in the editor and pick a theme preset from the dropdown, or choose a custom wallpaper image in Settings → Appearance. On the tablet, install <strong>HardwareMonitorAndroid-1.7.4.apk</strong> from the releases page. On first launch a short tutorial points to the <strong>connection pill</strong> at the top center of the screen. Tap the pill to set the PC bridge IP address (for example <span class="inline-code">192.168.1.50:8765</span>) or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network.</span></li>
-                <li><span>Open the tablet app: it reports its model and screen, and the companion matches the layout resolution to the tablet and scales its window to the tablet shape. Closing the PC window keeps the app in the tray.</span></li>
-            </ol>
-            <p class="note">The companion app includes the sensor bridge and dashboard editor. The Android tablet app shows the same dashboard on your local network.</p>
-        </div>
+        <!-- Quick start -->
+        <section id="quickstart" class="section">
+            <div class="wrap">
+                <div class="split">
+                    <div class="split-head">
+                        <p class="kicker">04 / Quick start</p>
+                        <h2>Up and running in minutes.</h2>
+                        <p class="section-desc">Install the companion on the PC, build a dashboard, then connect the Android tablet on the same local network. The installer and app ask for administrator rights for PawnIO hardware access.</p>
+                        <div class="callout">
+                            <strong>Download files:</strong> <span class="inline-code">HardwareMonitorCompanion-Setup.exe</span> and <span class="inline-code">HardwareMonitorAndroid-1.7.4.apk</span> are on the <a class="step-link" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a>. A portable Windows zip is there too.
+                        </div>
+                    </div>
+
+                    <ol class="steps">
+                        <li>
+                            <span class="step-no">01</span>
+                            <div>
+                                <h3>Install the companion</h3>
+                                <p>Download <span class="inline-code">HardwareMonitorCompanion-Setup.exe</span> from the <a class="step-link" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a>. Run it and allow administrator rights.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="step-no">02</span>
+                            <div>
+                                <h3>Keep the default options</h3>
+                                <p>Click <strong>Install</strong>. The installer frees port 8765 for the companion, copies the app to Program Files, creates shortcuts and installs the PawnIO driver if it is missing.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="step-no">03</span>
+                            <div>
+                                <h3>Build your dashboard</h3>
+                                <p>Start <strong>Hardware Monitor Companion</strong>. Pick a theme preset or a custom wallpaper in <strong>Settings → Appearance</strong>. Open <strong>Settings → Connection</strong> to see the tablet address, for example <span class="inline-code">192.168.1.50:8765</span>.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="step-no">04</span>
+                            <div>
+                                <h3>Connect the tablet</h3>
+                                <p>Install <span class="inline-code">HardwareMonitorAndroid-1.7.4.apk</span> (Android 7.0+). On first launch a short tutorial points at the <strong>connection pill</strong> at the top center. Tap it to set the bridge IP, or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="step-no">05</span>
+                            <div>
+                                <h3>Let the tablet report itself</h3>
+                                <p>The tablet sends its model and screen. The companion matches the layout resolution to the tablet and scales its window to the tablet shape. Closing the PC window keeps the app running in the tray.</p>
+                            </div>
+                        </li>
+                    </ol>
+                </div>
+            </div>
+        </section>
 
         <!-- Ports and data -->
-        <div class="section-box">
-            <h2><span>Ports &amp;</span> data files</h2>
-            <table class="table">
-                <tr><th>Item</th><th>Value</th></tr>
-                <tr><td>Bridge HTTP port</td><td><code>8765</code> (or the saved <code>port.txt</code>)</td></tr>
-                <tr><td>UDP discovery</td><td><code>48765</code> · <code>HWMON_BRIDGE_DISCOVER</code></td></tr>
-                <tr><td>Bridge data folder</td><td><code>%LOCALAPPDATA%\HardwareMonitorBridge</code> (<code>tablet-layout.json</code>, <code>hidden-sensors.json</code>, <code>device.json</code>)</td></tr>
-                <tr><td>Device report</td><td><code>POST /api/v1/device</code> from the tablet · <code>GET /api/v1/device</code> · included in <code>/api/v1/editor/state</code></td></tr>
-                <tr><td>Shared wallpaper</td><td><code>GET /api/v1/wallpaper</code> (JPEG) · version in <code>/api/v1/editor/state</code> · cached on the tablet</td></tr>
-                <tr><td>Editor cache</td><td><code>%APPDATA%\HardwareMonitorEmulator\layout-cache.json</code></td></tr>
-                <tr><td>Requirements</td><td>Windows 10 / 11 64-bit, administrator rights, optional RTSS for FPS; Android 7.0+ for the tablet app</td></tr>
-            </table>
+        <section id="data" class="section">
+            <div class="wrap">
+                <div class="data-wrap">
+                    <div>
+                        <p class="kicker">05 / Ports &amp; data</p>
+                        <h2>What runs <span class="accent">where.</span></h2>
+                        <p class="section-desc" style="margin-top:20px; justify-self:start;">The companion serves the tablet directly and keeps its data in your local Windows folders.</p>
+                        <p class="route-line">
+                            <b>GET</b> /api/v1/sensors<br>
+                            <b>GET</b> /api/v1/games<br>
+                            <b>GET</b> /api/v1/layout<br>
+                            <b>GET</b> /api/v1/wallpaper<br>
+                            <b>GET</b> /api/v1/device
+                        </p>
+                    </div>
+
+                    <div>
+                        <div class="data-panel">
+                            <div class="data-head"><span class="pulse-dot"></span> Local bridge · configuration</div>
+                            <div class="data-row"><span>Bridge HTTP port</span><code>8765 (or the saved port.txt)</code></div>
+                            <div class="data-row"><span>UDP discovery</span><code>48765 · HWMON_BRIDGE_DISCOVER</code></div>
+                            <div class="data-row"><span>Bridge data folder</span><code>%LOCALAPPDATA%\HardwareMonitorBridge (tablet-layout.json, hidden-sensors.json, device.json)</code></div>
+                            <div class="data-row"><span>Device report</span><code>POST /api/v1/device from the tablet · GET /api/v1/device · included in /api/v1/editor/state</code></div>
+                            <div class="data-row"><span>Shared wallpaper</span><code>GET /api/v1/wallpaper (JPEG) · version in /api/v1/editor/state · cached on the tablet</code></div>
+                            <div class="data-row"><span>Editor cache</span><code>%APPDATA%\HardwareMonitorEmulator\layout-cache.json</code></div>
+                            <div class="data-row"><span>Requirements</span><code>Windows 10 / 11 64-bit · administrator rights · optional RTSS for FPS · Android 7.0+</code></div>
+                        </div>
+                        <p class="data-note">The companion answers UDP discovery on port 48765 and serves HTTP on port 8765. Allow both ports in Windows Firewall if the tablet cannot connect.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="wrap">
+            <div class="footer-brand">Hardware<span>Monitor</span></div>
+            <div class="footer-row">
+                <div class="footer-links">
+                    <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard">Source on GitHub</a>
+                    <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Releases</a>
+                    <a href="#gallery">Screenshots</a>
+                    <a href="#quickstart">Quick start</a>
+                </div>
+                <div class="footer-note">C# (.NET 8) + PawnIO · Android app in Java · MIT License</div>
+            </div>
         </div>
+    </footer>
 
-        <footer>
-            <p>HardwareMonitor Companion • Built with C# (.NET 8) &amp; PawnIO • Android app in Java • <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard">Source on GitHub</a> • MIT License</p>
-        </footer>
-    </div>
-
-    <!-- Lightbox Modal -->
-    <div id="lightboxModal" class="lightbox" onclick="closeLightbox()">
-        <button class="lightbox-close" onclick="closeLightbox()">&times;</button>
-        <img class="lightbox-content" id="lightboxImg" alt="Enlarged image">
+    <!-- Lightbox -->
+    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged screenshot">
+        <button class="lightbox-close" type="button" onclick="closeLightbox()" aria-label="Close enlarged image">×</button>
+        <img id="lightbox-img" src="" alt="Enlarged screenshot">
     </div>
 
     <script>
-        function openLightbox(imgSrc) {
-            const modal = document.getElementById('lightboxModal');
-            const modalImg = document.getElementById('lightboxImg');
-            modal.classList.add('active');
-            modalImg.src = imgSrc;
+        const lightbox = document.getElementById('lightbox');
+        const lightboxImg = document.getElementById('lightbox-img');
+
+        function openLightbox(src) {
+            lightboxImg.src = src;
+            lightbox.classList.add('open');
+            document.body.style.overflow = 'hidden';
         }
 
         function closeLightbox() {
-            const modal = document.getElementById('lightboxModal');
-            modal.classList.remove('active');
+            lightbox.classList.remove('open');
+            lightboxImg.src = '';
+            document.body.style.overflow = '';
         }
 
-        document.addEventListener('keydown', function(event) {
-            if (event.key === "Escape") {
-                closeLightbox();
-            }
+        lightbox.addEventListener('click', function (event) {
+            if (event.target === lightbox) closeLightbox();
         });
-    </script>
 
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') closeLightbox();
+        });
+
+        const navLinks = Array.from(document.querySelectorAll('.side-nav a'));
+        const sections = navLinks
+            .map(link => document.querySelector(link.getAttribute('href')))
+            .filter(Boolean);
+
+        if ('IntersectionObserver' in window && sections.length) {
+            const observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (!entry.isIntersecting) return;
+                    navLinks.forEach(function (link) {
+                        link.classList.toggle('active', link.getAttribute('href') === '#' + entry.target.id);
+                    });
+                });
+            }, { rootMargin: '-25% 0px -60% 0px', threshold: 0 });
+            sections.forEach(section => observer.observe(section));
+        }
+    </script>
 </body>
 </html>
