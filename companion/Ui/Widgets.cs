@@ -1639,3 +1639,54 @@ public sealed class UiScrollBar : Control, IWheelScrollable
         HandleWheel(e.Delta);
     }
 }
+
+/// <summary>Small live preview of the header clock, weather and battery styles in Settings.</summary>
+public sealed class HeaderStylePreview : Control
+{
+    public LayoutModel Layout = Model.Defaults();
+    public Pal Palette = Theme.BuildPalette(Model.Defaults(), null, false);
+    public DashSnapshot Sensors;
+    public int BatteryLevel = 82;
+    public bool BatteryCharging = false;
+    private readonly System.Windows.Forms.Timer _timer;
+
+    public HeaderStylePreview()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
+        Height = 88;
+        _timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _timer.Tick += (_, _) => Invalidate();
+        _timer.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _timer.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Palette.Card);
+        using var ctx = new DashCanvas(g, new PointF(0, 0), 1f, 1f, Layout.GetFontFamily(null));
+        var bg = ctx.VR(0, 0, Width, Height);
+        ctx.FillRound(bg, 10f, Palette.Bg);
+        ctx.StrokeRound(bg, 10f, Theme.Alpha(Palette.Border, 0.9f), 1f);
+
+        float bw1 = ctx.VWidth("Hardware ", true, 18f);
+        ctx.Text(ctx.VR(18, 8, bw1 + 4, 36), "left", "Hardware ", 18f, true, Palette.Text);
+        ctx.Text(ctx.VR(18 + bw1, 8, 140, 36), "left", "Monitor", 18f, true, Palette.Accent);
+
+        var (timeTxt, dateTxt) = ThemeExtra.ClockParts(Layout);
+        float clockLeft = HeaderDraw.DrawClock(ctx, Palette, Layout, Width, false, timeTxt, dateTxt);
+        float rightEdge = clockLeft - 18f;
+        float batteryLeft = HeaderDraw.DrawBattery(ctx, Palette, Layout, BatteryLevel, BatteryCharging, rightEdge, false);
+        if (batteryLeft < rightEdge) rightEdge = batteryLeft - 14f;
+        WeatherData w = Sensors != null && Sensors.Weather != null && Sensors.Weather.Valid
+            ? Sensors.Weather
+            : new WeatherData { Valid = true, Temp = 21, Code = 2, Day = true, City = "Helsinki" };
+        HeaderDraw.DrawWeather(ctx, Palette, Layout, w, rightEdge, false);
+    }
+}

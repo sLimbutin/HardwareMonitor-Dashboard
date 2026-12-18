@@ -32,6 +32,7 @@ public sealed class SettingsView : UserControl
     private int _hiddenHiddenCount = -1;
     private string _hiddenFilter = "";
     private Label _lblMacErr;
+    private HeaderStylePreview _headerPreview;
 
     // Profiles tab references
     private Label _lblGames;
@@ -816,18 +817,26 @@ public sealed class SettingsView : UserControl
         }
         // Clock, weather & battery
         {
-            Sec s = NewSection("Clock, weather & battery", "Clock and date format, clock and weather styles, weather on the dashboard header, and a battery indicator. These header settings are shared by all dashboards.", y);
+            Sec s = NewSection("Clock, weather & battery", "Clock and date format, clock, weather and battery styles, weather on the dashboard header, and a battery indicator. These header settings are shared by all dashboards.", y);
+            _headerPreview = new HeaderStylePreview
+            {
+                Layout = _app.Layout, Palette = P, Sensors = _app.Sensors,
+                Width = s.Width, Height = 88, Margin = new Padding(0, 2, 0, 8),
+            };
+            s.Stack.Controls.Add(_headerPreview);
             int ti = Array.IndexOf(Model.TIME_FORMATS, _app.Layout.ClockTimeFormat); if (ti < 0) ti = 0;
-            AddRow(s, "Time format", MkCombo(Model.TIME_FORMAT_LABELS, ti, i => { _app.Layout.ClockTimeFormat = Model.TIME_FORMATS[i]; _app.MarkEdited(); }, 280));
+            AddRow(s, "Time format", MkCombo(Model.TIME_FORMAT_LABELS, ti, i => { _app.Layout.ClockTimeFormat = Model.TIME_FORMATS[i]; _app.MarkEdited(); _headerPreview?.Invalidate(); }, 280));
             int di = Array.IndexOf(Model.DATE_FORMATS, _app.Layout.ClockDateFormat); if (di < 0) di = 0;
-            AddRow(s, "Date format", MkCombo(Model.DATE_FORMAT_LABELS, di, i => { _app.Layout.ClockDateFormat = Model.DATE_FORMATS[i]; _app.MarkEdited(); }, 280));
+            AddRow(s, "Date format", MkCombo(Model.DATE_FORMAT_LABELS, di, i => { _app.Layout.ClockDateFormat = Model.DATE_FORMATS[i]; _app.MarkEdited(); _headerPreview?.Invalidate(); }, 280));
             int csi = Array.IndexOf(Model.CLOCK_STYLES, _app.Layout.ClockStyle); if (csi < 0) csi = 0;
-            AddRow(s, "Clock style", MkCombo(Model.CLOCK_STYLE_LABELS, csi, i => { _app.Layout.ClockStyle = Model.CLOCK_STYLES[i]; _app.MarkEdited(); }, 280));
+            AddRow(s, "Clock style", MkCombo(Model.CLOCK_STYLE_LABELS, csi, i => { _app.Layout.ClockStyle = Model.CLOCK_STYLES[i]; _app.MarkEdited(); _headerPreview?.Invalidate(); }, 280));
             int wsi = Array.IndexOf(Model.WEATHER_STYLES, _app.Layout.WeatherStyle); if (wsi < 0) wsi = 0;
-            AddRow(s, "Weather style", MkCombo(Model.WEATHER_STYLE_LABELS, wsi, i => { _app.Layout.WeatherStyle = Model.WEATHER_STYLES[i]; _app.MarkEdited(); }, 280));
+            AddRow(s, "Weather style", MkCombo(Model.WEATHER_STYLE_LABELS, wsi, i => { _app.Layout.WeatherStyle = Model.WEATHER_STYLES[i]; _app.MarkEdited(); _headerPreview?.Invalidate(); }, 280));
+            int bsi = Array.IndexOf(Model.BATTERY_STYLES, _app.Layout.BatteryStyle); if (bsi < 0) bsi = 0;
+            AddRow(s, "Battery style", MkCombo(Model.BATTERY_STYLE_LABELS, bsi, i => { _app.Layout.BatteryStyle = Model.BATTERY_STYLES[i]; _app.MarkEdited(); _headerPreview?.Invalidate(); }, 280));
             AddFlow(s,
-                MkCheck("Weather in the header", _app.Layout.WeatherEnabled, v => { _app.Layout.WeatherEnabled = v; _app.MarkEdited(); }),
-                MkCheck("Battery indicator", _app.Layout.BatteryEnabled, v => { _app.Layout.BatteryEnabled = v; _app.MarkEdited(); }));
+                MkCheck("Weather in the header", _app.Layout.WeatherEnabled, v => { _app.Layout.WeatherEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }),
+                MkCheck("Battery indicator", _app.Layout.BatteryEnabled, v => { _app.Layout.BatteryEnabled = v; _app.MarkEdited(); _headerPreview?.Invalidate(); }));
             FinishSection(s, ref y);
         }
     }

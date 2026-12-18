@@ -198,6 +198,7 @@ public sealed class LayoutModel
     public string ClockDateFormat = "dmy_dot";
     public string ClockStyle = "classic";
     public string WeatherStyle = "inline";
+    public string BatteryStyle = "icon";
     public bool BatteryEnabled;
     public bool WeatherEnabled = true;
     public bool ScreensaverEnabled = true;
@@ -259,6 +260,7 @@ public sealed class LayoutModel
         ClockDateFormat = "dmy_dot";
         ClockStyle = "classic";
         WeatherStyle = "inline";
+        BatteryStyle = "icon";
         BatteryEnabled = false;
         WeatherEnabled = true;
         ScreensaverEnabled = true;
@@ -448,6 +450,7 @@ public sealed class LayoutModel
         if (!Model.ValidBgStyle(BgStyle)) BgStyle = "solid";
         if (Array.IndexOf(Model.CLOCK_STYLES, ClockStyle) < 0) ClockStyle = "classic";
         if (Array.IndexOf(Model.WEATHER_STYLES, WeatherStyle) < 0) WeatherStyle = "inline";
+        if (Array.IndexOf(Model.BATTERY_STYLES, BatteryStyle) < 0) BatteryStyle = "icon";
         var baseCols = Model.PresetColors(Model.PRESETS[0]);
         for (int i = 0; i < Model.THEME_KEYS.Length; i++)
         {
@@ -572,6 +575,7 @@ public sealed class LayoutModel
         c.ClockDateFormat = ClockDateFormat;
         c.ClockStyle = ClockStyle;
         c.WeatherStyle = WeatherStyle;
+        c.BatteryStyle = BatteryStyle;
         c.BatteryEnabled = BatteryEnabled;
         c.WeatherEnabled = WeatherEnabled;
         c.ScreensaverEnabled = ScreensaverEnabled;
@@ -695,6 +699,7 @@ public sealed class LayoutModel
         l.ClockDateFormat = Model.JStr(o, "clockDateFormat", l.ClockDateFormat);
         l.ClockStyle = Model.JStr(o, "clockStyle", l.ClockStyle);
         l.WeatherStyle = Model.JStr(o, "weatherStyle", l.WeatherStyle);
+        l.BatteryStyle = Model.JStr(o, "batteryStyle", l.BatteryStyle);
         l.BatteryEnabled = Model.JBool(o, "batteryEnabled", l.BatteryEnabled);
         l.WeatherEnabled = Model.JBool(o, "weatherEnabled", l.WeatherEnabled);
         l.ScreensaverEnabled = Model.JBool(o, "screensaverEnabled", l.ScreensaverEnabled);
@@ -761,6 +766,7 @@ public sealed class LayoutModel
         o["clockDateFormat"] = ClockDateFormat ?? "";
         o["clockStyle"] = ClockStyle ?? "";
         o["weatherStyle"] = WeatherStyle ?? "";
+        o["batteryStyle"] = BatteryStyle ?? "";
         o["batteryEnabled"] = BatteryEnabled;
         o["weatherEnabled"] = WeatherEnabled;
         o["screensaverEnabled"] = ScreensaverEnabled;
@@ -841,6 +847,8 @@ public static class Model
     public static readonly string[] CLOCK_STYLE_LABELS = { "Classic", "Card", "Minimal", "Bold accent", "Neon" };
     public static readonly string[] WEATHER_STYLES = { "inline", "compact", "card", "stacked", "text" };
     public static readonly string[] WEATHER_STYLE_LABELS = { "Inline", "Compact", "Card", "Stacked", "Text only" };
+    public static readonly string[] BATTERY_STYLES = { "icon", "pill", "bar", "text", "segments" };
+    public static readonly string[] BATTERY_STYLE_LABELS = { "Icon", "Pill", "Bar", "Text only", "Segments" };
     public static readonly string[] DISPLAY_TYPES = { "chart", "gauge", "bar" };
     public static readonly string[] DISPLAY_TYPE_LABELS = { "Chart", "Gauge", "Bar" };
     public static readonly int[] HISTORY_MINUTES = { 0, 1, 5, 15, 60, 180, 360, 1440 };

@@ -122,6 +122,7 @@ final class Layout {
     String clockDateFormat = "dmy_dot";
     String clockStyle = "classic";
     String weatherStyle = "inline";
+    String batteryStyle = "icon";
     String defaultPageId = "page_main";
     boolean weatherEnabled = true;
     boolean kioskMode = false;
@@ -180,10 +181,13 @@ final class Layout {
             l.clockDateFormat = str(o, "clockDateFormat", "dmy_dot");
             l.clockStyle = str(o, "clockStyle", "classic");
             l.weatherStyle = str(o, "weatherStyle", "inline");
+            l.batteryStyle = str(o, "batteryStyle", "icon");
             if (!l.clockStyle.equals("classic") && !l.clockStyle.equals("card") && !l.clockStyle.equals("minimal")
                     && !l.clockStyle.equals("bold") && !l.clockStyle.equals("neon")) l.clockStyle = "classic";
             if (!l.weatherStyle.equals("inline") && !l.weatherStyle.equals("compact") && !l.weatherStyle.equals("card")
                     && !l.weatherStyle.equals("stacked") && !l.weatherStyle.equals("text")) l.weatherStyle = "inline";
+            if (!l.batteryStyle.equals("icon") && !l.batteryStyle.equals("pill") && !l.batteryStyle.equals("bar")
+                    && !l.batteryStyle.equals("text") && !l.batteryStyle.equals("segments")) l.batteryStyle = "icon";
             l.weatherEnabled = boolv(o, "weatherEnabled", true);
             l.kioskMode = boolv(o, "kioskMode", false);
             l.cardStyle = str(o, "cardStyle", "solid");

@@ -501,67 +501,127 @@ final class DashboardView extends View {
         String temp = Layout.tempText(w.tempC) + "°C";
         String desc = Layout.weatherText(w.code);
         String city = w.city == null ? "" : w.city.trim();
-        float iconDp = (float) (24.0 * fscale);
-        float tempDp = (float) (17.0 * fscale);
-        float descDp = (float) (11.0 * fscale);
-        float cityDp = (float) (10.5 * fscale);
+        float iconDp = (float) (30.0 * fscale);
+        float tempDp = (float) (22.0 * fscale);
+        float descDp = (float) (15.0 * fscale);
+        float cityDp = (float) (14.0 * fscale);
         float cwTemp = textW(temp, true, tempDp);
         float cwDesc = textW(desc, false, descDp);
         float cwCity = city.isEmpty() ? 0f : textW(city, false, cityDp);
         if ("compact".equals(style)) {
-            float total = 30f + 6f + cwTemp;
+            float total = 34f + 6f + cwTemp;
             float x0 = rightEdge - total;
-            drawText(canvas, icon, x0, 16f, x0 + 30f, 52f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0 + 34f, 14f, x0 + 34f + cwTemp + 4f, 40f, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, icon, x0, 12f, x0 + 34f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0 + 40f, 10f, x0 + 40f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
             return x0;
         }
         if ("text".equals(style)) {
-            float total = Math.max(cwTemp + 8f + cwDesc, cwCity);
+            float total = Math.max(cwTemp + 10f + cwDesc, cwCity);
             float x0 = rightEdge - total;
-            drawText(canvas, temp, x0, 14f, x0 + cwTemp + 4f, 40f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-            drawText(canvas, desc, x0 + cwTemp + 7f, 18f, x0 + cwTemp + 7f + cwDesc + 4f, 40f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+            drawText(canvas, temp, x0, 10f, x0 + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, desc, x0 + cwTemp + 9f, 14f, x0 + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0, 38f, rightEdge, 56f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+                drawText(canvas, city, x0, 36f, rightEdge, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
             return x0;
         }
         if ("card".equals(style)) {
-            float content = Math.max(30f + 6f + cwTemp + 8f + cwDesc, 34f + cwCity);
-            float boxW = content + 24f;
+            float content = Math.max(34f + 6f + cwTemp + 10f + cwDesc, 42f + cwCity);
+            float boxW = content + 28f;
             float x0 = rightEdge - boxW;
             fillRound(canvas, x0, 8f, rightEdge, 62f, 12f, Layout.alpha(pal.card, 0.78));
             strokeRound(canvas, x0, 8f, rightEdge, 62f, 12f, Layout.alpha(pal.border, 0.9), 1f);
-            drawText(canvas, icon, x0 + 12f, 16f, x0 + 42f, 52f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0 + 46f, 14f, x0 + 46f + cwTemp + 4f, 40f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-            drawText(canvas, desc, x0 + 46f + cwTemp + 7f, 18f, x0 + 46f + cwTemp + 7f + cwDesc + 4f, 40f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+            drawText(canvas, icon, x0 + 14f, 12f, x0 + 48f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0 + 50f, 10f, x0 + 50f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
+            drawText(canvas, desc, x0 + 50f + cwTemp + 9f, 14f, x0 + 50f + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0 + 46f, 38f, rightEdge - 12f, 56f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+                drawText(canvas, city, x0 + 50f, 36f, rightEdge - 14f, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
             return x0;
         }
         if ("stacked".equals(style)) {
-            float sTempDp = (float) (15.0 * fscale);
-            float sDescDp = (float) (9.5 * fscale);
-            float sCityDp = (float) (9.0 * fscale);
-            float sIconDp = (float) (18.0 * fscale);
+            float sTempDp = (float) (19.0 * fscale);
+            float sDescDp = (float) (13.5 * fscale);
+            float sCityDp = (float) (13.0 * fscale);
+            float sIconDp = (float) (22.0 * fscale);
             float sTempW = textW(temp, true, sTempDp);
             float sDescW = textW(desc, false, sDescDp);
             float sCityW = city.isEmpty() ? 0f : textW(city, false, sCityDp);
-            float boxW = Math.max(30f, Math.max(sTempW, Math.max(sDescW, sCityW))) + 8f;
+            float boxW = Math.max(34f, Math.max(sTempW, Math.max(sDescW, sCityW))) + 10f;
             float x0 = rightEdge - boxW;
-            drawText(canvas, icon, x0, 2f, rightEdge, 26f, sIconDp, pal.text, false, Paint.Align.CENTER, false);
-            drawText(canvas, temp, x0, 22f, rightEdge, 44f, sTempDp, pal.text, true, Paint.Align.CENTER, false);
-            drawText(canvas, desc, x0, 40f, rightEdge, 56f, sDescDp, pal.muted, false, Paint.Align.CENTER, false);
+            drawText(canvas, icon, x0, 0f, rightEdge, 24f, sIconDp, pal.text, false, Paint.Align.CENTER, false);
+            drawText(canvas, temp, x0, 20f, rightEdge, 44f, sTempDp, pal.text, true, Paint.Align.CENTER, false);
+            drawText(canvas, desc, x0, 38f, rightEdge, 56f, sDescDp, pal.muted, false, Paint.Align.CENTER, false);
             if (!city.isEmpty())
-                drawText(canvas, city, x0, 53f, rightEdge, 67f, sCityDp, pal.muted, false, Paint.Align.CENTER, true);
+                drawText(canvas, city, x0, 52f, rightEdge, 68f, sCityDp, pal.muted, false, Paint.Align.CENTER, true);
             return x0;
         }
-        float totalV = 30f + 6f + cwTemp + 8f + cwDesc;
+        float totalV = 34f + 6f + cwTemp + 10f + cwDesc;
         float x0 = rightEdge - totalV;
-        drawText(canvas, icon, x0, 16f, x0 + 30f, 52f, iconDp, pal.text, false, Paint.Align.CENTER, false);
-        drawText(canvas, temp, x0 + 34f, 14f, x0 + 34f + cwTemp + 4f, 40f, tempDp, pal.text, true, Paint.Align.LEFT, false);
-        drawText(canvas, desc, x0 + 34f + cwTemp + 7f, 18f, x0 + 34f + cwTemp + 7f + cwDesc + 4f, 40f, descDp, pal.muted, false, Paint.Align.LEFT, false);
+        drawText(canvas, icon, x0, 12f, x0 + 34f, 50f, iconDp, pal.text, false, Paint.Align.CENTER, false);
+        drawText(canvas, temp, x0 + 40f, 10f, x0 + 40f + cwTemp + 4f, 42f, tempDp, pal.text, true, Paint.Align.LEFT, false);
+        drawText(canvas, desc, x0 + 40f + cwTemp + 9f, 14f, x0 + 40f + cwTemp + 9f + cwDesc + 4f, 42f, descDp, pal.muted, false, Paint.Align.LEFT, false);
         if (!city.isEmpty())
-            drawText(canvas, city, x0 + 34f, 38f, x0 + 194f, 56f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
+            drawText(canvas, city, x0 + 40f, 36f, rightEdge, 58f, cityDp, pal.muted, false, Paint.Align.LEFT, true);
         return x0;
+    }
+
+    private float drawHeaderBattery(Canvas canvas, Pal pal, float rightEdge) {
+        if (!layout.batteryEnabled || batteryLevel < 0) return rightEdge;
+        double fscale = pal.fontScale;
+        int level = Math.max(0, Math.min(100, batteryLevel));
+        String style = layout.batteryStyle == null ? "icon" : layout.batteryStyle;
+        int col = level <= 15 && !batteryCharging ? pal.danger : batteryCharging ? pal.success : pal.accent;
+        String pct = level + "%";
+        if ("pill".equals(style)) {
+            float w = 72f, h = 24f, y = 42f;
+            float x = rightEdge - w;
+            fillRound(canvas, x, y, rightEdge, y + h, 12f, Layout.alpha(pal.card, 0.78));
+            strokeRound(canvas, x, y, rightEdge, y + h, 12f, Layout.alpha(pal.border, 0.9), 1f);
+            float innerW = Math.max(0f, (w - 4f) * level / 100f);
+            if (innerW > 0.5f) fillRound(canvas, x + 2f, y + 2f, x + 2f + innerW, y + h - 2f, 10f, Layout.alpha(col, 0.55));
+            drawText(canvas, pct, x, y, rightEdge, y + h, (float) (12.5 * fscale), pal.text, true, Paint.Align.CENTER, false);
+            return x;
+        }
+        if ("bar".equals(style)) {
+            float w = 88f;
+            float x = rightEdge - w;
+            drawText(canvas, pct, x, 38f, rightEdge, 54f, (float) (12.5 * fscale), pal.text, true, Paint.Align.LEFT, false);
+            fillRound(canvas, x, 55f, rightEdge, 62f, 3.5f, Layout.alpha(pal.border, 0.65));
+            float fw = Math.max(0f, w * level / 100f);
+            if (fw > 0.5f) fillRound(canvas, x, 55f, x + fw, 62f, 3.5f, col);
+            return x;
+        }
+        if ("text".equals(style)) {
+            float size = (float) (14.0 * fscale);
+            float w = textW(pct, true, size) + 4f;
+            float x = rightEdge - w;
+            drawText(canvas, pct, x, 43f, rightEdge, 63f, size, col, true, Paint.Align.RIGHT, false);
+            return x;
+        }
+        if ("segments".equals(style)) {
+            float segW = 13f, segH = 13f, gap = 3f;
+            float segTotal = segW * 4f + gap * 3f;
+            float size = (float) (12.5 * fscale);
+            float tw = textW(pct, true, size);
+            float w = segTotal + 7f + tw + 4f;
+            float x = rightEdge - w;
+            int lit = (int) Math.ceil(level / 25.0);
+            for (int i = 0; i < 4; i++) {
+                float sx = x + i * (segW + gap);
+                fillRound(canvas, sx, 47f, sx + segW, 60f, 3f, i < lit ? col : Layout.alpha(pal.border, 0.55));
+            }
+            drawText(canvas, pct, x + segTotal + 7f, 43f, rightEdge, 63f, size, pal.text, true, Paint.Align.LEFT, false);
+            return x;
+        }
+        float iw = 78f;
+        float ix = rightEdge - iw;
+        float by = 47f, batW = 28f, batH = 13f;
+        int icol = level <= 15 && !batteryCharging ? pal.danger : pal.muted;
+        strokeRound(canvas, ix, by, ix + batW, by + batH, 4f, icol, 1.4f);
+        fillRound(canvas, ix + batW + 0.5f, by + 4f, ix + batW + 3.5f, by + batH - 4f, 1.5f, icol);
+        float inner = Math.max(0f, (batW - 5f) * level / 100f);
+        if (inner > 0.5f) fillRound(canvas, ix + 2.5f, by + 2.5f, ix + 2.5f + inner, by + batH - 2.5f, 1.5f, batteryCharging ? pal.success : icol);
+        drawText(canvas, pct, ix + batW + 7f, by - 2f, rightEdge, by + batH + 2f, (float) (12.5 * fscale), icol, true, Paint.Align.LEFT, false);
+        return ix;
     }
 
     private void drawHeader(Canvas canvas, Pal pal, Layout.Profile profile, float vw) {
@@ -588,17 +648,8 @@ final class DashboardView extends View {
         float clockLeft = drawHeaderClock(canvas, pal, vw, clock[0], clock[1]);
         float rightEdge = clockLeft - 18f;
 
-        if (layout.batteryEnabled && batteryLevel >= 0) {
-            float batH = 13f, batW = 28f, bx = clockLeft - 82f, by = 47f;
-            int col = batteryLevel <= 15 && !batteryCharging ? pal.danger : pal.muted;
-            strokeRound(canvas, bx, by, bx + batW, by + batH, 4f, col, 1.4f);
-            fillRound(canvas, bx + batW + 0.5f, by + 4f, bx + batW + 3.5f, by + batH - 4f, 1.5f, col);
-            float innerW = Math.max(0f, (batW - 5f) * Layout.clamp(batteryLevel, 0, 100) / 100f);
-            if (innerW > 0.5f) fillRound(canvas, bx + 2.5f, by + 2.5f, bx + 2.5f + innerW, by + batH - 2.5f, 1.5f, batteryCharging ? pal.success : col);
-            drawText(canvas, batteryLevel + "%", bx + batW + 7f, by - 1f, bx + 78f, by + batH + 1f,
-                    (float) (10.5 * fscale), col, true, Paint.Align.LEFT, false);
-            rightEdge = bx - 10f;
-        }
+        float batteryLeft = drawHeaderBattery(canvas, pal, rightEdge);
+        if (batteryLeft < rightEdge) rightEdge = batteryLeft - 14f;
 
         float weatherLeft = drawHeaderWeather(canvas, pal, rightEdge);
         if (weatherLeft < rightEdge) rightEdge = weatherLeft - 22f;
