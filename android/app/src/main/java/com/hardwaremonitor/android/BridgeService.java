@@ -193,7 +193,7 @@ final class BridgeService {
                 postLink();
                 String found = discover(1500);
                 searching = false;
-                note = found != null ? ("Found bridge at " + found + ".") : "No bridge found on the network.";
+                note = found != null ? (Loc.t("Found bridge at ") + found + ".") : Loc.t("No bridge found on the network.");
                 final String f = found;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -209,7 +209,7 @@ final class BridgeService {
                 if (!noHostNotified) {
                     noHostNotified = true;
                     connected = false;
-                    error = "Searching for the bridge on the local network...";
+                    error = Loc.t("Searching for the bridge on the local network…");
                     final Snapshot ds = disconnectedSnapshot();
                     ui.post(new Runnable() {
                         @Override public void run() {
@@ -332,7 +332,7 @@ final class BridgeService {
                 nextDiscover = now + 8000;
                 String found = discover(1200);
                 if (found != null && !found.equals(host)) {
-                    note = "Bridge moved to " + found + ".";
+                    note = Loc.t("Bridge moved to ") + found + ".";
                     synchronized (lock) {
                         String cmd = pendingHost;
                         if (cmd == null) applyHostIfCurrent(found, false);
@@ -376,7 +376,7 @@ final class BridgeService {
         String norm = normalizeHost(h);
         host = norm;
         connected = false;
-        error = norm.isEmpty() ? "Searching for the bridge on the local network..." : "Connecting to " + norm + "...";
+        error = norm.isEmpty() ? Loc.t("Searching for the bridge on the local network…") : Loc.t("Connecting to ") + norm + "...";
         sensorCount = 0;
         latencyMs = 0;
         lastRev = -1;

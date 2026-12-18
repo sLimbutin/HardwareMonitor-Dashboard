@@ -324,13 +324,32 @@ final class Layout {
         return false;
     }
 
+    static String normProcess(String name) {
+        String s = name == null ? "" : name.trim();
+        if (s.startsWith("\"") && s.endsWith("\"") && s.length() > 1) s = s.substring(1, s.length() - 1);
+        int idx = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+        if (idx >= 0) s = s.substring(idx + 1);
+        if (s.toLowerCase(Locale.ROOT).endsWith(".exe")) s = s.substring(0, s.length() - 4);
+        return s.trim().toLowerCase(Locale.ROOT);
+    }
+
     Profile matchProfile(String game) {
         if (game == null || game.trim().isEmpty()) return null;
-        String g = game.toLowerCase(Locale.ROOT);
+        String raw = game.trim().toLowerCase(Locale.ROOT);
+        String g = normProcess(game);
         for (Profile p : profiles) {
             if (p.match.isEmpty()) continue;
-            String m = p.match.toLowerCase(Locale.ROOT);
-            if (g.contains(m)) return p;
+            for (String token : p.match.split("[,;\\n]")) {
+                String tok = token.trim();
+                if (tok.length() < 2) continue;
+                String tl = tok.toLowerCase(Locale.ROOT);
+                boolean looksExe = tl.endsWith(".exe") || tl.contains("\\") || tl.contains("/") || !tl.contains(" ");
+                if (looksExe) {
+                    if (!g.isEmpty() && normProcess(tok).equals(g)) return p;
+                } else if (raw.contains(tl)) {
+                    return p;
+                }
+            }
         }
         return null;
     }

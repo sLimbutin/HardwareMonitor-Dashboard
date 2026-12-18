@@ -167,7 +167,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             return;
         }
         string pageName = _app.Layout.FindPageName(Pid, card.PageId);
-        _subtitle.Text = $"{DashCanvas.CleanText(card.Title)}  ·  {pageName}  ·  {card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} rows";
+        _subtitle.Text = $"{DashCanvas.CleanText(card.Title)}  ·  {Loc.T(pageName)}  ·  {card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}";
     }
 
     // ── small control factories ──────────────────────────────────────────────
@@ -310,7 +310,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
     private Control FieldBox(string label, Control c)
     {
         var p = new Panel { Width = c.Width + 8, Height = 56, Margin = new Padding(0, 0, 14, 0), BackColor = P.Card };
-        var l = new Label { Text = label, AutoSize = false, Width = c.Width + 8, Height = 20, ForeColor = P.Muted, BackColor = P.Card, Font = UiFonts.Get(11f, true), Location = new Point(0, 0) };
+        var l = new Label { Text = Loc.T(label), AutoSize = false, Width = c.Width + 8, Height = 20, ForeColor = P.Muted, BackColor = P.Card, Font = UiFonts.Get(11f, true), Location = new Point(0, 0) };
         c.Location = new Point(0, 22);
         p.Controls.Add(l); p.Controls.Add(c);
         return p;
@@ -435,7 +435,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         int sel = ids.IndexOf(currentId ?? "");
         if (sel < 0 && !string.IsNullOrEmpty(currentId))
         {
-            labels.Insert(1, "Missing: " + currentId);
+            labels.Insert(1, Loc.T("Missing: ") + currentId);
             ids.Insert(1, currentId);
             sel = 1;
         }
@@ -457,7 +457,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
                 var row = new Panel { Width = s.Width, Height = 38, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
                 var l = new Label
                 {
-                    Text = $"{i + 1}. {DashCanvas.CleanText(string.IsNullOrEmpty(ch.Title) ? "Chart" : ch.Title)}  ·  {ch.DisplayType}",
+                    Text = $"{i + 1}. {DashCanvas.CleanText(string.IsNullOrEmpty(ch.Title) ? Loc.T("Chart") : ch.Title)}  ·  {Loc.T(ch.DisplayType)}",
                     AutoSize = false, Width = s.Width - 110, Height = 32, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
                     ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f, active), AutoEllipsis = true,
                 };
@@ -517,7 +517,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         if (_selChart < 0 || _selChart >= card.Charts.Count) return;
         ChartSpec chart = card.Charts[_selChart];
         {
-            Sec s = NewSection("Chart settings: " + DashCanvas.CleanText(string.IsNullOrEmpty(chart.Title) ? "Chart" : chart.Title), null);
+            Sec s = NewSection(Loc.T("Chart settings: ") + DashCanvas.CleanText(string.IsNullOrEmpty(chart.Title) ? Loc.T("Chart") : chart.Title), null);
             var tbTitle = MkText(chart.Title, 280, "Chart title");
             tbTitle.TextChanged += (_, _) => { if (_loading) return; chart.Title = tbTitle.Text; _app.MarkEdited(); };
             AddRow(s, "Title", tbTitle);
@@ -569,7 +569,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             labels.AddRange(opts.Select(o => o.label));
             ids.AddRange(opts.Select(o => o.id));
             int sel = ids.IndexOf(dc.ColorSensorId ?? "");
-            if (sel < 0 && !string.IsNullOrEmpty(dc.ColorSensorId)) { labels.Insert(1, "Missing: " + dc.ColorSensorId); ids.Insert(1, dc.ColorSensorId); sel = 1; }
+            if (sel < 0 && !string.IsNullOrEmpty(dc.ColorSensorId)) { labels.Insert(1, Loc.T("Missing: ") + dc.ColorSensorId); ids.Insert(1, dc.ColorSensorId); sel = 1; }
             if (sel < 0) sel = 0;
             AddRow(s, "Color sensor", MkCombo(labels.ToArray(), sel, i => { dc.ColorSensorId = ids[i]; _app.MarkEdited(); }, 300));
             int cci = Array.IndexOf(Model.CONVERTS, dc.ColorSensorConvert); if (cci < 0) cci = 0;
@@ -654,11 +654,11 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
                 bool active = i == _selSensor;
                 string link = "";
                 ChartSpec linked = card.Charts.FirstOrDefault(c => c.Id == ss.ChartId);
-                if (linked != null) link = " → " + DashCanvas.CleanText(string.IsNullOrEmpty(linked.Title) ? "Chart" : linked.Title);
+                if (linked != null) link = " → " + DashCanvas.CleanText(string.IsNullOrEmpty(linked.Title) ? Loc.T("Chart") : linked.Title);
                 var row = new Panel { Width = s.Width, Height = 38, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
                 var l = new Label
                 {
-                    Text = $"{i + 1}. {DashCanvas.CleanText(string.IsNullOrEmpty(ss.Label) ? "Sensor" : ss.Label)}{link}",
+                    Text = $"{i + 1}. {DashCanvas.CleanText(string.IsNullOrEmpty(ss.Label) ? Loc.T("Sensor") : ss.Label)}{link}",
                     AutoSize = false, Width = s.Width - 110, Height = 32, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
                     ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = UiFonts.Get(12.5f, active), AutoEllipsis = true,
                 };
@@ -715,7 +715,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         if (_selSensor < 0 || _selSensor >= card.Sensors.Count) return;
         SensorSpec sensor = card.Sensors[_selSensor];
         {
-            Sec s = NewSection("Sensor settings: " + DashCanvas.CleanText(string.IsNullOrEmpty(sensor.Label) ? "Sensor" : sensor.Label), null);
+            Sec s = NewSection(Loc.T("Sensor settings: ") + DashCanvas.CleanText(string.IsNullOrEmpty(sensor.Label) ? Loc.T("Sensor") : sensor.Label), null);
             var tbLabel = MkText(sensor.Label, 280, "Label");
             tbLabel.TextChanged += (_, _) => { if (_loading) return; sensor.Label = tbLabel.Text; _app.MarkEdited(); };
             AddRow(s, "Label", tbLabel);

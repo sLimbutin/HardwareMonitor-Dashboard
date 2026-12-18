@@ -788,7 +788,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         if (bridge.isConnected()) {
             sb.append(Loc.t("Connected · ")).append(bridge.sensorCount()).append(Loc.t(" sensors")).append(" · ").append(bridge.latencyMs()).append(" ms");
             long rev = bridge.revision();
-            if (rev >= 0) sb.append(" · layout rev ").append(rev);
+            if (rev >= 0) sb.append(Loc.t(" · layout rev ")).append(rev);
             sb.append('\n');
         } else if (bridge.isSearching()) {
             sb.append(Loc.t("Searching for the bridge…")).append('\n');

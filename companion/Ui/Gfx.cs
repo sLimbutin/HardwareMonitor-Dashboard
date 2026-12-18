@@ -501,10 +501,10 @@ public sealed class CardRenderer
             C.FillRound(bar, 2f * s, Pal.Accent);
             titleX += 13f;
         }
-        string handle = hud ? "≡" : "≡ Drag";
+        string handle = hud ? "≡" : Loc.T("≡ Drag");
         float handleDp = hud ? 9.5f : 10f;
         float handleW = C.VWidth(handle, false, handleDp) + 10f;
-        string titleText = string.IsNullOrEmpty(card.Title) ? "Card" : card.Title;
+        string titleText = string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : card.Title;
         if (hud) titleText = titleText.ToUpperInvariant();
         float titleW = MathF.Max(contentX + contentW - handleW - 8f - titleX, 8f);
         C.Text(VR(titleX, y, titleW, titleH), "left", titleText, titleDp, true, hud ? Pal.Accent : Pal.Text, stroke);

@@ -158,7 +158,7 @@ public sealed class NetWorker
             return body;
         }
         catch (HttpRequestException e) { throw new NetException(ShortErr(e.Message)); }
-        catch (TaskCanceledException) { throw new NetException("timed out"); }
+        catch (TaskCanceledException) { throw new NetException(Loc.T("timed out")); }
         catch (NetException) { throw; }
         catch (Exception e) { throw new NetException(ShortErr(e.Message)); }
     }
@@ -183,7 +183,7 @@ public sealed class NetWorker
             return text;
         }
         catch (HttpRequestException e) { throw new NetException(ShortErr(e.Message)); }
-        catch (TaskCanceledException) { throw new NetException("timed out"); }
+        catch (TaskCanceledException) { throw new NetException(Loc.T("timed out")); }
         catch (NetException) { throw; }
         catch (Exception e) { throw new NetException(ShortErr(e.Message)); }
     }
@@ -245,7 +245,7 @@ public sealed class NetWorker
                     bool ok = false; string id = ""; string err = "";
                     try
                     {
-                        if (string.IsNullOrEmpty(_host)) err = "No bridge address";
+                        if (string.IsNullOrEmpty(_host)) err = Loc.T("No bridge address");
                         else
                         {
                             string text = HttpPostJson("http://" + _host + "/api/v1/layout", c.Envelope);
@@ -278,12 +278,12 @@ public sealed class NetWorker
                     bool ok = false; string err = ""; int count = 0;
                     try
                     {
-                        if (string.IsNullOrEmpty(c.Host)) err = "No bridge address";
+                        if (string.IsNullOrEmpty(c.Host)) err = Loc.T("No bridge address");
                         else
                         {
                             string text = HttpGet("http://" + c.Host + "/api/v1/sensors");
                             DashSnapshot snap = DashSnapshot.Parse(text, c.Host, 0);
-                            if (!snap.Connected) err = string.IsNullOrEmpty(snap.Error) ? "Bridge error" : snap.Error;
+                            if (!snap.Connected) err = string.IsNullOrEmpty(snap.Error) ? Loc.T("Bridge error") : snap.Error;
                             else { ok = true; count = snap.Catalog.Count; }
                         }
                     }
@@ -422,8 +422,8 @@ public sealed class NetWorker
         string url = "http://" + host + "/api/v1/editor/state" + (knownRev >= 0 ? "?rev=" + knownRev.ToString(CultureInfo.InvariantCulture) : "");
         string text = HttpGet(url);
         JsonNode root;
-        try { root = JsonNode.Parse(text); } catch { throw new NetException("Invalid editor state"); }
-        if (root is not JsonObject o) throw new NetException("Invalid editor state");
+        try { root = JsonNode.Parse(text); } catch { throw new NetException(Loc.T("Invalid editor state")); }
+        if (root is not JsonObject o) throw new NetException(Loc.T("Invalid editor state"));
         var st = new StateEvt { Ok = true };
         try
         {
@@ -458,12 +458,12 @@ public sealed class NetWorker
     private GameList FetchGamesNow()
     {
         var g = new GameList();
-        if (string.IsNullOrEmpty(_host)) { g.Error = "no address"; return g; }
+        if (string.IsNullOrEmpty(_host)) { g.Error = Loc.T("no address"); return g; }
         try
         {
             string text = HttpGet("http://" + _host + "/api/v1/games");
             JsonNode root = JsonNode.Parse(text);
-            if (root is not JsonObject o) { g.Error = "invalid response"; return g; }
+            if (root is not JsonObject o) { g.Error = Loc.T("invalid response"); return g; }
             g.Rtss = JsonBool(o["rtss"]);
             g.Running = (o["running"]?.ToString() ?? "").Trim();
             if (o["games"] is JsonArray arr)

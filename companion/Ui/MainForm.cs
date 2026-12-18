@@ -811,7 +811,7 @@ public sealed partial class MainForm : Form
                 Games = ev.GameList ?? new GameList();
                 GamesLoading = false;
                 GamesFetchedAt = Environment.TickCount64 / 1000;
-                if (ViewKind == "settings") _settings?.RefreshGames();
+                if (ViewKind == "settings") _settings?.OnGamesUpdated();
                 break;
             case NetEventKind.Discovered:
                 if (ev.Req != 0)
@@ -996,7 +996,7 @@ public sealed partial class MainForm : Form
                 if (IsHandleCreated) ResizeForAspect(w / (float)Math.Max(h, 1));
                 else _pendingAspect = w / (float)Math.Max(h, 1);
             }
-            Toast($"Tablet: {d.DisplayName()} · {w} × {h}");
+            Toast(Loc.T("Tablet: ") + $"{d.DisplayName()} · {w} × {h}");
         }
         Device = d;
         if (ViewKind == "settings") _settings?.RefreshDeviceLabel();

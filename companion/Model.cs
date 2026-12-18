@@ -447,19 +447,38 @@ public sealed class LayoutModel
         dst.SettingsFontSize = SettingsFontSize;
     }
 
+    public static string NormProcess(string name)
+    {
+        string s = (name ?? "").Trim().Trim('"');
+        int idx = s.LastIndexOfAny(new[] { '\\', '/' });
+        if (idx >= 0) s = s[(idx + 1)..];
+        if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        return s.Trim().ToLowerInvariant();
+    }
+
     public Profile MatchProfile(string game)
     {
-        var g = (game ?? "").Trim().ToLowerInvariant();
-        if (g.Length == 0) return null;
+        string raw = (game ?? "").Trim().ToLowerInvariant();
+        string g = NormProcess(game);
+        if (raw.Length == 0) return null;
         foreach (var p in Profiles)
         {
             if (string.IsNullOrWhiteSpace(p.Match)) continue;
             var tokens = p.Match.Split(new[] { ',', ';', '\n' });
-            foreach (var raw in tokens)
+            foreach (var token in tokens)
             {
-                var t = raw.Trim().ToLowerInvariant();
-                if (t.Length < 2) continue;
-                if (g.Contains(t, StringComparison.Ordinal) || (g.Length >= 3 && t.Contains(g, StringComparison.Ordinal))) return p;
+                string tok = token.Trim();
+                if (tok.Length < 2) continue;
+                string tl = tok.ToLowerInvariant();
+                bool looksExe = tl.EndsWith(".exe") || tl.Contains('\\') || tl.Contains('/') || !tl.Contains(' ');
+                if (looksExe)
+                {
+                    if (g.Length > 0 && NormProcess(tok) == g) return p;
+                }
+                else if (raw.Contains(tl, StringComparison.Ordinal))
+                {
+                    return p;
+                }
             }
         }
         return null;

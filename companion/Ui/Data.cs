@@ -138,14 +138,14 @@ public sealed class DashSnapshot
     {
         var snap = new DashSnapshot { Host = host, LatencyMs = latencyMs, Connected = true, LastOkMs = Model.UnixMs() };
         JsonNode root;
-        try { root = JsonNode.Parse(text); } catch { throw new FormatException("Invalid sensor data"); }
-        if (root is not JsonObject o) throw new FormatException("Invalid sensor data");
+        try { root = JsonNode.Parse(text); } catch { throw new FormatException(Loc.T("Invalid sensor data")); }
+        if (root is not JsonObject o) throw new FormatException(Loc.T("Invalid sensor data"));
         bool ok = o["ok"] != null && o["ok"].GetValue<bool>();
         string err = o["error"] is JsonValue ev && ev.TryGetValue<string>(out string es) ? es : "";
         if (!ok)
         {
             snap.Connected = false;
-            snap.Error = err.Length > 0 ? err : "Sensor engine error";
+            snap.Error = err.Length > 0 ? err : Loc.T("Sensor engine error");
             return snap;
         }
         snap.Game = o["game"] is JsonValue gv && gv.TryGetValue<string>(out string gs) ? gs : "";

@@ -44,6 +44,9 @@ final class Loc {
         FI.put("Push a layout from the companion app on your PC.", "Lähetä asettelu tietokoneen kumppanisovelluksesta.");
         FI.put("Tap the connection pill to set the PC bridge IP address.", "Napauta yhteysmerkkiä asettaaksesi tietokoneen sillan IP-osoitteen.");
         FI.put("Connecting to ", "Yhdistetään kohteeseen ");
+        FI.put("Found bridge at ", "Silta löytyi: ");
+        FI.put("No bridge found on the network.", "Siltaa ei löytynyt verkosta.");
+        FI.put("Bridge moved to ", "Silta vaihtui osoitteeseen ");
         FI.put("...", "...");
         FI.put("…", "…");
         FI.put("Bridge: ", "Silta: ");
@@ -52,6 +55,7 @@ final class Loc {
         FI.put("Not connected", "Ei yhteyttä");
         FI.put("Tablet: ", "Tabletti: ");
         FI.put("View: ", "Näkymä: ");
+        FI.put(" · layout rev ", " · asetteluversio ");
 
         // Weather descriptions
         FI.put("Clear sky", "Selkeä taivas");

@@ -957,7 +957,7 @@ public sealed class BridgeServer
                 RtssSample rtss;
                 string game;
                 lock (_statusLock) { rtss = _status.Rtss.Clone(); game = _status.Game; }
-                List<string> list = Games.Detect(rtss);
+                List<string> list = Games.RunningApps(rtss);
                 var gsb = new StringBuilder();
                 gsb.Append("{\"rtss\":").Append(rtss.RtssRunning ? "true" : "false");
                 gsb.Append(",\"running\":\"").Append(JsonEscape(game)).Append("\",\"games\":[");

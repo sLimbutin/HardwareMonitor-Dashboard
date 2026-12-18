@@ -38,6 +38,7 @@ public sealed class SettingsView : UserControl
     private Label _lblGames;
     private int _gamesCountShown = -1;
     private string _gamesTextShown = "";
+    private bool _needGamesRebuild;
 
     private static readonly string[] TABS = { "Connection", "Appearance", "Cards", "Game Profiles", "Import / Export" };
 
@@ -90,7 +91,7 @@ public sealed class SettingsView : UserControl
         string pageId = _app.Layout.GetDefaultPageId(pid);
         string page = _app.Layout.FindPageName(pid, pageId);
         if (string.IsNullOrEmpty(page)) page = "Main";
-        return dash + " · " + Loc.T("page: ") + page;
+        return dash + " · " + Loc.T("page: ") + Loc.T(page);
     }
 
     private void PaintHeader(object sender, PaintEventArgs e)
@@ -506,13 +507,13 @@ public sealed class SettingsView : UserControl
                 _app.MacDraft = raw;
                 if (raw.Length == 0) { _app.Layout.WolMac = ""; _app.MacErr = ""; _lblMacErr.Text = ""; _app.MarkEdited(); return; }
                 string nm = Model.NormalizeMac(raw);
-                if (nm.Length == 0) { _app.MacErr = "Enter 12 hex digits, for example AA:BB:CC:DD:EE:FF."; _lblMacErr.Text = _app.MacErr; }
+                if (nm.Length == 0) { _app.MacErr = Loc.T("Enter 12 hex digits, for example AA:BB:CC:DD:EE:FF."); _lblMacErr.Text = _app.MacErr; }
                 else { _app.Layout.WolMac = nm; _app.MacErr = ""; _lblMacErr.Text = ""; _app.MarkEdited(); }
             };
             AddRow(s, "PC MAC address", tbMac);
             s.Stack.Controls.Add(_lblMacErr);
-            string machine = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? "this PC";
-            AddPara(s, $"Off computer: {machine}. The tablet must be on the same network for Wake on LAN.", p.Muted, 11f);
+            string machine = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? Loc.T("this PC");
+            AddPara(s, Loc.T("Off computer: ") + machine + Loc.T(". The tablet must be on the same network for Wake on LAN."), p.Muted, 11f);
             FinishSection(s, ref y);
         }
         RefreshConnectionFields();
@@ -523,7 +524,7 @@ public sealed class SettingsView : UserControl
     private Control FieldBox(string label, Control c)
     {
         var p = new Panel { Width = c.Width + 8, Height = 60, Margin = new Padding(0, 0, 16, 0), BackColor = P.Card };
-        var l = new Label { Text = label, AutoSize = false, Width = c.Width + 8, Height = 22, ForeColor = P.Muted, BackColor = P.Card, Font = F(11.5f, true), Location = new Point(0, 0) };
+        var l = new Label { Text = Loc.T(label), AutoSize = false, Width = c.Width + 8, Height = 22, ForeColor = P.Muted, BackColor = P.Card, Font = F(11.5f, true), Location = new Point(0, 0) };
         c.Location = new Point(0, 24);
         p.Controls.Add(l);
         p.Controls.Add(c);
@@ -551,13 +552,13 @@ public sealed class SettingsView : UserControl
         Pal p = P;
         if (_lblFind != null)
         {
-            if (_app.FindPending) { _lblFind.Text = "Searching for the bridge…"; _lblFind.ForeColor = p.Muted; }
+            if (_app.FindPending) { _lblFind.Text = Loc.T("Searching for the bridge…"); _lblFind.ForeColor = p.Muted; }
             else if (_app.FindStatusText.Length > 0) { _lblFind.Text = _app.FindStatusText; _lblFind.ForeColor = _app.FindStatusOk ? p.Success : p.Danger; }
             else _lblFind.Text = "";
         }
         if (_lblTest != null)
         {
-            if (_app.TestPending) { _lblTest.Text = "Testing connection…"; _lblTest.ForeColor = p.Muted; }
+            if (_app.TestPending) { _lblTest.Text = Loc.T("Testing connection…"); _lblTest.ForeColor = p.Muted; }
             else if (_app.TestStatusText.Length > 0) { _lblTest.Text = _app.TestStatusText; _lblTest.ForeColor = _app.TestStatusOk ? p.Success : p.Danger; }
             else _lblTest.Text = "";
         }
@@ -571,12 +572,12 @@ public sealed class SettingsView : UserControl
         if (d != null)
         {
             string dpi = d.DensityDpi > 0 ? $" · {d.DensityDpi} dpi" : "";
-            _lblDevice.Text = $"● {d.DisplayName()} · {d.Width} × {d.Height} · {d.AndroidText()}\nLayout canvas: {_app.Layout.Width} × {_app.Layout.Height}{dpi} (matches the tablet screen)";
+            _lblDevice.Text = $"● {d.DisplayName()} · {d.Width} × {d.Height} · {d.AndroidText()}\n{Loc.T("Layout canvas: ")}{_app.Layout.Width} × {_app.Layout.Height}{dpi} {Loc.T("(matches the tablet screen)")}";
             _lblDevice.ForeColor = p.Success;
         }
         else
         {
-            _lblDevice.Text = "No tablet connected yet. Open the Android app and set this PC's address in its status pill.";
+            _lblDevice.Text = Loc.T("No tablet connected yet. Open the Android app and set this PC's address in its status pill.");
             _lblDevice.ForeColor = p.Muted;
         }
     }
@@ -604,7 +605,7 @@ public sealed class SettingsView : UserControl
                 _clHidden.Add(label, !hidden.Contains(s.Id));
             }
             _clHidden.EndUpdate();
-            _lblHiddenCount.Text = $"{catalog.Count} sensors · {hidden.Count} hidden · showing {shown.Count}";
+            _lblHiddenCount.Text = $"{catalog.Count} {Loc.T("sensors")} · {hidden.Count} {Loc.T("hidden")} · {Loc.T("showing ")}{shown.Count}";
             _lblHiddenCount.ForeColor = p.Muted;
             _hiddenCatalogCount = catalog.Count;
             _hiddenHiddenCount = hidden.Count;
@@ -622,14 +623,14 @@ public sealed class SettingsView : UserControl
             {
                 if (_app.Bridge != null && _app.Bridge.Running)
                 {
-                    _lblBridge1.Text = $"● Server running on port {_app.Bridge.Port} · sensors: {_app.Bridge.Current().Count}";
+                    _lblBridge1.Text = $"● {Loc.T("Server running on port ")}{_app.Bridge.Port} · {Loc.T("sensors: ")}{_app.Bridge.Current().Count}";
                     _lblBridge1.ForeColor = p.Success;
-                    _lblBridge2.Text = $"Tablet address: {BridgeServer.PrimaryIp()}:{_app.Bridge.Port}";
-                    _lblBridge3.Text = $"{_app.Bridge.NativeStatus} · {_app.Bridge.PawnioStatus} · {_app.Bridge.FpsStatus}";
+                    _lblBridge2.Text = $"{Loc.T("Tablet address: ")}{BridgeServer.PrimaryIp()}:{_app.Bridge.Port}";
+                    _lblBridge3.Text = $"{Loc.Status(_app.Bridge.NativeStatus)} · {Loc.Status(_app.Bridge.PawnioStatus)} · {Loc.Status(_app.Bridge.FpsStatus)}";
                 }
                 else
                 {
-                    string err = _app.BridgeError.Length > 0 ? _app.BridgeError : "The sensor bridge is not running.";
+                    string err = _app.BridgeError.Length > 0 ? _app.BridgeError : Loc.T("The sensor bridge is not running.");
                     _lblBridge1.Text = "● " + err;
                     _lblBridge1.ForeColor = p.Danger;
                     _lblBridge2.Text = "";
@@ -662,17 +663,16 @@ public sealed class SettingsView : UserControl
         Color col;
         if (_app.GamesLoading || !g.Ok)
         {
-            if (!string.IsNullOrEmpty(g.Error) && !_app.GamesLoading) { text = $"Could not read the game list from the sensor app. ({g.Error})"; col = p.Danger; }
-            else { text = "Reading the game list from the bridge…"; col = p.Muted; }
+            if (!string.IsNullOrEmpty(g.Error) && !_app.GamesLoading) { text = Loc.T("Could not read the running app list from the sensor app. (") + g.Error + ")"; col = p.Danger; }
+            else { text = Loc.T("Reading the running app list from the bridge…"); col = p.Muted; }
         }
         else
         {
-            var all = new List<string>();
-            if (!string.IsNullOrEmpty(g.Running)) all.Add(g.Running);
-            foreach (string gm in g.Games) if (!all.Contains(gm)) all.Add(gm);
-            text = all.Count == 0
-                ? $"RTSS: {(g.Rtss ? "running" : "not running")} · No games found yet. Start RTSS and a game, then press Refresh."
-                : $"RTSS: {(g.Rtss ? "running" : "not running")} · {all.Count} games: {string.Join(", ", all.Take(40))}";
+            string rtss = g.Rtss ? Loc.T("running") : Loc.T("not running");
+            string running = string.IsNullOrEmpty(g.Running) ? "" : " · " + Loc.T("RTSS fullscreen: ") + g.Running;
+            text = g.Games.Count == 0
+                ? Loc.T("RTSS: ") + rtss + running + " · " + Loc.T("No running apps found. Open the game or app, then press Refresh.")
+                : Loc.T("RTSS: ") + rtss + running + " · " + g.Games.Count + " " + Loc.T("running apps: ") + string.Join(", ", g.Games.Take(40));
             col = g.Rtss ? p.Success : p.Muted;
         }
         if (text != _gamesTextShown)
@@ -680,6 +680,16 @@ public sealed class SettingsView : UserControl
             _gamesTextShown = text;
             _lblGames.Text = text;
             _lblGames.ForeColor = col;
+        }
+    }
+
+    public void OnGamesUpdated()
+    {
+        RefreshGames();
+        if (_needGamesRebuild)
+        {
+            _needGamesRebuild = false;
+            Rebuild();
         }
     }
 
@@ -906,7 +916,7 @@ public sealed class SettingsView : UserControl
             var fl = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = p.Card, Margin = new Padding(0, 2, 0, 4) };
             foreach (PageDef pg in pages)
             {
-                string label = (pg.Id == defaultPage ? "★ " : "") + pg.Name;
+                string label = (pg.Id == defaultPage ? "★ " : "") + Loc.T(pg.Name);
                 PageDef captured = pg;
                 fl.Controls.Add(MkBtn(label, () => { _app.CardsPageId = captured.Id; Rebuild(); }, pg.Id == pageId ? "tonal" : "secondary"));
             }
@@ -914,7 +924,7 @@ public sealed class SettingsView : UserControl
             AddFlow(s, MkBtn("+ Add page", () =>
             {
                 string id = Model.NewId("page_");
-                _app.Layout.PagesOf(pid).Add(new PageDef { Id = id, Name = "Page " + (_app.Layout.PagesOf(pid).Count + 1) });
+                _app.Layout.PagesOf(pid).Add(new PageDef { Id = id, Name = Loc.T("Page ") + (_app.Layout.PagesOf(pid).Count + 1) });
                 _app.CardsPageId = id;
                 _app.MarkEdited();
                 Rebuild();
@@ -927,8 +937,8 @@ public sealed class SettingsView : UserControl
         {
             PageDef activeCopy = active;
             bool isDefault = active.Id == defaultPage;
-            Sec s = NewSection("Selected page: " + active.Name, null, y);
-            var tbName = MkText(active.Name, 280, "Page name");
+            Sec s = NewSection(Loc.T("Selected page: ") + Loc.T(active.Name), null, y);
+            var tbName = MkText(Loc.T(active.Name), 280, "Page name");
             tbName.TextChanged += (_, _) =>
             {
                 if (_loading) return;
@@ -943,7 +953,7 @@ public sealed class SettingsView : UserControl
             {
                 btns.Add(MkBtn("Delete page", () =>
                 {
-                    var res = MessageBox.Show(this, $"Delete \"{activeCopy.Name}\"?\n\nCards on this page will move to the default page.", "Delete page", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var res = MessageBox.Show(this, string.Format(Loc.T("Delete \"{0}\"?\n\nCards on this page will move to the default page."), activeCopy.Name), Loc.T("Delete page"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                     if (res != DialogResult.OK) return;
                     string def = _app.Layout.GetDefaultPageId(pid);
                     if (def == activeCopy.Id) def = pages.FirstOrDefault(pg => pg.Id != activeCopy.Id)?.Id ?? "";
@@ -975,7 +985,7 @@ public sealed class SettingsView : UserControl
                 if (_app.Layout.PagesOf(pid).Count == 0)
                 {
                     string pgid = Model.NewId("page_");
-                    _app.Layout.PagesOf(pid).Add(new PageDef { Id = pgid, Name = "Main" });
+                    _app.Layout.PagesOf(pid).Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
                     _app.Layout.SetDefaultPageId(pid, pgid);
                     currentPage = pgid;
                     _app.CardsPageId = pgid;
@@ -996,21 +1006,21 @@ public sealed class SettingsView : UserControl
             {
                 int ci = idxs[pos];
                 CardSpec card = _app.Layout.CardsOf(pid)[ci];
-                string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? "Card" : DashCanvas.CleanText(card.Title))}";
-                string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} rows  ·  {card.Charts.Count} charts  ·  {card.Sensors.Count} sensors";
+                string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : DashCanvas.CleanText(card.Title))}";
+                string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}  ·  {card.Charts.Count} {Loc.T("charts")}  ·  {card.Sensors.Count} {Loc.T("sensors")}";
                 var row = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
-                var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 290, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
-                var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 290, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
+                var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 314, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
+                var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 314, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
                 row.Controls.Add(l1); row.Controls.Add(l2);
-                int rx = s.Width - 282;
+                int rx = s.Width - 306;
                 string cardId = card.Id;
                 int capturedPos = pos;
-                var bEdit = MkBtn("Edit", () => _app.OpenCardEditor(cardId, true), "primary", 62); bEdit.Location = new Point(rx, 6); rx += 66;
+                var bEdit = MkBtn("Edit", () => _app.OpenCardEditor(cardId, true), "primary", 86); bEdit.Location = new Point(rx, 6); rx += 90;
                 var bUp = MkBtn("▲", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos - 1); _app.StructureChanged(); }, "secondary", 34); bUp.Location = new Point(rx, 6); bUp.Enabled = pos > 0; rx += 38;
                 var bDown = MkBtn("▼", () => { _app.ReorderCard(pid, pageId, capturedPos, capturedPos + 1); _app.StructureChanged(); }, "secondary", 34); bDown.Location = new Point(rx, 6); bDown.Enabled = pos + 1 < idxs.Count; rx += 38;
                 var bDel = MkBtn("✕", () =>
                 {
-                    var res = MessageBox.Show(this, $"Remove \"{(string.IsNullOrEmpty(card.Title) ? "Card" : card.Title)}\" from this dashboard?", "Delete card", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var res = MessageBox.Show(this, string.Format(Loc.T("Remove \"{0}\" from this dashboard?"), string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : card.Title), Loc.T("Delete card"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                     if (res != DialogResult.OK) return;
                     _app.Layout.CardsOf(pid).RemoveAll(c => c.Id == cardId);
                     _app.StructureChanged();
@@ -1028,10 +1038,10 @@ public sealed class SettingsView : UserControl
     {
         Pal p = P;
         {
-            Sec s = NewSection("Games detected by RTSS", "Reads the game list from the bridge. Start RTSS and a game, then refresh if a game is missing. Profiles switch automatically when the running game matches their name or match text.", y);
+            Sec s = NewSection("Running apps", "Pick a running app for a game profile. RTSS is used only to check when the profile's process is running full screen.", y);
             _lblGames = MkLabel("", p.Muted, 11.5f, false, s.Width - 8);
             s.Stack.Controls.Add(_lblGames);
-            AddFlow(s, MkBtn("Refresh games", () => { _app.RequestGames(); RefreshGames(); }, "tonal"));
+            AddFlow(s, MkBtn("Refresh running apps", () => { _needGamesRebuild = true; _app.RequestGames(); RefreshGames(); }, "tonal"));
             FinishSection(s, ref y);
             if (!_app.GamesLoading && (Environment.TickCount64 / 1000 - _app.GamesFetchedAt > 60 || !_app.Games.Ok))
             {
@@ -1051,12 +1061,12 @@ public sealed class SettingsView : UserControl
                 foreach (Profile pr in _app.Layout.Profiles)
                 {
                     string pidStr = pr.Id;
-                    string match = string.IsNullOrEmpty(pr.Match) ? "no match text" : pr.Match;
+                    string match = string.IsNullOrEmpty(pr.Match) ? Loc.T("no executable") : pr.Match;
                     var row = new Panel { Width = s.Width, Height = 42, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
                     bool active = sel != null && sel.Id == pr.Id;
                     var l = new Label
                     {
-                        Text = $"{DashCanvas.CleanText(pr.Name)}  ·  {pr.Cards.Count} cards  ·  match: {match}",
+                        Text = $"{DashCanvas.CleanText(pr.Name)}  ·  {pr.Cards.Count} {Loc.T("cards")}  ·  {Loc.T("exe: ")}{match}",
                         AutoSize = false, Width = s.Width - 250, Height = 34, Location = new Point(0, 3), TextAlign = ContentAlignment.MiddleLeft,
                         ForeColor = active ? p.Accent : p.Text, BackColor = p.Card, Font = F(12.5f, active), AutoEllipsis = true,
                     };
@@ -1070,11 +1080,11 @@ public sealed class SettingsView : UserControl
             }
             FinishSection(s, ref y);
         }
-        if (Pid.HasValue && _app.Layout.Profiles.Count > _app.EditPid.Length)
+        if (Pid.HasValue)
         {
             Profile pr = _app.Layout.Profiles[Pid.Value];
             string profileId = pr.Id;
-            Sec s = NewSection("Selected profile: " + DashCanvas.CleanText(pr.Name), null, y);
+            Sec s = NewSection(Loc.T("Selected profile: ") + DashCanvas.CleanText(pr.Name), null, y);
             var tbName = MkText(pr.Name, 280, "Profile name");
             tbName.TextChanged += (_, _) =>
             {
@@ -1091,13 +1101,37 @@ public sealed class SettingsView : UserControl
                 _app.MarkEdited();
             };
             AddRow(s, "Match (game name or process)", tbMatch);
-            AddPara(s, "The profile opens automatically when the running game name or process contains this text (comma separated values are allowed).", p.Muted, 11f);
+            var appItems = new List<string> { Loc.T("— Choose a running app —") };
+            foreach (string gm in _app.Games.Games) if (!appItems.Contains(gm, StringComparer.OrdinalIgnoreCase)) appItems.Add(gm);
+            if (!string.IsNullOrEmpty(pr.Match) && !appItems.Contains(pr.Match, StringComparer.OrdinalIgnoreCase)) appItems.Add(pr.Match);
+            int appSel = 0;
+            for (int i = 1; i < appItems.Count; i++) if (string.Equals(appItems[i], pr.Match, StringComparison.OrdinalIgnoreCase)) { appSel = i; break; }
+            var cbApp = MkCombo(appItems.ToArray(), appSel, i =>
+            {
+                if (i <= 0) return;
+                pr.Match = appItems[i];
+                tbMatch.Text = pr.Match;
+                _app.MarkEdited();
+            }, 300);
+            AddRow(s, "Running app", cbApp);
+            AddFlow(s,
+                MkBtn("Browse executable…", () =>
+                {
+                    using var dlg = new OpenFileDialog { Title = Loc.T("Choose game executable"), Filter = Loc.T("Programs (*.exe)|*.exe|All files|*.*") };
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    pr.Match = Path.GetFileName(dlg.FileName);
+                    tbMatch.Text = pr.Match;
+                    _app.MarkEdited();
+                    Rebuild();
+                }, "secondary"),
+                MkBtn("Refresh running apps", () => { _needGamesRebuild = true; _app.RequestGames(); RefreshGames(); }, "tonal"));
+            AddPara(s, "The profile opens automatically when the running fullscreen process matches this executable or name (comma separated values are allowed). RTSS reports the fullscreen app.", p.Muted, 11f);
             AddFlow(s,
                 MkBtn("Copy main look", () => { _app.Layout.CopyLookTo(pr); _app.MarkEdited(); Rebuild(); }, "tonal"),
                 MkBtn("Edit cards", () => { _app.CardsPageId = ""; _app.ShowSettings(2); }, "secondary"),
                 MkBtn("Delete profile", () =>
                 {
-                    var res = MessageBox.Show(this, $"Delete profile \"{pr.Name}\" and its cards?", "Delete profile", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+                    var res = MessageBox.Show(this, string.Format(Loc.T("Delete profile \"{0}\" and its cards?"), pr.Name), Loc.T("Delete profile"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
                     if (res != DialogResult.OK) return;
                     _app.Layout.Profiles.RemoveAll(x => x.Id == profileId);
                     _app.EditPid = "";
@@ -1117,7 +1151,7 @@ public sealed class SettingsView : UserControl
                 if (pnew.Pages.Count == 0)
                 {
                     string pgid = Model.NewId("page_");
-                    pnew.Pages.Add(new PageDef { Id = pgid, Name = "Main" });
+                    pnew.Pages.Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
                     pnew.DefaultPageId = pgid;
                 }
                 _app.Layout.Profiles.Add(pnew);
@@ -1140,16 +1174,16 @@ public sealed class SettingsView : UserControl
             Sec s = NewSection("Backup (Export)", "Export saves the complete layout as one JSON file: the main dashboard, pages, all game profiles, look settings and shared settings. Keep this file as a backup or copy it to another PC.", y);
             AddFlow(s, MkBtn("Export JSON file…", () =>
             {
-                using var dlg = new SaveFileDialog { Title = "Export dashboard layout", Filter = "JSON files|*.json|All files|*.*", FileName = "hardware-monitor-layout.json" };
+                using var dlg = new SaveFileDialog { Title = Loc.T("Export dashboard layout"), Filter = Loc.T("JSON files|*.json|All files|*.*"), FileName = "hardware-monitor-layout.json" };
                 if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
                 try
                 {
                     File.WriteAllText(dlg.FileName, _app.Layout.ToJsonString(true));
-                    _app.Toast("Layout exported");
+                    _app.Toast(Loc.T("Layout exported"));
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(FindForm(), "Export failed: " + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(FindForm(), Loc.T("Export failed: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }, "tonal"));
             FinishSection(s, ref y);
@@ -1158,14 +1192,14 @@ public sealed class SettingsView : UserControl
             Sec s = NewSection("Restore (Import)", "Import reads a JSON file made by Export. The file replaces the whole dashboard layout on this PC and is sent to the tablet through the bridge.", y);
             AddFlow(s, MkBtn("Import JSON file…", () =>
             {
-                using var dlg = new OpenFileDialog { Title = "Import dashboard layout", Filter = "JSON files|*.json|All files|*.*" };
+                using var dlg = new OpenFileDialog { Title = Loc.T("Import dashboard layout"), Filter = Loc.T("JSON files|*.json|All files|*.*") };
                 if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
                 string text;
-                try { text = File.ReadAllText(dlg.FileName); } catch (Exception ex) { MessageBox.Show(FindForm(), "Import failed: " + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                try { text = File.ReadAllText(dlg.FileName); } catch (Exception ex) { MessageBox.Show(FindForm(), Loc.T("Import failed: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
                 LayoutModel imported;
                 try { imported = LayoutModel.FromJsonText(text); }
-                catch (Exception ex) { MessageBox.Show(FindForm(), "Import failed: " + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                if (MessageBox.Show(FindForm(), "Import this layout?\n\nIt replaces the whole dashboard layout on this PC.", "Import dashboard layout", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                catch (Exception ex) { MessageBox.Show(FindForm(), Loc.T("Import failed: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                if (MessageBox.Show(FindForm(), Loc.T("Import this layout?\n\nIt replaces the whole dashboard layout on this PC."), Loc.T("Import dashboard layout"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
                 _app.Layout = imported;
                 _app.Layout.Clamp();
                 _app.EditPid = "";
@@ -1173,7 +1207,7 @@ public sealed class SettingsView : UserControl
                 _app.PreviewPid = "auto";
                 _app.MarkEdited();
                 _app.RefreshUi(true, true);
-                _app.Toast("Layout imported");
+                _app.Toast(Loc.T("Layout imported"));
             }, "primary"));
             FinishSection(s, ref y);
         }
@@ -1181,7 +1215,7 @@ public sealed class SettingsView : UserControl
             Sec s = NewSection("Reset to defaults", "Reset removes custom pages, profiles, theme and settings and restores the default layout. Export a backup first if you want to keep your current layout.", y);
             AddFlow(s, MkBtn("Reset to defaults", () =>
             {
-                if (MessageBox.Show(FindForm(), "Reset the dashboard layout to defaults?\n\nCustom pages, profiles, theme and settings will be removed.", "Reset to defaults", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
+                if (MessageBox.Show(FindForm(), Loc.T("Reset the dashboard layout to defaults?\n\nCustom pages, profiles, theme and settings will be removed."), Loc.T("Reset to defaults"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
                 string bridgeIp = _app.Layout.BridgeIp;
                 _app.Layout = Model.Defaults();
                 _app.Layout.BridgeIp = bridgeIp;
@@ -1190,7 +1224,7 @@ public sealed class SettingsView : UserControl
                 _app.PreviewPid = "auto";
                 _app.MarkEdited();
                 _app.RefreshUi(true, true);
-                _app.Toast("Layout reset to defaults");
+                _app.Toast(Loc.T("Layout reset to defaults"));
             }, "danger"));
             FinishSection(s, ref y);
         }

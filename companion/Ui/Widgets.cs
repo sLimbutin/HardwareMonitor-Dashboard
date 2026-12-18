@@ -1330,7 +1330,7 @@ public sealed class CheckList : Control, IWheelScrollable
         UiPaint.FillRound(g, outer, 10f, fill);
         if (_rows.Count == 0)
         {
-            UiPaint.Text(g, new RectangleF(0, 0, Width, Height), "No sensors yet", Font, p.Muted, StringAlignment.Center);
+            UiPaint.Text(g, new RectangleF(0, 0, Width, Height), Loc.T("No sensors yet"), Font, p.Muted, StringAlignment.Center);
             UiPaint.StrokeRound(g, outer, 10f, p.InputBorder(), 1f);
             return;
         }
@@ -1444,7 +1444,7 @@ public sealed class ThemePreview : Control
             UiPaint.StrokeRound(g, c1, 9f, Theme.Alpha(_border, 0.9f), 1f);
             UiPaint.FillRound(g, c2, 9f, cardFill);
             UiPaint.StrokeRound(g, c2, 9f, Theme.Alpha(_border, 0.9f), 1f);
-            UiPaint.Text(g, new RectangleF(c1.X + 10, c1.Y + 5, c1.Width - 20, 15), "CPU TEMPERATURE", fSmall, _muted);
+            UiPaint.Text(g, new RectangleF(c1.X + 10, c1.Y + 5, c1.Width - 20, 15), Loc.T("CPU TEMPERATURE"), fSmall, _muted);
             UiPaint.Text(g, new RectangleF(c1.X + 10, c1.Y + 19, c1.Width - 20, 28), "54°C", fBig, _accent);
             float gx = c1.X + 10, gy = c1.Y + 52, gw = c1.Width - 20, gh = c1.Height - 62;
             if (gh > 10)
@@ -1471,7 +1471,7 @@ public sealed class ThemePreview : Control
             using (var arc = new Pen(_accent, 6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawArc(arc, cx - rad, cy - rad, rad * 2, rad * 2, 135f, 190f);
             UiPaint.Text(g, new RectangleF(c2.X, cy - 12, c2.Width, 24), "68%", fGauge, _text, StringAlignment.Center);
-            UiPaint.Text(g, new RectangleF(c2.X, c2.Y + 5, c2.Width, 15), "GPU LOAD", fSmall, _muted, StringAlignment.Center);
+            UiPaint.Text(g, new RectangleF(c2.X, c2.Y + 5, c2.Width, 15), Loc.T("GPU LOAD"), fSmall, _muted, StringAlignment.Center);
             float barY = c2.Y + c2.Height - 22f;
             for (int i = 0; i < 3; i++)
             {
