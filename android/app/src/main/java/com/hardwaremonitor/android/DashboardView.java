@@ -962,28 +962,29 @@ final class DashboardView extends View {
         // One 12-bit mask per grid row instead of a 1024x12 int array on every frame.
         if (occRows == null) occRows = new int[MAX_ROWS];
         Arrays.fill(occRows, 0);
-        int cursorRow = 0, cursorCol = 0;
+        int maxUsedRow = 0;
         for (int k = 0; k < nCards; k++) {
             Layout.Card card = pageCards.get(k);
             int cs = Layout.clamp(card.colSpan, 1, COLS);
             int rs = Layout.clamp(card.rowSpan, 1, MAX_ROWS);
-            int r = cursorRow, cc = cursorCol;
-            while (true) {
-                if (cc + cs > COLS) { r++; cc = 0; continue; }
-                if (r + rs > MAX_ROWS) { r = Math.max(0, MAX_ROWS - rs); cc = 0; break; }
-                int mask = ((1 << cs) - 1) << cc;
-                boolean fits = true;
-                for (int rr = r; rr < r + rs; rr++) {
-                    if ((occRows[rr] & mask) != 0) { fits = false; break; }
+            // Search from the top-left so a card can move up into free space above it.
+            int r = -1, cc = 0;
+            int scanMax = Math.min(maxUsedRow, Math.max(0, MAX_ROWS - rs));
+            for (int rr = 0; rr <= scanMax && r < 0; rr++) {
+                for (int c = 0; c <= COLS - cs; c++) {
+                    int mask = ((1 << cs) - 1) << c;
+                    boolean fits = true;
+                    for (int y = rr; y < rr + rs; y++) {
+                        if ((occRows[y] & mask) != 0) { fits = false; break; }
+                    }
+                    if (fits) { r = rr; cc = c; break; }
                 }
-                if (fits) break;
-                cc++;
             }
+            if (r < 0) { r = Math.max(0, MAX_ROWS - rs); cc = 0; }
             int placed = ((1 << cs) - 1) << cc;
             for (int rr = r; rr < Math.min(r + rs, MAX_ROWS); rr++) occRows[rr] |= placed;
             slotR[k] = r; slotC[k] = cc; slotCS[k] = cs; slotRS[k] = rs;
-            cursorRow = r; cursorCol = cc + cs;
-            if (cursorCol >= COLS) { cursorRow++; cursorCol = 0; }
+            maxUsedRow = Math.max(maxUsedRow, r + rs);
         }
         int totalRows = 1;
         for (int k = 0; k < nCards; k++) totalRows = Math.max(totalRows, slotR[k] + slotRS[k]);

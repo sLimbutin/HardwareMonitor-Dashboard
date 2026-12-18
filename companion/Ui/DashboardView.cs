@@ -26,6 +26,7 @@ public sealed class DashboardView : Control
     {
         public string CardId = "";
         public RectangleF Rect;
+        public RectangleF HandleRect;
         public int CardIndex;
         public List<MetricHit> Hits = new();
     }
@@ -35,8 +36,14 @@ public sealed class DashboardView : Control
     private RectangleF _canvasRect, _emptyButton;
     private int _hover = -1;
     private bool _hoverEdit;
-    private RectangleF _editChipRect;
     private string _selectedCard = "";
+    private bool _dragPending;
+    private bool _dragging;
+    private string _dragCardId = "";
+    private string _dragPageId = "";
+    private int _dragFromPos = -1;
+    private int _dragTargetCardIndex = -1;
+    private Point _dragStart;
     private Bitmap _bgBmp;
     private string _bgKey = "";
 
@@ -156,29 +163,31 @@ public sealed class DashboardView : Control
             // One 12-bit mask per grid row (no big bool[,] allocation on every paint).
             var occ = new int[1025];
             var slots = new List<(int r, int c, int cs, int rs)>();
-            int cursorRow = 0, cursorCol = 0;
+            int maxUsedRow = 0;
             foreach (int ci in cardIdx)
             {
                 CardSpec card = Layout.CardsOf(pid)[ci];
                 int cs = Math.Clamp(card.ColSpan, 1, 12);
                 int rs = Math.Clamp(card.RowSpan, 1, 1024);
-                int r = cursorRow, c = cursorCol;
-                while (true)
+                // Search from the top-left so a card can move up into free space above it.
+                int r = -1, c = 0;
+                int scanMax = Math.Min(maxUsedRow, Math.Max(0, 1024 - rs));
+                for (int rr = 0; rr <= scanMax && r < 0; rr++)
                 {
-                    if (c + cs > COLS) { r++; c = 0; continue; }
-                    if (r + rs > 1024) { r = Math.Max(0, 1024 - rs); c = 0; break; }
-                    int mask = ((1 << cs) - 1) << c;
-                    bool fits = true;
-                    for (int rr = r; rr < r + rs && fits; rr++)
-                        if ((occ[rr] & mask) != 0) fits = false;
-                    if (fits) break;
-                    c++;
+                    for (int cc = 0; cc <= COLS - cs; cc++)
+                    {
+                        int mask = ((1 << cs) - 1) << cc;
+                        bool fits = true;
+                        for (int k = rr; k < rr + rs && fits; k++)
+                            if ((occ[k] & mask) != 0) fits = false;
+                        if (fits) { r = rr; c = cc; break; }
+                    }
                 }
+                if (r < 0) { r = Math.Max(0, 1024 - rs); c = 0; }
                 int placed = ((1 << cs) - 1) << c;
                 for (int rr = r; rr < Math.Min(r + rs, 1024); rr++) occ[rr] |= placed;
                 slots.Add((r, c, cs, rs));
-                cursorRow = r; cursorCol = c + cs;
-                if (cursorCol >= COLS) { cursorRow++; cursorCol = 0; }
+                maxUsedRow = Math.Max(maxUsedRow, r + rs);
             }
             int totalRows = Math.Max(1, slots.Max(sl => sl.r + sl.rs));
             float usableW = MathF.Max(vw - PAD * 2f, 20f);
@@ -196,12 +205,21 @@ public sealed class DashboardView : Control
                 RectangleF rect = ctx.VR(x, y, w, h);
                 CardSpec card = Layout.CardsOf(pid)[ci];
                 var hits = new List<MetricHit>();
+                RectangleF handleRect;
                 using (var canvasCard = new DashCanvas(g, rect.Location, s, fontScale, Layout.GetFontFamily(pid)))
                 {
                     var renderer = new CardRenderer(canvasCard, pal, Layout, Sensors ?? new DashSnapshot(), Data, false, rect);
                     renderer.DrawCard(rect, card, false, hits);
+                    float padH = pal.Hud ? 14f : 12f, padT = pal.Hud ? 12f : 10f;
+                    float titleDp = pal.Hud ? 11.5f : 14.5f;
+                    float titleH = canvasCard.VRow(true, titleDp) + 2f;
+                    string handleText = pal.Hud ? "≡" : Loc.T("≡ Drag");
+                    float handleDp = pal.Hud ? 9.5f : 10f;
+                    float handleW = MathF.Max(canvasCard.VWidth(handleText, false, handleDp) + 10f, 64f);
+                    float contentW = MathF.Max(rect.Width / s - padH * 2f, 10f);
+                    handleRect = canvasCard.VR(padH + contentW - handleW, padT, handleW, titleH);
                 }
-                _cards.Add(new CardHit { CardId = card.Id, Rect = rect, CardIndex = ci, Hits = hits });
+                _cards.Add(new CardHit { CardId = card.Id, Rect = rect, HandleRect = handleRect, CardIndex = ci, Hits = hits });
             }
         }
 
@@ -254,17 +272,25 @@ public sealed class DashboardView : Control
             CardHit ch = _cards[hoverIdx];
             Color hb = pal.Hud ? Theme.Alpha(pal.Accent, 0.70f) : pal.Accent;
             ctx.StrokeRound(ch.Rect, pal.CardRadius() * s, hb, MathF.Max(2f, 2f * s));
-            _editChipRect = new RectangleF(ch.Rect.Right - 74f, ch.Rect.Top + 10f, 64f, 26f);
+            RectangleF editRect = EditChipRect(ch.Rect);
             Color selBg = Theme.Over(pal.Accent, pal.Card);
             Color cbg = _hoverEdit ? Mix(selBg, Color.White, 0.14f) : selBg;
-            ctx.FillRound(_editChipRect, 8f, cbg);
-            ctx.Text(_editChipRect, "center", Loc.T("Edit"), 12f, true, Color.White);
+            ctx.FillRound(editRect, 8f, cbg);
+            ctx.Text(editRect, "center", Loc.T("Edit"), 12f, true, Color.White);
         }
-        else
+        if (_dragging)
         {
-            _editChipRect = RectangleF.Empty;
+            CardHit src = _cards.FirstOrDefault(c => c.CardId == _dragCardId);
+            if (src != null)
+                ctx.StrokeRound(src.Rect, pal.CardRadius() * s, Theme.Alpha(pal.Accent, 0.55f), MathF.Max(2f, 2f * s));
+            CardHit tgt = _dragTargetCardIndex >= 0 ? _cards.FirstOrDefault(c => c.CardIndex == _dragTargetCardIndex) : null;
+            if (tgt != null)
+                ctx.StrokeRound(tgt.Rect, pal.CardRadius() * s, pal.Accent, MathF.Max(3f, 3f * s));
         }
     }
+
+    private static RectangleF EditChipRect(RectangleF cardRect) =>
+        new RectangleF(cardRect.X + (cardRect.Width - 64f) / 2f, cardRect.Bottom - 36f, 64f, 26f);
 
     private int CardAt(Point p)
     {
@@ -276,15 +302,42 @@ public sealed class DashboardView : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_dragPending && (e.Button & MouseButtons.Left) != 0)
+        {
+            if (!_dragging && (Math.Abs(e.X - _dragStart.X) > 4 || Math.Abs(e.Y - _dragStart.Y) > 4))
+            {
+                _dragging = true;
+                _hover = -1;
+                _hoverEdit = false;
+                Cursor = Cursors.SizeAll;
+                Invalidate();
+            }
+            if (_dragging)
+            {
+                int target = -1;
+                for (int i = 0; i < _cards.Count; i++)
+                {
+                    if (_cards[i].CardId == _dragCardId) continue;
+                    if (_cards[i].Rect.Contains(e.Location)) { target = _cards[i].CardIndex; break; }
+                }
+                if (target != _dragTargetCardIndex)
+                {
+                    _dragTargetCardIndex = target;
+                    Invalidate();
+                }
+                return;
+            }
+        }
         int h = CardAt(e.Location);
-        bool edit = h >= 0 && _hover == h && _editChipRect.Contains(e.Location);
+        bool edit = h >= 0 && EditChipRect(_cards[h].Rect).Contains(e.Location);
+        bool overHandle = h >= 0 && _cards[h].HandleRect.Contains(e.Location);
         if (h != _hover || edit != _hoverEdit)
         {
             _hover = h;
             _hoverEdit = edit;
-            Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
             Invalidate();
         }
+        Cursor = overHandle ? Cursors.SizeAll : h >= 0 ? Cursors.Hand : Cursors.Default;
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -296,6 +349,48 @@ public sealed class DashboardView : Control
             _hoverEdit = false;
             Invalidate();
         }
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture && _dragPending)
+        {
+            _dragPending = false;
+            _dragging = false;
+            _dragCardId = "";
+            _dragPageId = "";
+            _dragFromPos = -1;
+            _dragTargetCardIndex = -1;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left || !_dragPending) return;
+        bool wasDragging = _dragging;
+        string pageId = _dragPageId;
+        int from = _dragFromPos;
+        int targetIdx = _dragTargetCardIndex;
+        _dragPending = false;
+        _dragging = false;
+        _dragCardId = "";
+        _dragPageId = "";
+        _dragFromPos = -1;
+        _dragTargetCardIndex = -1;
+        Capture = false;
+        _hover = -1;
+        _hoverEdit = false;
+        Cursor = Cursors.Default;
+        if (wasDragging && from >= 0 && targetIdx >= 0)
+        {
+            List<int> pageCards = Layout.CardsForPage(Pid(), pageId);
+            int to = pageCards.IndexOf(targetIdx);
+            if (to >= 0 && to != from) ReorderCard?.Invoke(pageId, from, to);
+        }
+        Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -324,10 +419,30 @@ public sealed class DashboardView : Control
             if (hi >= 0)
             {
                 CardHit ch = _cards[hi];
-                if (_hoverEdit && _editChipRect.Contains(e.Location))
+                if (EditChipRect(ch.Rect).Contains(e.Location))
                 {
                     CardEditRequested?.Invoke(ch.CardId);
                     return;
+                }
+                if (ch.HandleRect.Contains(e.Location))
+                {
+                    int? pid = Pid();
+                    string pageId = CurrentPageId(pid);
+                    List<int> pageCards = Layout.CardsForPage(pid, pageId);
+                    _dragFromPos = pageCards.IndexOf(ch.CardIndex);
+                    if (_dragFromPos >= 0)
+                    {
+                        _dragPending = true;
+                        _dragging = false;
+                        _dragCardId = ch.CardId;
+                        _dragPageId = pageId;
+                        _dragTargetCardIndex = -1;
+                        _dragStart = e.Location;
+                        _hoverEdit = false;
+                        Capture = true;
+                        Cursor = Cursors.SizeAll;
+                        return;
+                    }
                 }
                 foreach (MetricHit mh in ch.Hits)
                 {

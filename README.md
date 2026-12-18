@@ -21,7 +21,7 @@ The companion app:
 
 - **C# companion app** – rewritten from Rust to C# on .NET 8 with WinForms. It uses the Windows drawing APIs directly and reads the sensors only when needed, so it uses less CPU and memory than the old version.
 - **Built-in sensor bridge** – no separate bridge app is needed. The same program serves the tablet and feeds the editor.
-- **Linux companion** – a headless .NET 8 companion for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app. It reads CPU usage and clock, memory, GPU (sysfs and `nvidia-smi`), storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`. The local web dashboard shows live cards, charts and top processes, lists every sensor ID with a copy button, and edits and saves layout JSON; saved layouts sync to the Android tablet.
+- **Linux companion** – a headless .NET 8 companion for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app. It reads CPU usage and clock, memory, GPU (sysfs and `nvidia-smi`), storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`. The local web dashboard shows live cards, charts and top processes, fills free grid space, lets you drag cards by the `≡ Drag` handle to reorder them, has an Edit button at the bottom center of each card that opens that card in the layout JSON, lists every sensor ID with a copy button, and edits and saves layout JSON; saved layouts and card order sync to the Android tablet.
 - **Wide sensor support** – CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs; AMD GPUs (ADL); NVIDIA GPU memory and hot-spot temperatures (PawnIO Nvidia); GPU usage and memory for AMD, NVIDIA and Intel adapters (DXGI/PDH); motherboard Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature; DDR4/DDR5 DIMM temperatures and PMIC values; NVMe and ATA SMART data; AMD RAID; memory and page file; network rates; WHEA error count; weather (Open-Meteo) and RTSS frame rate sensors.
 - **Dashboard editor** – grid dashboard, stat cards, charts, sparklines, gauges, thresholds, color-by-value alerts, themes, backgrounds, pages and game profiles. Theme presets are picked from a dropdown list with color swatches and a live mini dashboard preview.
 - **Custom-drawn UI** – buttons, dropdown lists, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist are custom painted controls, so they follow the theme instead of the default Windows look.
@@ -64,7 +64,7 @@ There is also a portable zip (`HardwareMonitorCompanion-<version>-win64.zip`). E
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.8.1-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-1.8.2-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -140,7 +140,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.8.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.8.2.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -235,6 +235,7 @@ Linux companion options (`companion-linux/`):
 
 ## Project status
 
+- **v1.8.2** – dashboard cards now move up into free grid space above them when they fit, on Windows, Linux and Android. Cards can be dragged around by the `≡ Drag` handle in the Windows and Linux dashboards to reorder them; the Edit button is at the bottom center of each card and no longer blocks the drag handle. The Linux web dashboard has the same top-left card placement, drag-to-reorder and card Edit button, and saves the new order automatically. Android is updated to version 1.8.2.
 - **v1.8.1** – Linux automatic updates: the Linux companion checks for a newer release at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts. Fixed the Linux `/api/v1/games` endpoint, which reported kernel threads and processes as games; Linux game detection is not available, so the list is now empty. The Windows companion has a searchable sensor selector with full sensor names and hardware groups, settings updates that apply in place without reloading, and narrow-window layout fixes in the top bar, Settings view and Card Editor. Android is updated to version 1.8.1.
 - **v1.8.0** – Linux support: the Linux x64 companion reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from `/proc` and `/sys`; serves the same HTTP bridge and UDP discovery as the Windows companion; and has a local web dashboard, sensor list and layout editor at `http://127.0.0.1:8765/` that syncs layouts to the Android tablet. Windows companion and Android app versions now match 1.8.0.
 
