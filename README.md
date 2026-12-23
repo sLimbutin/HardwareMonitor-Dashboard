@@ -1,53 +1,119 @@
-# Hardware Monitor Companion
+# Hardware Monitor
 
-A desktop companion app (Windows and Linux) and an Android tablet app for PC hardware monitoring. The Windows companion is a C# (.NET 8, WinForms) app; the Linux companion is a .NET 8 console app with a local web dashboard. The tablet app is a standard Java Android app. They replace the old browser dashboard, the separate Windows bridge app, the layout editor and the old tablet app.
+[![Build](https://github.com/sLimbutin/HardwareMonitor-Dashboard/actions/workflows/build.yml/badge.svg)](https://github.com/sLimbutin/HardwareMonitor-Dashboard/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/sLimbutin/HardwareMonitor-Dashboard)](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The companion app:
+Hardware Monitor shows live PC sensor data on the PC and on an Android tablet.
+It is a complete kit with three parts:
 
-- reads the PC sensors (CPU, memory, GPU, storage, network, weather, FPS),
-- serves the sensor data and layouts on your local network for the tablet,
-- includes the dashboard editor with live values, charts, themes, game profiles and JSON import/export,
-- has a system tray icon and closes to the tray, so the bridge keeps serving the tablet while the window is hidden,
-- runs on Linux x64 as a console service with the same bridge and tablet protocol, reads sensors from `/proc` and `/sys`, and serves a local web dashboard and layout editor at `http://127.0.0.1:8765/`,
-- pairs with the Android tablet app (`android/`, Java), which shows the dashboard, has a connection status pill at the top center of the screen that opens the bridge IP popup, shows a first-launch tutorial that points at the pill, finds the bridge automatically on the local network, applies layouts pushed from the PC (colors, card style, background style, font, wallpaper and tablet settings), and reports the tablet model and screen so the companion matches the tablet 1:1.
+- a **Windows companion** for Windows 10 and 11 (C#, .NET 8, WinForms) with the dashboard editor, system tray and built-in sensor bridge,
+- a **Linux companion** for Linux x64 (.NET 8 console app) with a browser dashboard, layout editor and the same sensor bridge,
+- an **Android tablet app** (Java) that shows the dashboard full screen and stays in sync with the PC.
 
-![Dashboard](screenshots/dashboard.png)
+The PC app reads the hardware sensors, draws the dashboard, and serves the data and layouts to the tablet on your local network. The tablet reports its screen size and model, so the layout matches the tablet 1:1. A wallpaper, theme, card style, font and every card on the dashboard look the same on both screens.
 
-![Android tablet app](screenshots/android.png)
+![Hardware Monitor dashboard with live sensor charts, gauges and top process lists](screenshots/dashboard.png)
 
-![First-launch tutorial on the tablet](screenshots/tutorial.png)
+## Components
+
+| Part | Folder | Technology | Role |
+| --- | --- | --- | --- |
+| Windows companion | `companion/` | C# 12, .NET 8, WinForms, GDI+ | Reads sensors, runs the built-in HTTP bridge, dashboard editor, tray icon, installer and updater |
+| Linux companion | `companion-linux/` | C# 12, .NET 8 | Reads `/proc` and `/sys`, serves the browser dashboard and layout editor, runs the bridge and discovery |
+| Android tablet app | `android/` | Java, Android SDK 34, no external libraries | Fullscreen dashboard, bridge client, layout cache, device reporting, tablet settings |
+| Windows installer | `installer/` | C#, .NET Framework compiler | Installs the app, shortcuts, PawnIO driver and Start with Windows task |
+| Website | `website` branch | HTML, CSS, JavaScript | Public download and feature page: <https://slimbutin.github.io/HardwareMonitor-Dashboard/> |
 
 ## Features
 
-- **C# companion app** – rewritten from Rust to C# on .NET 8 with WinForms. It uses the Windows drawing APIs directly and reads the sensors only when needed, so it uses less CPU and memory than the old version.
-- **Built-in sensor bridge** – no separate bridge app is needed. The same program serves the tablet and feeds the editor.
-- **Linux companion** – a headless .NET 8 companion for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app. It reads CPU usage and clock, memory, GPU (sysfs and `nvidia-smi`), storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`. The local web dashboard shows live cards, charts and top processes, fills free grid space, lets you drag cards by the `≡ Drag` handle to reorder them, has an Edit button at the bottom center of each card that opens that card in the layout JSON, lists every sensor ID with a copy button, and edits and saves layout JSON; saved layouts and card order sync to the Android tablet.
-- **LAN access key** – an optional key in Settings → Connection. When set, tablets and other LAN devices must send the same key (`X-Api-Key` header or `?key=` query). Requests from 127.0.0.1 (this PC) are always allowed. The Android app has an Access key field in the connection popup. The key is saved in `access-key.txt` in the bridge data folder. It is sent as plain text over local HTTP, so it blocks casual LAN access but is not encryption.
-- **Linux start at login** – run `./HardwareMonitorCompanion --install-service` to install and enable a systemd user service that starts the companion at login. `--uninstall-service` stops and removes it.
-- **Wide sensor support** – CPU package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core CPUs; AMD GPUs (ADL); NVIDIA GPU memory and hot-spot temperatures (PawnIO Nvidia); GPU usage and memory for AMD, NVIDIA and Intel adapters (DXGI/PDH); motherboard Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature; DDR4/DDR5 DIMM temperatures and PMIC values; NVMe and ATA SMART data; AMD RAID; memory and page file; network rates; WHEA error count; weather (Open-Meteo) and RTSS frame rate sensors.
-- **Dashboard editor** – grid dashboard, stat cards, charts, sparklines, gauges, thresholds, color-by-value alerts, themes, backgrounds, pages and game profiles. Theme presets are picked from a dropdown list with color swatches and a live mini dashboard preview.
-- **Custom-drawn UI** – buttons, dropdown lists, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist are custom painted controls, so they follow the theme instead of the default Windows look.
-- **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so the tablet shows the same background picture.
-- **Card editor** – edit a card's title, grid size, charts, sensors, colors, thresholds and more with a live card preview. The editor scrolls with the mouse wheel or the scrollbar, so all sensor settings and color rules are easy to reach. The sensor selector is searchable and shows the full sensor name, unit and hardware group.
-- **Top processes in usage graphs** – CPU Usage, RAM Usage and GPU Usage charts show the top 5 processes for that type of usage, grouped by process name. The GPU list uses the same adapter as the GPU graph. Choose Auto, Off, CPU, Memory (RAM) or GPU in the Card Editor, and set the top-process font size from 50% to 200%.
-- **Google Fonts** – 52 Google Font families are built into the companion and tablet apps. Pick a font in Settings → Appearance with a live preview; old system font names map to matching Google fonts. Text size scales from 50% to 200%.
-- **Clock, weather and battery styles** – pick a clock style (Classic, Card, Minimal, Bold accent, Neon), a weather style (Inline, Compact, Card, Stacked, Text only) and a battery style (Icon, Pill, Bar, Text only, Segments) in Settings → Appearance. A small live preview shows the result before you close Settings. The tablet applies the same styles.
-- **Customizable top bar** – edit the dashboard top bar in detail: height, side padding, background and bottom border, background opacity, brand text and size, two-color brand, profile pill and prefix, clock/weather size scales, and game pill visibility and style (Pill, Outline, Text only). All changes show in the live preview and are sent to the tablet.
-- **Device language** – the companion and tablet apps follow the device language. English and Finnish are supported. You can override the language in Settings → Appearance.
-- **Game profiles** – pick the game executable from running apps or browse for an .exe file. RTSS is used only to check when the profile's process is running full screen.
-- **Hidden sensors** – hide any sensor from the editor and from the tablet in Settings → Connection.
-- **Tablet sync** – the tablet polls the bridge for pending layouts and confirms them. The last tablet layout is stored in `tablet-layout.json`, the same file the old bridge used, so existing tablets keep working.
-- **Device detection and 1:1 match** – the Android app reads the tablet model, Android version and screen resolution and posts them to the bridge (`/api/v1/device`, saved in `device.json`). The companion sets the layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
-- **Tray icon and close to tray** – the tray icon shows or hides the window, and the app keeps running in the tray when you close the window. Left-click the tray icon or use **Open Hardware Monitor** to bring the window back; **Exit** in the tray menu quits for real. The sensor bridge keeps running while the window is hidden.
-- **App icons** – the companion window, the exe, the installer, the tray icon and the Android launcher icon share the same monitor-and-pulse icon (adaptive icon on Android 8+).
-- **FPS and game detection** – reads FPS, frame time and 1% low from RivaTuner Statistics Server when it is running, and detects the running game for game profiles.
-- **Installer** – sets up the app, shortcuts, optional start with Windows (starts in the tray at sign-in) and the PawnIO driver.
-- **Start with Windows and tray start** – Settings → Connection has a Start with Windows switch that creates or removes the Windows logon task and shows the current status. The task starts the companion in the tray with administrator rights, so the bridge serves the tablet at sign-in. If Windows refuses to create the task, the app shows the error. `--tray` starts the app hidden in the tray.
-- **Diagnostics** – Settings → Connection shows a status report with bridge, sensors, tablet, update and Start with Windows status, plus the last log lines. Copy it to the clipboard or open the log folder (`companion.log` in the app data folder).
-- **Full backup** – Settings → Import / Export can save and restore one ZIP file with the layout, wallpaper, hidden sensors, tablet layout, device info, LAN access key and port.
-- **Automatic updates** – the installed Windows companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release is available, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies its SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time). The Linux companion checks GitHub at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts. Use `--no-auto-update` or `HWM_NO_AUTO_UPDATE=1` to disable automatic Linux updates, or `--check-update` to check manually.
+### Dashboard and editor
+
+- **Grid dashboard** – cards sit on a 12-column grid, fill free space above them, and can be reordered by dragging the `≡ Drag` handle.
+- **Card types** – stat cards, charts, gauges, bars, sparklines, linked sensor rows, min/max values, alert thresholds and color-by-value rules.
+- **Top processes in usage graphs** – CPU Usage, RAM Usage and GPU Usage charts can show the top 5 processes for that resource, grouped by process name. The GPU list uses the same adapter as the GPU chart. Choose Auto, Off, CPU, Memory (RAM) or GPU in the Card Editor, and set the list font size from 50% to 200%.
+- **Card editor** – edit title, page, grid size, sensor columns, chart layout, sensors, converters, decimals, colors, thresholds and more, with a live card preview. The sensor selector is searchable and shows the full sensor name, unit and hardware group.
+- **Pages and game profiles** – create dashboard pages and per-game profiles. A profile uses the game executable, picked from running apps or with a file browser. Page rotation is optional. RTSS is used only to check whether a game profile is running full screen.
+- **Theme presets** – pick a theme from a dropdown with color swatches and a live mini dashboard preview. Themes control background, cards, accent, text, muted text and borders.
+- **Card and background styles** – card styles: solid, glass, liquid, HUD, material, outline. Background styles: solid, gradient, glow, aurora, tonal, wallpaper image. Card transparency is adjustable.
+- **Google Fonts** – 52 font families are bundled in the companion and tablet apps. Pick a font with a live preview in Settings → Appearance; text size scales from 50% to 200%.
+- **Clock, weather and battery styles** – choose a clock style (Classic, Card, Minimal, Bold accent, Neon), weather style (Inline, Compact, Card, Stacked, Text only) and battery style (Icon, Pill, Bar, Text only, Segments). A live preview shows the result before you close Settings, and the tablet draws the same styles.
+- **Customizable top bar** – adjust height, side padding, background, bottom border, background opacity, brand text and size, two-color brand, profile pill and prefix, clock and weather size, item order, gap, battery scale, and game pill visibility and style (Pill, Outline, Text only).
+- **Custom-drawn Windows UI** – buttons, dropdowns, checkboxes, input boxes, number boxes, color chips and the hidden-sensor checklist follow the active theme instead of the default Windows look.
+- **Language** – the companion and tablet apps follow the device language. English and Finnish are supported; the language can be overridden in Settings → Appearance.
+
+### Sensors
+
+- **CPU** – package, core, clock, voltage and power sensors through PawnIO for AMD Ryzen (Family 17h/19h), AMD Family 10h–16h and Intel Core processors. Intel also includes RAPL power, limits, clocks, voltage and C-state residency. AMD Family 10h–16h includes temperature, clocks, voltage and C-state residency.
+- **GPU** – AMD GPUs through ADL; NVIDIA memory and hot-spot temperatures through PawnIO Nvidia; GPU usage and memory for AMD, NVIDIA and Intel adapters through DXGI/PDH. Linux reads `/sys/class/drm`, hwmon and `nvidia-smi`.
+- **Motherboard** – Super I/O sensors for Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx; Intel PCH temperature.
+- **Memory** – DDR4/DDR5 DIMM temperatures and PMIC values through SMBus controllers (I801, NCT6793, Intel Skylake IMC), plus memory used, free and load, and page file usage.
+- **Storage** – NVMe and ATA SMART data (temperatures, health, activity, read/write rates) and AMD RAID arrays.
+- **Network, fans and power** – network download/upload rates; fan, pump, voltage, power and battery sensors from supported Super I/O, GPU and hwmon sources.
+- **System health and extras** – WHEA error count, top CPU/RAM/GPU processes, weather from Open-Meteo, and FPS, frame time and 1% low from RivaTuner Statistics Server (RTSS).
+- **Linux sensors** – CPU usage and clock, memory, GPU, storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`.
+- **Hidden sensors** – hide any sensor from the editor and the tablet in Settings → Connection.
+
+### Android tablet app
+
+- **Fullscreen dashboard** – landscape dashboard with pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock, battery indicator and game pill. It follows the PC layout and look: theme colors, card style, transparency, background style, bundled fonts, text size, widget styles, wallpaper and per-profile settings.
+- **Connection status pill** – the pill at the top center of the screen shows Searching…, Connecting…, Connected · N sensors or No bridge. Tap it to open **Bridge connection**: PC bridge address (IP:port), optional **Access key** field, **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live status, device info and update buttons.
+- **First-launch tutorial** – on the first start, an overlay dims the dashboard, highlights the connection pill and shows a short card that points to it. **Set IP address** opens the connection popup; **Later** closes the tutorial. The tutorial is shown once.
+- **Automatic bridge detection** – on first start, and again when the saved bridge stops answering, the app sends a UDP discovery probe (`HWMON_BRIDGE_DISCOVER` on port 48765) and connects to the bridge that answers. The address is saved in the app's `config.json`.
+- **Layout sync** – the tablet polls for sensor data, editor state and pending layouts, applies a pushed layout and sends an acknowledgment. If the bridge has no tablet layout yet, the app uploads its cached layout.
+- **Device detection and 1:1 match** – the app reports manufacturer, model, device name, Android version, SDK, screen pixels and dpi to the bridge (`/api/v1/device`). The companion sets its layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
+- **Tablet settings** – battery indicator, screensaver with a large clock and pixel shift when the bridge is offline, active/screensaver/night-schedule brightness, alert beep on sensor thresholds, and start on tablet boot.
+- **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so both show the same background picture.
+- **Requirements** – Android 7.0 (API 24) or newer, target SDK 34. One universal APK with no native code. The app runs full screen in landscape, keeps the screen on and hides the system bars.
+
+### Maintenance and reliability
+
+- **Built-in sensor bridge** – no separate bridge app is needed. The same companion program serves the tablet and feeds the editor on TCP port 8765 and answers UDP discovery on port 48765.
+- **System tray** – the tray icon shows or hides the window, and closing the window with **X** keeps the app running in the tray. Left-click the tray icon or choose **Open Hardware Monitor** to bring the window back. Choose **Exit** in the tray menu to stop the bridge and quit the app. The sensor bridge keeps serving the tablet while the window is hidden.
+- **Start with Windows** – Settings → Connection has a **Start with Windows** switch. It creates or removes a Windows logon task with administrator rights and shows the current status. The task starts the companion in the tray (`--tray`) at sign-in, so the bridge serves the tablet immediately. If Windows refuses to create the task, the app shows the error.
+- **LAN access key** – an optional key in Settings → Connection. When set, LAN devices must send the same key in the `X-Api-Key` header or as `?key=` in the query string. Requests from 127.0.0.1 (this PC) are always allowed. The Android app has an **Access key** field in the connection popup. The key is saved in `access-key.txt` in the bridge data folder. It is sent as plain text over local HTTP, so it blocks casual LAN access but is not encryption.
+- **Diagnostics** – Settings → Connection shows a status report with bridge, sensors, tablet, update and Start with Windows status, plus the last log lines. Copy the report to the clipboard or open the log folder. The log is `companion.log` in the app data folder and rotates at 512 KB.
+- **Full backup** – Settings → Import / Export can save and restore one ZIP file with the dashboard layout, wallpaper, hidden sensors, tablet layout, device info, LAN access key and port. A wrong or foreign ZIP is rejected, and restore resets stale known files before writing the backup.
+- **Automatic updates** – the installed Windows companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release exists, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies the SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time). The Linux companion checks at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts.
+- **App icons** – the companion window, exe, installer, tray icon and Android launcher icon share the monitor-and-pulse icon (adaptive icon on Android 8+).
+
+### Linux companion
+
+- **Headless service** – a .NET 8 console app for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app.
+- **Browser dashboard** – open `http://127.0.0.1:8765/` for live cards, charts, gauges and top processes. It fills free grid space and lets you drag cards by the `≡ Drag` handle to reorder them. The **Edit** button at the bottom center of each card opens that card in the layout JSON. A sensor list shows every sensor ID with a copy button.
+- **Layout sync** – layouts and card order saved in the browser editor are sent to the Android tablet through the bridge.
+- **Start at login** – run `./HardwareMonitorCompanion --install-service` to install and enable a systemd user service that starts the companion at login. `--uninstall-service` stops, disables and removes it.
+- **Automatic updates** – enabled by default when the companion is a writable file named `HardwareMonitorCompanion` (for example, an extracted tarball or a copy in `/opt/hardwaremonitor`). Development builds and read-only copies are not changed automatically. Set `HWM_NO_AUTO_UPDATE=1` or use `--no-auto-update` to disable updates. Use `--check-update` to check manually.
+
+## Screenshots
+
+| Card editor | Appearance settings |
+| --- | --- |
+| ![Card editor with live preview and chart settings](screenshots/card-editor.png) | ![Appearance settings with theme preset and live preview](screenshots/settings.png) |
+
+| Connection, updates and Start with Windows | Full backup and restore |
+| --- | --- |
+| ![Connection settings with bridge status, updates and Start with Windows](screenshots/connection.png) | ![Import and export settings with full backup and restore](screenshots/backup.png) |
+
+| Android tablet dashboard | Tablet connection popup |
+| --- | --- |
+| ![Android tablet app showing the same dashboard](screenshots/android.png) | ![Bridge connection popup with address, access key and updates](screenshots/android-connection.png) |
+
+![First-launch tutorial on the tablet](screenshots/tutorial.png)
 
 ## Download and install
+
+All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+Release v1.9.0 includes:
+
+| File | Platform |
+| --- | --- |
+| `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
+| `HardwareMonitorCompanion-1.9.0-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-1.9.0.apk` | Android tablet app |
+
+### Windows
 
 1. Download `HardwareMonitorCompanion-Setup.exe` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Run the installer. It asks for administrator rights.
@@ -56,16 +122,29 @@ The companion app:
 The installer:
 
 - copies the app to `C:\Program Files\Hardware Monitor Companion`,
-- stops the old sensor app and removes its logon task, so the companion can use port 8765,
+- stops an older sensor app and removes its logon task, so the companion can use port 8765,
 - installs the PawnIO driver when it is missing (needed for CPU, motherboard and DIMM sensors),
-- creates a Start Menu shortcut, an optional desktop shortcut and an optional "Start with Windows" task,
+- creates a Start Menu shortcut, an optional desktop shortcut and an optional **Start with Windows** task,
 - adds an uninstall entry to Windows.
 
-There is also a portable zip (`HardwareMonitorCompanion-<version>-win64.zip`). Extract it and run `HardwareMonitorCompanion.exe` as administrator.
+There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` as administrator.
+
+**Windows requirements**
+
+- Windows 10 or 11, 64-bit.
+- Administrator rights. The app needs them for PawnIO hardware access; its manifest asks for them at start.
+- Optional: RivaTuner Statistics Server (RTSS) for FPS, frame time and 1% low sensors.
+- Optional: the Android tablet app on the same local network.
+
+**Notes**
+
+- The app listens on TCP port **8765** and answers UDP discovery on port **48765**. Allow these ports in Windows Firewall when asked, or add rules for them if the tablet cannot find the PC.
+- CPU, motherboard and DIMM sensors stay empty when the app does not run as administrator.
+- Closing the window with **X** hides the app to the tray. To stop the bridge and exit, right-click the tray icon and choose **Exit**.
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-<version>-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
@@ -75,98 +154,127 @@ There is also a portable zip (`HardwareMonitorCompanion-<version>-win64.zip`). E
 
 3. Open `http://127.0.0.1:8765/` in a browser for the live dashboard, sensor list and layout editor. The Android tablet connects to the same address and port as on Windows.
 
-Useful options:
+Useful commands:
 
 ```bash
 ./HardwareMonitorCompanion --port 8765 --bridge-datadir ~/.local/share/HardwareMonitorBridge
 ./HardwareMonitorCompanion --layout hardware-monitor-layout.json --wallpaper wallpaper.jpg
 ./HardwareMonitorCompanion --print-sensors
 ./HardwareMonitorCompanion --check-update
+./HardwareMonitorCompanion --install-service
+./HardwareMonitorCompanion --uninstall-service
 ./HardwareMonitorCompanion --no-auto-update
 ```
 
-Linux requirements:
+**Linux requirements**
 
 - Linux x64 with glibc (Ubuntu 20.04+, Debian 11+, Fedora 33+ or newer).
 - Read access to `/proc` and `/sys` for the sensors. A normal user account is enough; root is not needed.
 - NVIDIA GPU usage, temperature and memory use `nvidia-smi` when it is installed. AMD and Intel GPU data come from `/sys/class/drm` and hwmon.
-- The Linux build is a console service with a browser dashboard. It does not use PawnIO, RTSS or the Windows WinForms editor. Automatic updates run only when the companion is a writable file named `HardwareMonitorCompanion` (for example, an extracted tarball or a copy in `/opt/hardwaremonitor`). Development builds and read-only copies are not changed automatically. Set `HWM_NO_AUTO_UPDATE=1` or use `--no-auto-update` to disable automatic updates.
+- The Linux build is a console service with a browser dashboard. It does not use PawnIO, RTSS or the Windows WinForms editor.
 
-### Requirements
+### Android tablet
 
-- Windows 10 or 11, 64-bit.
-- Administrator rights. The app needs them for PawnIO hardware access; the manifest asks for them at start.
-- Optional: RivaTuner Statistics Server (RTSS) for FPS sensors.
-- Optional: the tablet app on the same local network.
+Download `HardwareMonitorAndroid-1.9.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
-### Notes
-
-- The app listens on TCP port **8765** and answers UDP discovery on port **48765**. Allow these ports in Windows Firewall when asked, or run the old firewall helper if the tablet cannot connect.
-- If the old bridge app is still running, close it first, or let the installer stop it for you.
-- CPU, motherboard and DIMM sensors stay empty when the app does not run as administrator.
-- Closing the window with **X** hides the app to the tray. To stop the bridge and exit, right-click the tray icon and choose **Exit**.
+- Android 7.0 (API 24) or newer; target SDK 34.
+- One universal APK (no native code).
+- Signed for sideload install. All releases use the same signing certificate, so new versions install over older ones. Keep the signing key safe: Android only installs updates signed with the same key.
+- On first start, grant the app install permission if Android asks for it, and allow app installs from Hardware Monitor once if you want automatic APK updates.
+- For the tablet to reach the PC, both must be on the same local network. On Windows, allow the companion through Windows Firewall on private networks (TCP 8765 and UDP 48765).
 
 ## How it works
 
-```
-PC sensors ──► HardwareMonitorCompanion (C# / .NET 8)
-                 ├─ sensor engine (PawnIO, GPU, SMART, RTSS, weather ...)
-                 ├─ HTTP bridge on 127.0.0.1:8765  ◄──►  tablet (LAN)
-                 └─ dashboard editor (WinForms, GDI+) ── connects to its own bridge
+```text
+Windows PC
+  PC sensors ──► HardwareMonitorCompanion (C# / .NET 8, companion/)
+                    ├─ sensor engine (PawnIO, GPU, SMART, RTSS, weather, top processes ...)
+                    ├─ HTTP bridge on 0.0.0.0:8765  ◄──►  Android tablet (LAN)
+                    └─ dashboard editor (WinForms, GDI+) ── connects to its own bridge
 
-Linux /proc + /sys ──► HardwareMonitorCompanion (C# / .NET 8, companion-linux/)
-                 ├─ Linux sensor engine (CPU, memory, GPU, storage, network, hwmon ...)
-                 ├─ HTTP bridge + web dashboard on 127.0.0.1:8765  ◄──►  tablet (LAN)
-                 └─ browser dashboard and layout editor at http://127.0.0.1:8765/
+Linux PC
+  /proc + /sys ──► HardwareMonitorCompanion (C# / .NET 8, companion-linux/)
+                    ├─ Linux sensor engine (CPU, memory, GPU, storage, network, hwmon ...)
+                    ├─ HTTP bridge + web dashboard on port 8765  ◄──►  Android tablet (LAN)
+                    └─ browser dashboard and layout editor at http://127.0.0.1:8765/
 ```
 
 | Item | Value |
 | --- | --- |
 | Tablet / bridge address | `http://<PC IP>:8765` (shown in Settings → Connection) |
-| Default port | `8765` (saved port in `port.txt` is used when present) |
+| Default TCP port | `8765` (the saved port in `port.txt` is used when present) |
 | UDP discovery | port `48765`, message `HWMON_BRIDGE_DISCOVER` |
-| Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`) |
+| Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`, `access-key.txt`) |
 | Bridge data (Linux) | `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge` |
-| Editor cache | `%APPDATA%\HardwareMonitorEmulator\layout-cache.json` (same as before) |
+| Editor data (Windows) | `%APPDATA%\HardwareMonitorEmulator` (`layout-cache.json`, `wallpaper.jpg`, `companion.log`) |
+| Android app data | App-private storage (`config.json`, `layout-cache.json`, `wallpaper.jpg`) |
 
-Bridge HTTP routes: `/`, `/status`, `/api/v1/sensors` (also `/sensors`), `/api/v1/games`, `/api/v1/layout` (GET, POST), `/api/v1/layout/ack` (POST), `/api/v1/layout/state` (POST), `/api/v1/editor/state?rev=<n>` (includes the last reported `device` and the wallpaper version), `/api/v1/wallpaper` (JPEG of the shared wallpaper), `/api/v1/device` (GET, POST).
+### Bridge HTTP API
 
-## Android tablet app
+- `GET /` – status text on Windows; Linux serves the browser dashboard and editor here.
+- `GET /status` – plain-text bridge status.
+- `GET /api/v1/sensors` (also `/sensors`) – latest sensor snapshot.
+- `GET /api/v1/games` – running games for the profile picker.
+- `GET /api/v1/layout` – current tablet layout JSON.
+- `POST /api/v1/layout` – push a new tablet layout.
+- `POST /api/v1/layout/ack` – tablet confirms it applied a layout.
+- `POST /api/v1/layout/state` – editor layout state report.
+- `GET /api/v1/editor/state?rev=<n>` – editor state, last reported `device` and wallpaper version.
+- `GET /api/v1/wallpaper` – shared wallpaper JPEG.
+- `GET /api/v1/device` and `POST /api/v1/device` – read or report tablet model, Android version and screen size.
 
-The tablet app in `android/` is a standard Android app written in Java. It uses only the Android framework (no NDK, no external libraries, no AndroidX) and draws the dashboard with the Android canvas.
+When a LAN access key is set, non-loopback requests must send `X-Api-Key: <key>` or `?key=<key>`; otherwise the bridge answers `401 Unauthorized`.
 
-- Shows the dashboard from the bridge layout (pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock and an optional battery indicator) with the monitor-and-pulse launcher icon. The top bar uses the brand, clock, weather, battery and game pill settings from the companion. Weather text is larger for easy reading on the tablet screen. The app follows the device language (English and Finnish).
-- **Full look support** – applies the theme colors, card style (solid, glass, liquid, HUD, material, outline), card transparency, background style (solid, gradient, glow, aurora, tonal, wallpaper image), font family (52 bundled Google Fonts), font size (50%–200%) and page rotation of the main dashboard and of each game profile. The custom wallpaper from the companion is downloaded and cached on the tablet.
-- **Tablet settings** – battery indicator, screensaver (large clock with pixel shift after the bridge has been offline for the set time, tap to wake), active / screensaver / night-schedule brightness, alert beep when a sensor crosses its alert threshold, and start on tablet boot.
-- **Connection status pill** – the pill at the top center of the header shows the connection status (Searching…, Connecting…, Connected · N sensors, No bridge). The pill is also the dashboard IP setting: tap it to open the small **Bridge connection** popup with the PC bridge address (IP:port), an optional **Access key** field, **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live connection status and the tablet device info.
-- **First-launch tutorial** – on the first start, an overlay dims the dashboard, highlights the connection pill at the top center and shows a short card: "Set the dashboard IP address". **Set IP address** opens the connection popup; **Later** closes the tutorial. The tutorial is shown once.
-- **Automatic bridge detection** – on first start, and again when the saved bridge stops answering, the app sends a UDP discovery probe (`HWMON_BRIDGE_DISCOVER` on port 48765) and connects to the bridge that answers. The address is saved in `config.json`; manual entry is in the connection popup.
-- Polls the bridge for sensor data, editor state and pending layout pushes; applies a pushed layout and sends the ack back. If the bridge has no tablet layout yet, the app uploads its cached layout (`layout-cache.json`).
-- Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
-- Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
+## Command-line options
 
-Download `HardwareMonitorAndroid-1.9.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+### Windows companion
 
-- Android 7.0 (API 24) or newer; target SDK 34.
-- One universal APK (no native code).
-- Signed for sideload install. All releases use the same signing certificate, so new versions install over older ones.
+| Option | Effect |
+| --- | --- |
+| `--port <n>` | Bridge port (default 8765 or the saved `port.txt`) |
+| `--bridge-only` | Run only the sensor bridge, without the editor window |
+| `--demo-sensors` | Use animated demo sensors instead of real hardware |
+| `--demo-game <name>` | Report a game name with demo sensors (profile testing) |
+| `--no-embedded` | Do not start the built-in bridge |
+| `--tray` | Start hidden in the system tray (used by the Start with Windows task) |
+| `--bridgehost <ip:port>` | Connect the editor to an external bridge |
+| `--bridge-datadir <dir>` | Use a different bridge data folder |
+| `--datadir <dir>` | Use a different editor data folder |
+| `--probe <log>` | Run the sensor readers once and write a log (diagnostics) |
+| `--screenshot <file>` | Save a screenshot of the window and exit |
+| `--screenshot-delay <ms>` | Wait before the screenshot (default 2500) |
+| `--screenshot-size <WxH>` | Window client size for the screenshot |
+| `--settings-tab <0-4>` | Open a Settings tab at start (0 Connection, 1 Appearance, 2 Cards, 3 Game Profiles, 4 Import / Export) |
+| `--card <n>` | Open card `n` in the Card Editor at start |
+| `--preview-profile <n>` | Preview profile `n` at start |
+| `--edit-profile <n>` | Edit profile `n` at start |
+| `--exit-after <ms>` | Stop after the given time (for scripts and tests) |
 
-### Build the Android app
+### Linux companion
 
-You need JDK 17 and the Android SDK (platform 34, build-tools 34.0.0):
-
-```bash
-cd android
-./gradlew assembleRelease
-```
-
-The APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Set `sdk.dir` in `android/local.properties` if the Android SDK is not in `C:\Android\Sdk`.
-
-### Android signing key
-
-The release build uses the debug key when `android/keystore.properties` is missing. To use a protected signing key, create a keystore and add a local `android/keystore.properties` (ignored by git) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep a backup of the keystore: Android only installs updates signed with the same key. Releases up to v1.8.3 were signed with the debug key from the build PC. v1.9.0 uses a protected copy of that same key, so existing tablets can install the update.
+| Option | Effect |
+| --- | --- |
+| `--port <n>` | Bridge HTTP port (default 8765 or the saved `port.txt`) |
+| `--bridge-datadir <dir>` | Bridge data folder (default `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge`) |
+| `--datadir <dir>` | Alias for `--bridge-datadir` |
+| `--layout <file>` | Import a layout JSON file at start |
+| `--wallpaper <file>` | Share a wallpaper JPEG with the tablet |
+| `--demo-sensors` | Use moving demo values |
+| `--demo-game <name>` | Game name shown in demo mode |
+| `--print-sensors` | Read the Linux sensors, print the IDs and values, and exit |
+| `--check-update` | Check GitHub for a newer release and print the Linux package link |
+| `--no-auto-update` | Do not check for or install updates automatically at startup (`HWM_NO_AUTO_UPDATE=1` also disables this) |
+| `--access-key <key>` | Require this key from LAN devices (an empty value turns it off) |
+| `--install-service` | Install and enable a systemd user service that starts the companion at login |
+| `--uninstall-service` | Stop, disable and remove the systemd user service |
+| `--update-api <url>` | Use a custom release feed URL with `--check-update` or automatic updates |
+| `--exit-after <ms>` | Stop after the given time (for scripts and tests) |
+| `--help` | Print the option list and exit |
+| `--version` | Print the version and exit |
 
 ## Build from source
+
+### Windows companion
 
 You need the .NET 8 SDK (Windows x64). The companion has no NuGet package dependencies.
 
@@ -175,7 +283,7 @@ cd companion
 dotnet build -c Release
 ```
 
-Or publish a self-contained single-file exe:
+Publish a self-contained single-file exe:
 
 ```powershell
 cd companion
@@ -190,13 +298,9 @@ The app looks for the PawnIO module files in `pawnio\modules` next to the exe. I
 
 This publishes the companion, packs the payload and compiles `HardwareMonitorCompanion-Setup.exe` with the .NET Framework compiler that ships with Windows. It also creates the portable Windows zip and the Linux `HardwareMonitorCompanion-<version>-linux-x64.tar.gz` package.
 
-Code signing is optional. Set `HWM_SIGN_PFX` (path to a .pfx) and `HWM_SIGN_PASSWORD`, or set `HWM_SIGN_THUMBPRINT` to a certificate thumbprint in the Windows certificate store. The build script then signs `HardwareMonitorCompanion.exe` and `HardwareMonitorCompanion-Setup.exe` with `signtool.exe` (Windows SDK) and a SHA-256 timestamp. Without these settings it builds unsigned files.
+Code signing is optional. Set `HWM_SIGN_PFX` (path to a `.pfx`) and `HWM_SIGN_PASSWORD`, or set `HWM_SIGN_THUMBPRINT` to a certificate thumbprint in the Windows certificate store. The build script then signs `HardwareMonitorCompanion.exe` and `HardwareMonitorCompanion-Setup.exe` with `signtool.exe` (Windows SDK) and a SHA-256 timestamp. Without these settings it builds unsigned files.
 
-### Releases and build checks
-
-GitHub Actions builds the Windows installer, the Linux companion and the Android APK on every push and pull request (`.github/workflows/build.yml`).
-
-### Build the Linux companion
+### Linux companion
 
 The Linux companion is in `companion-linux/`. It shares `Model.cs`, `UpdateChecker.cs` and the bridge server with the Windows app and has no NuGet package dependencies.
 
@@ -212,76 +316,41 @@ Publish a self-contained single-file Linux x64 build:
 dotnet publish -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish/linux-x64
 ```
 
-### Command-line options
+### Android app
 
-| Option | Effect |
-| --- | --- |
-| `--port <n>` | Bridge port (default 8765 or the saved `port.txt`) |
-| `--bridge-only` | Run only the sensor bridge, without the editor window |
-| `--demo-sensors` | Use demo sensors instead of real hardware |
-| `--demo-game <name>` | Report a game name with demo sensors (profile testing) |
-| `--no-embedded` | Do not start the built-in bridge |
-| `--tray` | Start hidden in the system tray (used by the Start with Windows task) |
-| `--bridgehost <ip:port>` | Connect the editor to an external bridge |
-| `--bridge-datadir <dir>` | Use a different bridge data folder |
-| `--datadir <dir>` | Use a different editor data folder |
-| `--probe <log>` | Run the sensor readers once and write a log (diagnostics) |
-| `--screenshot <file>` | Save a screenshot of the window and exit |
-| `--screenshot-delay <ms>` | Wait before the screenshot (default 2500) |
-| `--screenshot-size <WxH>` | Window client size for the screenshot |
-| `--settings-tab <0-4>` | Open a Settings tab at start |
-| `--card <n>` | Open a card in the Card Editor at start |
+You need JDK 17 and the Android SDK (platform 34, build-tools 34.0.0):
 
-Linux companion options (`companion-linux/`):
+```bash
+cd android
+./gradlew assembleRelease
+```
 
-| Option | Effect |
-| --- | --- |
-| `--port <n>` | Bridge HTTP port (default 8765 or the saved `port.txt`) |
-| `--bridge-datadir <dir>` | Bridge data folder (default `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge`) |
-| `--layout <file>` | Import a layout JSON file at start |
-| `--wallpaper <file>` | Share a wallpaper JPEG with the tablet |
-| `--demo-sensors` | Use moving demo values |
-| `--demo-game <name>` | Game name shown in demo mode |
-| `--print-sensors` | Read the Linux sensors, print the IDs and values, and exit |
-| `--check-update` | Check GitHub for a newer release and print the Linux package link |
-| `--no-auto-update` | Do not check for or install updates automatically at startup (`HWM_NO_AUTO_UPDATE=1` also disables this) |
-| `--access-key <key>` | Require this key from LAN devices (an empty value turns it off) |
-| `--install-service` | Install and enable a systemd user service that starts the companion at login |
-| `--uninstall-service` | Stop, disable and remove the systemd user service |
-| `--update-api <url>` | Use a custom release feed URL with `--check-update` or automatic updates |
-| `--exit-after <ms>` | Stop after the given time (for scripts and tests) |
-| `--version` | Print the version and exit |
+The APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Set `sdk.dir` in `android/local.properties` if the Android SDK is not in `C:\Android\Sdk`.
+
+**Signing key:** the release build uses the debug key when `android/keystore.properties` is missing. To use a protected signing key, create a keystore and add a local `android/keystore.properties` (ignored by git) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep a backup of the keystore: Android only installs updates signed with the same key. Releases up to v1.8.3 were signed with the debug key from the build PC. v1.9.0 uses a protected copy of that same key, so existing tablets can install the update.
+
+### Build checks
+
+GitHub Actions builds the Windows installer, the Linux companion and the Android APK on every push and pull request (`.github/workflows/build.yml`).
 
 ## Project status
 
-- **v1.9.0** – new Start with Windows switch and tray start at sign-in, optional LAN access key for tablets, Diagnostics panel with log file, full backup and restore, Linux start-at-login service helper, protected Android signing key and automatic build checks. Windows, Linux and Android versions are updated to 1.9.0.
-- **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently. Windows, Linux and Android versions are updated to 1.8.3.
-- **v1.8.2** – dashboard cards now move up into free grid space above them when they fit, on Windows, Linux and Android. Cards can be dragged around by the `≡ Drag` handle in the Windows and Linux dashboards to reorder them; the Edit button is at the bottom center of each card and no longer blocks the drag handle. The Linux web dashboard has the same top-left card placement, drag-to-reorder and card Edit button, and saves the new order automatically. Android is updated to version 1.8.2.
-- **v1.8.1** – Linux automatic updates: the Linux companion checks for a newer release at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts. Fixed the Linux `/api/v1/games` endpoint, which reported kernel threads and processes as games; Linux game detection is not available, so the list is now empty. The Windows companion has a searchable sensor selector with full sensor names and hardware groups, settings updates that apply in place without reloading, and narrow-window layout fixes in the top bar, Settings view and Card Editor. Android is updated to version 1.8.1.
-- **v1.8.0** – Linux support: the Linux x64 companion reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from `/proc` and `/sys`; serves the same HTTP bridge and UDP discovery as the Windows companion; and has a local web dashboard, sensor list and layout editor at `http://127.0.0.1:8765/` that syncs layouts to the Android tablet. Windows companion and Android app versions now match 1.8.0.
+Current release: **v1.9.0** for Windows, Linux and Android.
 
-- **v1.7.6** – automatic update download and install: the installed companion downloads the new installer, verifies its checksum, installs it and starts the new version; the Android app downloads the new APK and opens the Android installer. Usage graph top-process lists now have a font size setting (50%–200%) in the Card Editor.
-- **v1.7.5** – CPU Usage, RAM Usage and GPU Usage graphs show the top 5 processes for that type of usage. The GPU list uses the same GPU adapter as the graph. The Card Editor has a new Top processes setting (Auto, Off, CPU, Memory, GPU), and existing layouts detect usage charts automatically.
-- **v1.7.4** – expanded PawnIO hardware support: Intel CPU temperatures, RAPL power, limits, clocks and voltage; AMD Family 10h–16h CPU temperature, clocks, voltage and C-state residency; Nuvoton NCT677x/679x, ITE IT87xx, Fintek F718xx and Winbond W836xx Super I/O sensors; Intel PCH temperature; NVIDIA GPU memory and hot-spot temperatures; DDR4/DDR5 SMBus support through I801, NCT6793 and Intel Skylake IMC controllers; and DXGI/PDH GPU usage for NVIDIA and Intel adapters.
-- **v1.7.3** – added update checking to the companion and tablet apps. The companion checks on startup and from Settings → Connection → Updates; the tablet checks on startup and from the connection popup. Both show the current version, say when a newer release is available, and open the GitHub release page.
-- **v1.7.2** – top bar redesign: items are measured and spaced evenly, battery no longer reserves empty space, and clock, weather and battery each have 8 styles. You can reorder clock, weather, battery and game from the companion settings, and set a separate battery scale and item gap. On the tablet, tap the weather in the top bar to open full details with feels-like temperature, humidity, wind, rain, pressure, hourly forecast and daily forecast.
-- **v1.7.1** – game profiles now select the executable from running apps or a file browser; RTSS only checks whether the profile's process is running full screen. Fixed the profile editor not opening, finished Finnish translations in the companion and tablet apps, and fixed truncated buttons in Finnish.
-- **v1.7.0** – overhauled dashboard top bar with detailed settings (height, padding, background, brand text and size, profile pill, clock/weather scales, game pill styles); the companion and tablet apps follow the device language (English and Finnish).
-- **v1.6.0** – live preview of the header clock, weather and battery styles in Settings → Appearance; battery indicator styles (Icon, Pill, Bar, Text only, Segments); larger weather text on the tablet.
-- **v1.5.0** – clock styles (Classic, Card, Minimal, Bold accent, Neon) and weather styles (Inline, Compact, Card, Stacked, Text only) in Settings → Appearance; the companion and tablet apps draw the selected styles.
-- **v1.4.1** – mouse wheel scrolling works over dropdown menus, the hidden sensors list, Settings and the Card Editor; dropdowns and the hidden sensors list have a draggable scrollbar.
-- **v1.4.0** – 52 Google Fonts with a live preview in the companion and tablet apps; font size range 50%–200%; theme previews and color swatches; larger Settings text; scrollable Card Editor.
-- **v1.3.0** – the companion app has a custom-drawn UI (dropdown menus, checkboxes, input and number boxes, color chips) with theme presets in a dropdown list; the tablet applies all dashboard and profile look settings plus the shared custom wallpaper; the connection pill moved to the top center of the screen; the tablet gets battery, screensaver, brightness schedule, alert beep and start-on-boot support; paint and network optimizations on both apps.
-- **v1.2.0** – the companion app is rewritten in C# (.NET 8, WinForms) with a tray icon; the Android app has a connection status pill that opens the bridge IP popup, and a first-launch tutorial that points to the pill; fresh screenshots and website.
-- **v1.0.1** – the Android tablet app is now a standard Java Android app: automatic UDP bridge detection, device reporting, cached layout upload, full screen dashboard with pages, charts, gauges and bars.
-- **v1.0** – first release of the companion app and the Android tablet app: desktop app, embedded sensor bridge, dashboard editor, hidden sensors, close to tray, device detection with 1:1 tablet match, app icons and installer.
+- **v1.9.0** – new Start with Windows switch and tray start at sign-in, optional LAN access key for tablets, Diagnostics panel with log file, full backup and restore, Linux start-at-login service helper, protected Android signing key and automatic build checks. Windows, Linux and Android versions are updated to 1.9.0.
+- **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently.
+- **v1.8.2** – dashboard cards now move up into free grid space above them when they fit, on Windows, Linux and Android. Cards can be dragged by the `≡ Drag` handle to reorder them; the Edit button is at the bottom center of each card. The Linux web dashboard has the same card placement, drag-to-reorder and card Edit button, and saves the new order automatically.
+- **v1.8.1** – Linux automatic updates and a corrected Linux `/api/v1/games` endpoint; the Windows companion has a searchable sensor selector with full sensor names and hardware groups, settings updates that apply in place, and narrow-window layout fixes.
+- **v1.8.0** – Linux support: the Linux x64 companion reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from `/proc` and `/sys`; serves the same HTTP bridge and UDP discovery as the Windows companion; and has a local web dashboard, sensor list and layout editor that sync layouts to the Android tablet.
+
+Older versions (v1.0 – v1.7.6) and their release notes are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 
 ## Credits
 
 - [PawnIO](https://pawnio.eu/) – signed driver and modules for low-level hardware access. The module files in `pawnio/modules` are redistributed with their license (`pawnio/modules/COPYING`).
 - [Google Fonts](https://fonts.google.com/) – bundled font families (SIL Open Font License, see `companion/assets/fonts/OFL.txt`).
-- Open-Meteo – weather data.
-- RTSS (RivaTuner Statistics Server) – frame rate data.
+- [Open-Meteo](https://open-meteo.com/) – weather data.
+- RivaTuner Statistics Server (RTSS) – frame rate data.
 - .NET 8 and Windows Forms – desktop UI toolkit.
 
 ## License
