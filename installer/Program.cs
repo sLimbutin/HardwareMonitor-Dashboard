@@ -16,7 +16,7 @@ namespace HardwareMonitorCompanionSetup
         public const string ExeName = "HardwareMonitorCompanion.exe";
         public const string TaskName = "HardwareMonitorCompanion";
         public const string OldTaskName = "HardwareMonitorBridge";
-        public const string Version = "1.8.2";
+        public const string Version = "1.8.3";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HardwareMonitorCompanion";
 
         [STAThread]
@@ -271,17 +271,23 @@ namespace HardwareMonitorCompanionSetup
 
         private static void CreateTask(string exe)
         {
-            string tr = "\"" + exe + "\"";
-            RunTask("/Create /F /SC ONLOGON /TN " + Program.TaskName + " /TR \"" + tr + "\" /RL HIGHEST");
+            // /TR needs an escaped, quoted path so the task can start the exe when its folder has spaces.
+            string args = "/Create /F /SC ONLOGON /TN " + Program.TaskName + " /TR \"\\\"" + exe + "\\\"\" /RL HIGHEST";
+            string output;
+            if (RunTask(args, out output)) return;
+            string msg = "The Start with Windows task could not be created" + (string.IsNullOrEmpty(output) ? "." : ": " + output);
+            LastWarning = string.IsNullOrEmpty(LastWarning) ? msg : LastWarning + " " + msg;
         }
 
         private static void DeleteTask(string name)
         {
-            RunTask("/Delete /TN " + name + " /F");
+            string output;
+            RunTask("/Delete /TN " + name + " /F", out output);
         }
 
-        private static void RunTask(string args)
+        private static bool RunTask(string args, out string output)
         {
+            output = "";
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo("schtasks.exe", args);
@@ -291,13 +297,19 @@ namespace HardwareMonitorCompanionSetup
                 psi.RedirectStandardError = true;
                 using (Process p = Process.Start(psi))
                 {
-                    if (p == null) return;
-                    p.StandardOutput.ReadToEnd();
-                    p.StandardError.ReadToEnd();
-                    p.WaitForExit(10000);
+                    if (p == null) { output = "schtasks did not start"; return false; }
+                    string stdout = p.StandardOutput.ReadToEnd();
+                    string stderr = p.StandardError.ReadToEnd();
+                    bool exited = p.WaitForExit(10000);
+                    output = (stdout + " " + stderr).Trim();
+                    return exited && p.ExitCode == 0;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                output = ex.Message;
+                return false;
+            }
         }
 
         private static void TryDelete(string path)

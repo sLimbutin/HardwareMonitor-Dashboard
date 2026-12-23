@@ -64,7 +64,7 @@ There is also a portable zip (`HardwareMonitorCompanion-<version>-win64.zip`). E
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.8.2-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-1.8.3-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -140,7 +140,7 @@ The tablet app in `android/` is a standard Android app written in Java. It uses 
 - Reports the device (`Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, Android version, SDK, screen pixels and dpi) to `/api/v1/device` on every connect. The companion sets the layout resolution to the tablet screen and scales its window to match.
 - Runs full screen in landscape, keeps the screen on, hides the system bars, and switches pages by tap or by `pageRotateSec` in the layout.
 
-Download `HardwareMonitorAndroid-1.8.2.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
+Download `HardwareMonitorAndroid-1.8.3.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -235,6 +235,7 @@ Linux companion options (`companion-linux/`):
 
 ## Project status
 
+- **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently. Windows, Linux and Android versions are updated to 1.8.3.
 - **v1.8.2** – dashboard cards now move up into free grid space above them when they fit, on Windows, Linux and Android. Cards can be dragged around by the `≡ Drag` handle in the Windows and Linux dashboards to reorder them; the Edit button is at the bottom center of each card and no longer blocks the drag handle. The Linux web dashboard has the same top-left card placement, drag-to-reorder and card Edit button, and saves the new order automatically. Android is updated to version 1.8.2.
 - **v1.8.1** – Linux automatic updates: the Linux companion checks for a newer release at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts. Fixed the Linux `/api/v1/games` endpoint, which reported kernel threads and processes as games; Linux game detection is not available, so the list is now empty. The Windows companion has a searchable sensor selector with full sensor names and hardware groups, settings updates that apply in place without reloading, and narrow-window layout fixes in the top bar, Settings view and Card Editor. Android is updated to version 1.8.1.
 - **v1.8.0** – Linux support: the Linux x64 companion reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from `/proc` and `/sys`; serves the same HTTP bridge and UDP discovery as the Windows companion; and has a local web dashboard, sensor list and layout editor at `http://127.0.0.1:8765/` that syncs layouts to the Android tablet. Windows companion and Android app versions now match 1.8.0.
