@@ -1175,6 +1175,8 @@
                             <li>Built-in sensor bridge and HTTP server on both systems</li>
                             <li>Windows installer with tray icon and PawnIO driver</li>
                             <li>Linux x64 tar.gz with /proc and /sys sensors and web UI</li>
+                            <li>Start with Windows switch in the app, with tray start at sign-in</li>
+                            <li>Optional LAN access key, diagnostics panel and full backup ZIP</li>
                         </ul>
                     </article>
 
@@ -1254,8 +1256,8 @@
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 6v6c0 4.7 3.2 8.2 8 9.5 4.8-1.3 8-4.8 8-9.5V6l-8-3.5Z"/><path d="m8.8 12.2 2.2 2.2 4.2-4.4"/></svg>
                             </span>
                         </div>
-                        <h3>Installer, tray &amp; automatic updates</h3>
-                        <p>The setup installs the app, shortcuts, optional Start with Windows and the PawnIO driver, with a clean uninstall. Start with Windows creates a logon task, so the companion starts at sign-in. When a new release is available, the installed Windows companion downloads the installer, verifies its checksum, installs it and restarts. The tablet downloads the new APK and opens the Android installer. The Linux companion checks for updates at startup, verifies the tarball checksum, replaces its binary and restarts. Use <span class="inline-code">--check-update</span> to check manually or <span class="inline-code">--no-auto-update</span> to turn it off.</p>
+                        <h3>Installer, tray, security &amp; updates</h3>
+                        <p>The setup installs the app, shortcuts, optional Start with Windows and the PawnIO driver, with a clean uninstall. Start with Windows has a switch in <strong>Settings → Connection</strong> and starts the companion in the tray at sign-in. The same settings page has an optional <strong>LAN access key</strong> for the tablet and other LAN devices, a <strong>Diagnostics</strong> panel with a copy button and log file, and a <strong>Full backup</strong> ZIP that saves the layout, wallpaper, hidden sensors, tablet layout, device info and key. When a new release is available, the installed Windows companion downloads the installer, verifies its checksum, installs it and restarts. The tablet downloads the new APK and opens the Android installer. The Linux companion checks for updates at startup, verifies the tarball checksum, replaces its binary and restarts. Use <span class="inline-code">--check-update</span> to check manually or <span class="inline-code">--no-auto-update</span> to turn it off.</p>
                     </article>
 
                     <article class="f-card f-wide">
@@ -1266,7 +1268,7 @@
                             </span>
                         </div>
                         <h3>Linux companion with browser dashboard</h3>
-                        <p>The Linux x64 build reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from <span class="inline-code">/proc</span> and <span class="inline-code">/sys</span>. Open <span class="inline-code">http://127.0.0.1:8765/</span> in a browser for live cards, charts, the sensor list and the layout editor. The browser dashboard fills free grid space, and you can drag cards by the <span class="inline-code">≡ Drag</span> handle to reorder them; the new order saves automatically. The Edit button at the bottom center of each card opens that card in the layout JSON. Saved layouts sync to the same Android tablet app, and UDP discovery works the same way as on Windows.</p>
+                        <p>The Linux x64 build reads CPU, memory, GPU, storage, network, hwmon temperatures, fans, power, battery and top CPU/RAM processes from <span class="inline-code">/proc</span> and <span class="inline-code">/sys</span>. Open <span class="inline-code">http://127.0.0.1:8765/</span> in a browser for live cards, charts, the sensor list and the layout editor. The browser dashboard fills free grid space, and you can drag cards by the <span class="inline-code">≡ Drag</span> handle to reorder them; the new order saves automatically. The Edit button at the bottom center of each card opens that card in the layout JSON. Saved layouts sync to the same Android tablet app, and UDP discovery works the same way as on Windows. Run <span class="inline-code">--install-service</span> to start the companion at login as a systemd user service, and <span class="inline-code">--access-key</span> to require a key from LAN devices.</p>
                     </article>
                 </div>
             </div>
@@ -1305,21 +1307,21 @@
                             <span class="step-no">02</span>
                             <div>
                                 <h3>Keep the default options</h3>
-                                <p>Click <strong>Install</strong>. The installer frees port 8765 for the companion, copies the app to Program Files, creates shortcuts, sets up Start with Windows at sign-in and installs the PawnIO driver if it is missing.</p>
+                                <p>Click <strong>Install</strong>. The installer frees port 8765 for the companion, copies the app to Program Files, creates shortcuts, sets up Start with Windows at sign-in (the companion starts in the tray, and you can change this later in <strong>Settings → Connection</strong>) and installs the PawnIO driver if it is missing.</p>
                             </div>
                         </li>
                         <li>
                             <span class="step-no">03</span>
                             <div>
                                 <h3>Build your dashboard</h3>
-                                <p>Windows: start <strong>Hardware Monitor Companion</strong>, pick a theme preset or a custom wallpaper in <strong>Settings → Appearance</strong>, and open <strong>Settings → Connection</strong> to see the tablet address, for example <span class="inline-code">192.168.1.50:8765</span>. Linux: open <span class="inline-code">http://127.0.0.1:8765/</span> in a browser for the live dashboard, sensor list and layout editor.</p>
+                                <p>Windows: start <strong>Hardware Monitor Companion</strong>, pick a theme preset or a custom wallpaper in <strong>Settings → Appearance</strong>, and open <strong>Settings → Connection</strong> to see the tablet address, for example <span class="inline-code">192.168.1.50:8765</span>. That page also holds the Start with Windows switch, the optional LAN access key, Diagnostics and Full backup. Linux: open <span class="inline-code">http://127.0.0.1:8765/</span> in a browser for the live dashboard, sensor list and layout editor.</p>
                             </div>
                         </li>
                         <li>
                             <span class="step-no">04</span>
                             <div>
                                 <h3>Connect the tablet</h3>
-                                <p>Install <span class="inline-code">HardwareMonitorAndroid-1.9.0.apk</span> (Android 7.0+). On first launch a short tutorial points at the <strong>connection pill</strong> at the top center. Tap it to set the bridge IP, or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network.</p>
+                                <p>Install <span class="inline-code">HardwareMonitorAndroid-1.9.0.apk</span> (Android 7.0+). On first launch a short tutorial points at the <strong>connection pill</strong> at the top center. Tap it to set the bridge IP, or use <strong>Find bridge</strong>; the app also finds the bridge automatically on the local network. If you set a LAN access key on the PC, enter the same key under the bridge address in this popup.</p>
                             </div>
                         </li>
                         <li>
