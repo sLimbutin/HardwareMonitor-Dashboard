@@ -555,8 +555,8 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             AddRow(s, "Sensor", SensorCombo(chart.SensorId, id => { chart.SensorId = id; _app.MarkEdited(); Rebuild(); }, 320));
             int dti = Array.IndexOf(Model.DISPLAY_TYPES, chart.DisplayType); if (dti < 0) dti = 0;
             AddRow(s, "Display type", MkCombo(Model.DISPLAY_TYPE_LABELS, dti, i => { chart.DisplayType = Model.DISPLAY_TYPES[i]; _app.MarkEdited(); Rebuild(); }, 200));
-            string[] procKeys = { "", "none", "cpu", "ram", "gpu" };
-            string[] procLabels = { Loc.T("Auto (from title or sensor)"), Loc.T("Off"), "CPU", Loc.T("Memory (RAM)"), "GPU" };
+            string[] procKeys = { "", "none", "cpu", "ram", "gpu", "vram" };
+            string[] procLabels = { Loc.T("Auto (from title or sensor)"), Loc.T("Off"), "CPU", Loc.T("Memory (RAM)"), "GPU", Loc.T("Memory (VRAM)") };
             int pi = Array.IndexOf(procKeys, (chart.TopProcesses ?? "").Trim().ToLowerInvariant());
             if (pi < 0) pi = 0;
             AddRow(s, "Top processes", MkCombo(procLabels, pi, i => { chart.TopProcesses = procKeys[i]; _app.MarkEdited(); }, 260));

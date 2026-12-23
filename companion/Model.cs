@@ -1899,11 +1899,13 @@ public static class Model
     {
         string v = (chart?.TopProcesses ?? "").Trim().ToLowerInvariant();
         if (v == "none" || v == "off") return "";
-        if (v == "cpu" || v == "gpu") return v;
+        if (v == "cpu" || v == "gpu" || v == "vram") return v;
         if (v == "ram" || v == "memory" || v == "mem") return "ram";
         string t = ((chart?.Title ?? "") + " " + (chart?.SensorId ?? "")).ToLowerInvariant();
         bool usage = t.Contains("usage") || t.Contains("load") || t.Contains("utilization") || t.Contains("util");
         if (!usage) return "";
+        if (t.Contains("vram")) return "vram";
+        if (t.Contains("gpu") && (t.Contains("memory") || t.Contains("mem"))) return "vram";
         if (t.Contains("gpu")) return "gpu";
         if (t.Contains("ram") || t.Contains("memory")) return "ram";
         if (t.Contains("cpu")) return "cpu";

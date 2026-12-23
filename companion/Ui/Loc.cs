@@ -354,6 +354,7 @@ public static class Loc
         ["Auto (from title or sensor)"] = "Automaattinen (otsikosta tai anturista)",
         ["Off"] = "Pois",
         ["Memory (RAM)"] = "Muisti (RAM)",
+        ["Memory (VRAM)"] = "Muisti (VRAM)",
         ["Base color"] = "Perusväri",
         ["Color sensor"] = "Värianturi",
         ["Enable dynamic color"] = "Ota dynaaminen väri käyttöön",

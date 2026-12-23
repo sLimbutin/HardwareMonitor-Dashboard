@@ -1,4 +1,4 @@
-// Top 5 processes by CPU, RAM and GPU usage.
+// Top 5 processes by CPU, RAM, GPU usage and dedicated VRAM.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -57,6 +57,8 @@ public sealed unsafe class TopProcessReader
     private IntPtr _gpuQuery;
     private IntPtr _gpuCounter;
     private bool _gpuPdhReady;
+    private IntPtr _vramCounter;
+    private bool _vramPdhReady;
     private readonly bool _filterGpu;
     private readonly string _gpuPrefix = "";
 
@@ -74,14 +76,24 @@ public sealed unsafe class TopProcessReader
             if (PdhOpenQueryW(null, IntPtr.Zero, out IntPtr query) != 0 || query == IntPtr.Zero) return;
             uint st = PdhAddEnglishCounterW(query, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out IntPtr counter);
             if (st != 0) st = PdhAddCounterW(query, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out counter);
-            if (st != 0 || counter == IntPtr.Zero)
+            if (st == 0 && counter != IntPtr.Zero)
+            {
+                _gpuCounter = counter;
+                _gpuPdhReady = true;
+            }
+            uint vst = PdhAddEnglishCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", IntPtr.Zero, out IntPtr vramCounter);
+            if (vst != 0) vst = PdhAddCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", IntPtr.Zero, out vramCounter);
+            if (vst == 0 && vramCounter != IntPtr.Zero)
+            {
+                _vramCounter = vramCounter;
+                _vramPdhReady = true;
+            }
+            if (!_gpuPdhReady && !_vramPdhReady)
             {
                 PdhCloseQuery(query);
                 return;
             }
             _gpuQuery = query;
-            _gpuCounter = counter;
-            _gpuPdhReady = true;
             PdhCollectQueryData(_gpuQuery);
         }
         catch
@@ -156,31 +168,59 @@ public sealed unsafe class TopProcessReader
             result.Cpu = Top5(cpu, 0.0);
             result.Ram = Top5(ram, 0.0);
 
-            if (_gpuPdhReady && PdhCollectQueryData(_gpuQuery) == 0)
+            if ((_gpuPdhReady || _vramPdhReady) && PdhCollectQueryData(_gpuQuery) == 0)
             {
-                List<(string Name, double Value)> rows = ReadCounterArray(_gpuCounter);
-                if (rows != null)
+                if (_gpuPdhReady)
                 {
-                    var gpuByPid = new Dictionary<int, double>();
-                    foreach (var (instance, raw) in rows)
+                    List<(string Name, double Value)> rows = ReadCounterArray(_gpuCounter);
+                    if (rows != null)
                     {
-                        if (_filterGpu && instance.IndexOf(_gpuPrefix, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                        int pid = ParsePid(instance);
-                        if (pid <= 0) continue;
-                        double v = Math.Clamp(raw, 0.0, 100.0);
-                        if (v <= 0.01) continue;
-                        gpuByPid[pid] = (gpuByPid.TryGetValue(pid, out double cur) ? cur : 0.0) + v;
+                        var gpuByPid = new Dictionary<int, double>();
+                        foreach (var (instance, raw) in rows)
+                        {
+                            if (_filterGpu && instance.IndexOf(_gpuPrefix, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            int pid = ParsePid(instance);
+                            if (pid <= 0) continue;
+                            double v = Math.Clamp(raw, 0.0, 100.0);
+                            if (v <= 0.01) continue;
+                            gpuByPid[pid] = (gpuByPid.TryGetValue(pid, out double cur) ? cur : 0.0) + v;
+                        }
+                        var gpuByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var kv in gpuByPid)
+                        {
+                            if (!pidNames.TryGetValue(kv.Key, out string name) || name.Length == 0) continue;
+                            double v = Math.Min(kv.Value, 100.0);
+                            gpuByName[name] = (gpuByName.TryGetValue(name, out double cur) ? cur : 0.0) + v;
+                        }
+                        var gpuList = Top5(gpuByName, 0.01);
+                        foreach (TopProcessItem item in gpuList) item.Value = Math.Min(item.Value, 100.0);
+                        result.Gpu = gpuList;
                     }
-                    var gpuByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var kv in gpuByPid)
+                }
+                if (_vramPdhReady)
+                {
+                    List<(string Name, double Value)> rows = ReadCounterArray(_vramCounter);
+                    if (rows != null)
                     {
-                        if (!pidNames.TryGetValue(kv.Key, out string name) || name.Length == 0) continue;
-                        double v = Math.Min(kv.Value, 100.0);
-                        gpuByName[name] = (gpuByName.TryGetValue(name, out double cur) ? cur : 0.0) + v;
+                        var vramByPid = new Dictionary<int, double>();
+                        foreach (var (instance, raw) in rows)
+                        {
+                            if (_filterGpu && instance.IndexOf(_gpuPrefix, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            int pid = ParsePid(instance);
+                            if (pid <= 0) continue;
+                            if (raw <= 0.0) continue;
+                            vramByPid[pid] = (vramByPid.TryGetValue(pid, out double cur) ? cur : 0.0) + raw;
+                        }
+                        var vramByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var kv in vramByPid)
+                        {
+                            if (!pidNames.TryGetValue(kv.Key, out string name) || name.Length == 0) continue;
+                            double mb = kv.Value / 1048576.0;
+                            if (mb <= 0.0) continue;
+                            vramByName[name] = (vramByName.TryGetValue(name, out double cur) ? cur : 0.0) + mb;
+                        }
+                        result.Vram = Top5(vramByName, 0.0);
                     }
-                    var gpuList = Top5(gpuByName, 0.01);
-                    foreach (TopProcessItem item in gpuList) item.Value = Math.Min(item.Value, 100.0);
-                    result.Gpu = gpuList;
                 }
             }
         }

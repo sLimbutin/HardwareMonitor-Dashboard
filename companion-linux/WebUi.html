@@ -194,7 +194,7 @@
           <li>Open <code>Sensors</code> to see all live sensor IDs. Use an ID in a chart <code>sensorId</code> or sensor <code>sensorId</code>.</li>
           <li>Card positions use a 12-column grid: <code>colSpan</code> is 1–12 and <code>rowSpan</code> sets the card height. Cards move up into free space when they fit.</li>
           <li>Drag a card by its <code>≡ Drag</code> handle to reorder cards. The new order saves automatically and syncs to the tablet. Click <code>Edit</code> at the bottom center of a card to edit that card in this JSON.</li>
-          <li>Charts can show top processes with <code>topProcesses</code> = <code>cpu</code>, <code>ram</code> or <code>gpu</code>, and <code>topProcessFontSize</code> from 50 to 200.</li>
+          <li>Charts can show top processes with <code>topProcesses</code> = <code>cpu</code>, <code>ram</code>, <code>gpu</code> or <code>vram</code>, and <code>topProcessFontSize</code> from 50 to 200. The VRAM list stays empty on Linux.</li>
           <li>The tablet address is shown in the terminal where the companion runs. UDP discovery answers on port 48765.</li>
           <li>If no layout was saved before, the Linux default template is used automatically.</li>
           <li>Use <code>--layout file.json</code> on the command line to import a layout at start.</li>
@@ -391,11 +391,11 @@ function renderChart(ch, map) {
   if (kind && snap && snap.procs && Array.isArray(snap.procs[kind]) && snap.procs[kind].length) {
     const pct = Math.max(50, Math.min(200, Number(ch.topProcessFontSize) || 100));
     const px = Math.max(7, Math.min(26, 10.5 * pct / 100));
-    const isRam = kind === "ram";
+    const isMem = kind === "ram" || kind === "vram";
     procHtml = `<div class="procs" style="font-size:${px.toFixed(1)}px">` + snap.procs[kind].slice(0, 5).map(p => {
       const name = esc(Array.isArray(p) ? p[0] : (p && p.name));
       const val = Number(Array.isArray(p) ? p[1] : (p && p.value));
-      const vt = Number.isFinite(val) ? (isRam ? Math.round(val) + " MB" : val.toFixed(1) + " %") : "--";
+      const vt = Number.isFinite(val) ? (isMem ? Math.round(val) + " MB" : val.toFixed(1) + " %") : "--";
       return `<div class="proc-row"><span>${name}</span><span>${vt}</span></div>`;
     }).join("") + "</div>";
   }

@@ -1288,7 +1288,7 @@ final class DashboardView extends View {
     }
 
     private static String formatProcValue(String kind, double value) {
-        if ("ram".equals(kind)) {
+        if ("ram".equals(kind) || "vram".equals(kind)) {
             if (value >= 1024.0) return String.format(Locale.US, "%.1f GB", value / 1024.0);
             return String.format(Locale.US, "%.0f MB", value);
         }

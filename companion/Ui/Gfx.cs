@@ -759,7 +759,7 @@ public sealed class CardRenderer
 
     private static string FormatTopProcessValue(string kind, double value)
     {
-        if (kind == "ram")
+        if (kind == "ram" || kind == "vram")
         {
             if (value >= 1024.0) return (value / 1024.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
             return Math.Round(value).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " MB";

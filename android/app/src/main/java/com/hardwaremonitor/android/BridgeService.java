@@ -603,7 +603,7 @@ final class BridgeService {
         s.weather = parseWeather(root.optJSONObject("weather"));
         JSONObject procs = root.optJSONObject("procs");
         if (procs != null) {
-            for (String kind : new String[]{"cpu", "ram", "gpu"}) {
+            for (String kind : new String[]{"cpu", "ram", "gpu", "vram"}) {
                 JSONArray pa = procs.optJSONArray(kind);
                 if (pa == null) continue;
                 List<ProcItem> list = new ArrayList<>();

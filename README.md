@@ -31,7 +31,7 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 
 - **Grid dashboard** – cards sit on a 12-column grid, fill free space above them, and can be reordered by dragging the `≡ Drag` handle.
 - **Card types** – stat cards, charts, gauges, bars, sparklines, linked sensor rows, min/max values, alert thresholds and color-by-value rules.
-- **Top processes in usage graphs** – CPU Usage, RAM Usage and GPU Usage charts can show the top 5 processes for that resource, grouped by process name. The GPU list uses the same adapter as the GPU chart. Choose Auto, Off, CPU, Memory (RAM) or GPU in the Card Editor, and set the list font size from 50% to 200%.
+- **Top processes in usage graphs** – CPU Usage, RAM Usage, GPU Usage and GPU Memory charts can show the top 5 processes for that resource, grouped by process name. The GPU lists use the same adapter as the GPU chart. Choose Auto, Off, CPU, Memory (RAM), GPU or Memory (VRAM) in the Card Editor, and set the list font size from 50% to 200%. VRAM values are per-process dedicated GPU memory on Windows; the Linux companion leaves the VRAM list empty.
 - **Card editor** – edit title, page, grid size, sensor columns, chart layout, sensors, converters, decimals, colors, thresholds and more, with a live card preview. The sensor selector is searchable and shows the full sensor name, unit and hardware group.
 - **Pages and game profiles** – create dashboard pages and per-game profiles. A profile uses the game executable, picked from running apps or with a file browser. Page rotation is optional. RTSS is used only to check whether a game profile is running full screen.
 - **Theme presets** – pick a theme from a dropdown with color swatches and a live mini dashboard preview. Themes control background, cards, accent, text, muted text and borders.
@@ -50,7 +50,7 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 - **Memory** – DDR4/DDR5 DIMM temperatures and PMIC values through SMBus controllers (I801, NCT6793, Intel Skylake IMC), plus memory used, free and load, and page file usage.
 - **Storage** – NVMe and ATA SMART data (temperatures, health, activity, read/write rates) and AMD RAID arrays.
 - **Network, fans and power** – network download/upload rates; fan, pump, voltage, power and battery sensors from supported Super I/O, GPU and hwmon sources.
-- **System health and extras** – WHEA error count, top CPU/RAM/GPU processes, weather from Open-Meteo, and FPS, frame time and 1% low from RivaTuner Statistics Server (RTSS).
+- **System health and extras** – WHEA error count, top CPU/RAM/GPU/VRAM processes, weather from Open-Meteo, and FPS, frame time and 1% low from RivaTuner Statistics Server (RTSS).
 - **Linux sensors** – CPU usage and clock, memory, GPU, storage, network, hwmon temperatures, fans and power, battery, and top CPU/RAM processes from `/proc` and `/sys`.
 - **Hidden sensors** – hide any sensor from the editor and the tablet in Settings → Connection.
 
@@ -104,14 +104,14 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ## Download and install
 
 All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
-Release v1.9.0 includes:
+Release v1.9.1 includes:
 
 | File | Platform |
 | --- | --- |
 | `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
-| `HardwareMonitorCompanion-1.9.0-win64.zip` | Windows portable build |
-| `HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz` | Linux x64 build |
-| `HardwareMonitorAndroid-1.9.0.apk` | Android tablet app |
+| `HardwareMonitorCompanion-1.9.1-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-1.9.1.apk` | Android tablet app |
 
 ### Windows
 
@@ -144,11 +144,11 @@ There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` 
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -175,7 +175,7 @@ Useful commands:
 
 ### Android tablet
 
-Download `HardwareMonitorAndroid-1.9.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
+Download `HardwareMonitorAndroid-1.9.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -327,7 +327,7 @@ cd android
 
 The APK is written to `android/app/build/outputs/apk/release/app-release.apk`. Set `sdk.dir` in `android/local.properties` if the Android SDK is not in `C:\Android\Sdk`.
 
-**Signing key:** the release build uses the debug key when `android/keystore.properties` is missing. To use a protected signing key, create a keystore and add a local `android/keystore.properties` (ignored by git) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep a backup of the keystore: Android only installs updates signed with the same key. Releases up to v1.8.3 were signed with the debug key from the build PC. v1.9.0 uses a protected copy of that same key, so existing tablets can install the update.
+**Signing key:** the release build uses the debug key when `android/keystore.properties` is missing. To use a protected signing key, create a keystore and add a local `android/keystore.properties` (ignored by git) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep a backup of the keystore: Android only installs updates signed with the same key. Releases up to v1.8.3 were signed with the debug key from the build PC. v1.9.0 and newer use a protected copy of that same key, so existing tablets can install the update.
 
 ### Build checks
 
@@ -335,7 +335,8 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 ## Project status
 
-Current release: **v1.9.0** for Windows, Linux and Android.
+- **v1.9.1** – Top 5 VRAM process list with a new Memory (VRAM) top-process option on Windows, Linux web UI and Android; plus setup guide and changelog pages on the website.
+Current release: **v1.9.1** for Windows, Linux and Android.
 
 - **v1.9.0** – new Start with Windows switch and tray start at sign-in, optional LAN access key for tablets, Diagnostics panel with log file, full backup and restore, Linux start-at-login service helper, protected Android signing key and automatic build checks. Windows, Linux and Android versions are updated to 1.9.0.
 - **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently.

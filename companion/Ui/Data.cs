@@ -43,12 +43,14 @@ public sealed class TopProcessData
     public List<TopProcessItem> Cpu = new();
     public List<TopProcessItem> Ram = new();
     public List<TopProcessItem> Gpu = new();
+    public List<TopProcessItem> Vram = new();
 
     public List<TopProcessItem> ForKind(string kind) => kind switch
     {
         "cpu" => Cpu,
         "ram" => Ram,
         "gpu" => Gpu,
+        "vram" => Vram,
         _ => null,
     };
 }
@@ -220,6 +222,7 @@ public sealed class DashSnapshot
         data.Cpu = ParseList(o.TryGetPropertyValue("cpu", out JsonNode cpu) ? cpu : null);
         data.Ram = ParseList(o.TryGetPropertyValue("ram", out JsonNode ram) ? ram : null);
         data.Gpu = ParseList(o.TryGetPropertyValue("gpu", out JsonNode gpu) ? gpu : null);
+        data.Vram = ParseList(o.TryGetPropertyValue("vram", out JsonNode vram) ? vram : null);
         return data;
     }
 

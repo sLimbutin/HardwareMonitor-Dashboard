@@ -778,6 +778,7 @@ public sealed class BridgeServer
                 WriteTopProcesses(w, "cpu", procs?.Cpu);
                 WriteTopProcesses(w, "ram", procs?.Ram);
                 WriteTopProcesses(w, "gpu", procs?.Gpu);
+                WriteTopProcesses(w, "vram", procs?.Vram);
                 w.WriteEndObject();
                 w.WriteEndObject();
             }

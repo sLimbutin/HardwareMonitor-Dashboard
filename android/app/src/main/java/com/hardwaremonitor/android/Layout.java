@@ -419,11 +419,13 @@ final class Layout {
     static String topProcessKind(Chart ch) {
         String v = ch == null || ch.topProcesses == null ? "" : ch.topProcesses.trim().toLowerCase(Locale.ROOT);
         if (v.equals("none") || v.equals("off")) return "";
-        if (v.equals("cpu") || v.equals("gpu")) return v;
+        if (v.equals("cpu") || v.equals("gpu") || v.equals("vram")) return v;
         if (v.equals("ram") || v.equals("memory") || v.equals("mem")) return "ram";
         String t = ((ch == null ? "" : ch.title) + " " + (ch == null ? "" : ch.sensorId)).toLowerCase(Locale.ROOT);
         boolean usage = t.contains("usage") || t.contains("load") || t.contains("utilization") || t.contains("util");
         if (!usage) return "";
+        if (t.contains("vram")) return "vram";
+        if (t.contains("gpu") && (t.contains("memory") || t.contains("mem"))) return "vram";
         if (t.contains("gpu")) return "gpu";
         if (t.contains("ram") || t.contains("memory")) return "ram";
         if (t.contains("cpu")) return "cpu";

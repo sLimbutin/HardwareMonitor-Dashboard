@@ -66,18 +66,20 @@ public sealed class TopProcessItem
     public double Value;
 }
 
-/// <summary>Top 5 processes for each usage type. RAM values are in MB; CPU and GPU values are percent.</summary>
+/// <summary>Top 5 processes for each usage type. RAM and VRAM values are in MB; CPU and GPU values are percent.</summary>
 public sealed class TopProcessSnapshot
 {
     public List<TopProcessItem> Cpu = new();
     public List<TopProcessItem> Ram = new();
     public List<TopProcessItem> Gpu = new();
+    public List<TopProcessItem> Vram = new();
 
     public List<TopProcessItem> ForKind(string kind) => kind switch
     {
         "cpu" => Cpu,
         "ram" => Ram,
         "gpu" => Gpu,
+        "vram" => Vram,
         _ => null,
     };
 
@@ -108,6 +110,14 @@ public sealed class TopProcessSnapshot
                 new() { Name = "explorer", Value = 2.4 },
                 new() { Name = "Discord", Value = 1.2 },
                 new() { Name = "steam", Value = 0.6 },
+            },
+            Vram = new List<TopProcessItem>
+            {
+                new() { Name = "chrome", Value = 1536.0 },
+                new() { Name = "HardwareMonitorCompanion", Value = 240.0 },
+                new() { Name = "explorer", Value = 180.0 },
+                new() { Name = "Discord", Value = 160.0 },
+                new() { Name = "steam", Value = 96.0 },
             },
         };
     }
