@@ -18,6 +18,9 @@
 .DS_Store
 Thumbs.db
 
+# Local-only release script (never commit)
+/release.ps1
+
 # Android build output
 /android/.gradle/
 /android/build/
