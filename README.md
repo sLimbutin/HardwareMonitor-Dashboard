@@ -335,9 +335,9 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 ## Project status
 
-- **v1.9.1** – Top 5 VRAM process list with a new Memory (VRAM) top-process option on Windows, Linux web UI and Android; plus setup guide and changelog pages on the website.
 Current release: **v1.9.1** for Windows, Linux and Android.
 
+- **v1.9.1** – Top 5 VRAM process list with a new Memory (VRAM) top-process option on Windows, Linux web UI and Android; plus setup guide and changelog pages on the website.
 - **v1.9.0** – new Start with Windows switch and tray start at sign-in, optional LAN access key for tablets, Diagnostics panel with log file, full backup and restore, Linux start-at-login service helper, protected Android signing key and automatic build checks. Windows, Linux and Android versions are updated to 1.9.0.
 - **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently.
 - **v1.8.2** – dashboard cards now move up into free grid space above them when they fit, on Windows, Linux and Android. Cards can be dragged by the `≡ Drag` handle to reorder them; the Edit button is at the bottom center of each card. The Linux web dashboard has the same card placement, drag-to-reorder and card Edit button, and saves the new order automatically.
