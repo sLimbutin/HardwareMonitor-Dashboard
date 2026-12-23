@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Setup guide for HardwareMonitor Companion: install on Windows or Linux, build a dashboard and connect an Android tablet.">
+    <meta name="theme-color" content="#070c0a">
+    <title>Setup guide — HardwareMonitor Companion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="site.css">
+    <link rel="stylesheet" href="docs.css">
+</head>
+<body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow" aria-hidden="true"></div>
+
+    <aside class="sidebar" aria-label="Site navigation">
+        <a class="brand" href="index.html" aria-label="HardwareMonitor Companion home">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M6 21h12M12 17v4M5 11h3l1.5-3 2.5 6 2-4 1.5 1h3.5"/></svg>
+            </span>
+            <span>Hardware<span class="accent">Monitor</span><small>Companion</small></span>
+        </a>
+
+        <nav class="side-nav" aria-label="Site pages">
+            <a href="index.html#overview"><span class="n">01</span> Overview</a>
+            <a href="index.html#gallery"><span class="n">02</span> Screenshots</a>
+            <a href="index.html#features"><span class="n">03</span> Features</a>
+            <a href="index.html#quickstart"><span class="n">04</span> Quick start</a>
+            <a href="index.html#data"><span class="n">05</span> Ports &amp; data</a>
+            <a href="guide.html" class="active"><span class="n">06</span> Setup guide</a>
+            <a href="changelog.html"><span class="n">07</span> Changelog</a>
+        </nav>
+
+        <div class="side-foot">
+            <div class="version-pill"><span class="pulse-dot"></span> v1.9.0 · Windows + Linux + Android</div>
+            <a class="btn btn-primary" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16"/></svg>
+                Download. Windows / Linux
+            </a>
+            <a class="side-link" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard">Source on GitHub ↗</a>
+        </div>
+    </aside>
+
+    <header class="mobile-top">
+        <a class="brand" href="index.html">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M6 21h12M12 17v4M5 11h3l1.5-3 2.5 6 2-4 1.5 1h3.5"/></svg>
+            </span>
+            <span>Hardware<span class="accent">Monitor</span></span>
+        </a>
+        <a class="btn btn-primary" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Download</a>
+    </header>
+
+    <main id="main">
+        <section class="doc-hero">
+            <div class="wrap">
+                <p class="eyebrow"><span class="pulse-dot"></span> 06 / Setup guide</p>
+                <h1>From download to <em>live dashboard.</em></h1>
+                <p class="lead">Follow these steps in order. This guide covers the Windows companion, the Android tablet app and the Linux companion. Each step lists what you need and what you should see.</p>
+                <dl class="doc-meta">
+                    <div><dt>Time needed</dt><dd>About 10 minutes</dd></div>
+                    <div><dt>PC</dt><dd>Windows 10 / 11 (admin) · Linux x64</dd></div>
+                    <div><dt>Tablet</dt><dd>Android 7.0 or newer</dd></div>
+                    <div><dt>Network</dt><dd>PC and tablet on the same LAN</dd></div>
+                </dl>
+            </div>
+        </section>
+
+        <div class="wrap">
+            <div class="doc-wrap">
+                <aside class="doc-toc" aria-label="On this page">
+                    <p class="toc-label">On this page</p>
+                    <nav>
+                        <a href="#need">01 · Before you start</a>
+                        <a href="#windows">02 · Windows install</a>
+                        <a href="#dashboard">03 · Dashboard</a>
+                        <a href="#tablet">04 · Android tablet</a>
+                        <a href="#network">05 · Network &amp; key</a>
+                        <a href="#linux">06 · Linux companion</a>
+                        <a href="#updates">07 · Updates</a>
+                        <a href="#backup">08 · Backup &amp; diagnostics</a>
+                        <a href="#fix">09 · Troubleshooting</a>
+                    </nav>
+                    <div class="toc-cta">
+                        <a class="btn btn-ghost" href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Download v1.9.0</a>
+                    </div>
+                </aside>
+
+                <div class="doc-content">
+                    <section class="doc-section" id="need">
+                        <p class="kicker">01 / Before you start</p>
+                        <h2>What you need</h2>
+                        <ul>
+                            <li><strong>A Windows PC</strong> – Windows 10 or 11, 64-bit, with an administrator account. The app needs administrator rights to load the PawnIO driver for CPU, motherboard and DIMM sensors.</li>
+                            <li><strong>Or a Linux PC</strong> – Linux x64 with glibc (Ubuntu 20.04+, Debian 11+, Fedora 33+ or newer). A normal user account is enough.</li>
+                            <li><strong>An Android tablet (optional)</strong> – Android 7.0 (API 24) or newer. The PC dashboard works without a tablet.</li>
+                            <li><strong>A local network</strong> – the PC and the tablet must be on the same Wi-Fi or LAN. Set the router to allow devices to talk to each other.</li>
+                            <li><strong>RivaTuner Statistics Server (optional)</strong> – needed only for FPS, frame time and 1% low sensors.</li>
+                        </ul>
+                        <div class="doc-note"><strong>Ports:</strong> the companion serves HTTP on TCP port <span class="inline-code">8765</span> and answers UDP discovery on port <span class="inline-code">48765</span>. Allow both ports in the firewall if the tablet cannot connect.</div>
+                    </section>
+
+                    <section class="doc-section" id="windows">
+                        <p class="kicker">02 / Windows</p>
+                        <h2>Install the Windows companion</h2>
+                        <ol class="steps">
+                            <li>
+                                <span class="step-no">01</span>
+                                <div>
+                                    <h3>Download the installer</h3>
+                                    <p>Open the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a> and download <span class="inline-code">HardwareMonitorCompanion-Setup.exe</span>.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">02</span>
+                                <div>
+                                    <h3>Run the installer and keep the defaults</h3>
+                                    <p>Windows asks for administrator rights. Allow them and click <strong>Install</strong>. The installer copies the app to <span class="inline-code">C:\Program Files\Hardware Monitor Companion</span>, stops an older sensor app that uses port 8765, installs the PawnIO driver when it is missing, creates a Start Menu shortcut, an optional desktop shortcut and an optional <strong>Start with Windows</strong> task, and adds an uninstall entry.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">03</span>
+                                <div>
+                                    <h3>Start the app</h3>
+                                    <p>Start <strong>Hardware Monitor Companion</strong> from the Start Menu. When Windows Firewall asks, allow the app on private networks. Closing the window with <strong>X</strong> keeps the app in the system tray and the bridge keeps serving the tablet. Right-click the tray icon and choose <strong>Exit</strong> to stop the bridge and quit.</p>
+                                </div>
+                            </li>
+                        </ol>
+                        <p>Do you prefer a portable copy? Download <span class="inline-code">HardwareMonitorCompanion-1.9.0-win64.zip</span>, extract it and run <span class="inline-code">HardwareMonitorCompanion.exe</span> as administrator.</p>
+                        <p>To start the companion hidden in the tray at sign-in, turn on <strong>Start with Windows</strong> in <strong>Settings → Connection</strong>. The switch shows the current status and shows an error if Windows refuses to create the logon task.</p>
+                    </section>
+
+                    <section class="doc-section" id="dashboard">
+                        <p class="kicker">03 / Dashboard</p>
+                        <h2>Build your dashboard</h2>
+                        <p>Open <strong>Settings → Appearance</strong> to pick a theme preset, a card style, a background style, a wallpaper, a font and a text size. A live preview shows each change before you close Settings. Open the Card Editor on any card to change its title, page, grid size, sensors, chart type, thresholds and colors.</p>
+                        <ul>
+                            <li><strong>Move cards</strong> – drag the <span class="inline-code">≡ Drag</span> handle. Cards move up into free grid space above them when they fit.</li>
+                            <li><strong>Edit a card</strong> – click <strong>Edit</strong> at the bottom center of the card.</li>
+                            <li><strong>Add pages and game profiles</strong> – use the page and profile controls. RTSS tells the app when a game profile is running full screen.</li>
+                            <li><strong>Read the tablet address</strong> – open <strong>Settings → Connection</strong>. The bridge address looks like <span class="inline-code">192.168.1.50:8765</span>. The same page holds the LAN access key, hidden sensors, Diagnostics and Full backup.</li>
+                            <li><strong>Hide sensors</strong> – hide any sensor from the editor and the tablet in <strong>Settings → Connection → Hidden sensors</strong>.</li>
+                        </ul>
+                        <div class="doc-figure">
+                            <button type="button" onclick="openLightbox('img/settings.png')" aria-label="Enlarge appearance settings screenshot">
+                                <img src="img/settings.png" alt="Appearance settings with theme presets and a live preview">
+                            </button>
+                        </div>
+                        <p class="fig-cap">Appearance settings: theme preset, card style, background style, font and live preview. Click the image to enlarge it.</p>
+                    </section>
+
+                    <section class="doc-section" id="tablet">
+                        <p class="kicker">04 / Android tablet</p>
+                        <h2>Connect the Android tablet</h2>
+                        <ol class="steps">
+                            <li>
+                                <span class="step-no">01</span>
+                                <div>
+                                    <h3>Install the APK</h3>
+                                    <p>Download <span class="inline-code">HardwareMonitorAndroid-1.9.0.apk</span> from the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a> and install it on the tablet. Android may ask you to allow installs from your browser or file manager.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">02</span>
+                                <div>
+                                    <h3>Open the app and read the tutorial</h3>
+                                    <p>On the first start, a short tutorial dims the screen and points at the connection pill at the top center. Tap <strong>Set IP address</strong> to open the connection popup, or <strong>Later</strong> to close the tutorial. The tutorial is shown once.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">03</span>
+                                <div>
+                                    <h3>Connect to the bridge</h3>
+                                    <p>Tap the connection pill. It shows <strong>Searching…</strong>, <strong>Connecting…</strong>, <strong>Connected · N sensors</strong> or <strong>No bridge</strong>. In the <strong>Bridge connection</strong> popup, type the bridge address from Settings → Connection and tap <strong>Save &amp; Connect</strong>. Or tap <strong>Find bridge</strong>: the app sends a UDP probe on port 48765 and connects to the bridge that answers.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">04</span>
+                                <div>
+                                    <h3>Add the access key if you set one</h3>
+                                    <p>If the PC has a LAN access key, type the same key in the <strong>Access key</strong> field in the popup. Leave the field empty when the PC has no key.</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="step-no">05</span>
+                                <div>
+                                    <h3>Wait for the 1:1 match</h3>
+                                    <p>When the tablet shows <strong>Connected</strong>, it sends its model, Android version and screen size to the PC. The companion sets the layout canvas to the tablet resolution and scales its window to the tablet shape. The window stays resizable.</p>
+                                </div>
+                            </li>
+                        </ol>
+                        <div class="fig-grid">
+                            <div>
+                                <div class="doc-figure">
+                                    <button type="button" onclick="openLightbox('img/tutorial.png')" aria-label="Enlarge tutorial screenshot">
+                                        <img src="img/tutorial.png" alt="First-launch tutorial pointing at the connection pill">
+                                    </button>
+                                </div>
+                                <p class="fig-cap">The first-launch tutorial points at the connection pill.</p>
+                            </div>
+                            <div>
+                                <div class="doc-figure">
+                                    <button type="button" onclick="openLightbox('img/android-connection.png')" aria-label="Enlarge bridge connection popup screenshot">
+                                        <img src="img/android-connection.png" alt="Bridge connection popup with address, access key and update buttons">
+                                    </button>
+                                </div>
+                                <p class="fig-cap">The Bridge connection popup: address, access key, discovery and updates.</p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="doc-section" id="network">
+                        <p class="kicker">05 / Network</p>
+                        <h2>Network and LAN access key</h2>
+                        <p>The tablet reaches the PC over your local network. If the tablet shows <strong>No bridge</strong>, or <strong>Find bridge</strong> finds nothing, check these items first:</p>
+                        <ul>
+                            <li>The PC and the tablet are on the same Wi-Fi or LAN.</li>
+                            <li>Windows Firewall allows TCP port <span class="inline-code">8765</span> and UDP port <span class="inline-code">48765</span> on private networks. Add rules for <span class="inline-code">HardwareMonitorCompanion.exe</span> if you skipped the prompt.</li>
+                            <li>The router does not block traffic between Wi-Fi clients (client isolation).</li>
+                            <li>The address in the tablet popup matches <strong>Settings → Connection</strong> on the PC. Type it by hand if discovery is blocked.</li>
+                        </ul>
+                        <h3>Optional LAN access key</h3>
+                        <p>Set a key in <strong>Settings → Connection → LAN access key</strong>. LAN devices must then send the same key in the <span class="inline-code">X-Api-Key</span> header or as <span class="inline-code">?key=</span> in the request. Requests from the PC itself (127.0.0.1) are always allowed. The Android app has an <strong>Access key</strong> field in the connection popup, and the Linux companion accepts <span class="inline-code">--access-key</span>.</p>
+                        <div class="doc-note warn"><strong>Note:</strong> the key is sent as plain text over local HTTP. It blocks casual access from other devices on your network, but it is not encryption. Use it only on a network you trust.</div>
+                        <p>The key is saved in <span class="inline-code">access-key.txt</span> in the bridge data folder. A full backup ZIP includes the key.</p>
+                        <h3>Where the data lives</h3>
+                        <div class="doc-table-wrap">
+                            <table class="doc-table">
+                                <thead>
+                                    <tr><th>Item</th><th>Location</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td>Bridge data (Windows)</td><td><code>%LOCALAPPDATA%\HardwareMonitorBridge</code> – <code>tablet-layout.json</code>, <code>hidden-sensors.json</code>, <code>device.json</code>, <code>port.txt</code>, <code>access-key.txt</code></td></tr>
+                                    <tr><td>Bridge data (Linux)</td><td><code>$XDG_DATA_HOME/HardwareMonitorBridge</code> or <code>~/.local/share/HardwareMonitorBridge</code></td></tr>
+                                    <tr><td>Editor data (Windows)</td><td><code>%APPDATA%\HardwareMonitorEmulator</code> – <code>layout-cache.json</code>, <code>wallpaper.jpg</code>, <code>companion.log</code></td></tr>
+                                    <tr><td>Android app data</td><td>App-private storage – <code>config.json</code>, <code>layout-cache.json</code>, <code>wallpaper.jpg</code></td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="doc-section" id="linux">
+                        <p class="kicker">06 / Linux</p>
+                        <h2>Linux companion</h2>
+                        <p>The Linux build is a console app for Linux x64. It serves the same HTTP bridge and UDP discovery as the Windows app, with a browser dashboard and layout editor.</p>
+                        <div class="code-block">tar -xzf HardwareMonitorCompanion-1.9.0-linux-x64.tar.gz
+./HardwareMonitorCompanion</div>
+                        <p>Open <span class="inline-code">http://127.0.0.1:8765/</span> in a browser. You get live cards and charts, the sensor list and the layout editor. The <strong>Edit</strong> button at the bottom center of each card opens that card in the layout JSON. Drag cards by the <span class="inline-code">≡ Drag</span> handle to reorder them; the new order saves automatically and syncs to the Android tablet.</p>
+                        <p>A normal user account is enough. The companion reads <span class="inline-code">/proc</span> and <span class="inline-code">/sys</span>; NVIDIA GPU data uses <span class="inline-code">nvidia-smi</span> when it is installed.</p>
+                        <h3>Start at login</h3>
+                        <div class="code-block">./HardwareMonitorCompanion --install-service
+./HardwareMonitorCompanion --uninstall-service</div>
+                        <p><span class="inline-code">--install-service</span> installs and enables a systemd user service that starts the companion at login. <span class="inline-code">--uninstall-service</span> stops, disables and removes it.</p>
+                        <h3>Useful commands</h3>
+                        <div class="doc-table-wrap">
+                            <table class="doc-table">
+                                <thead>
+                                    <tr><th>Command</th><th>Effect</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td><code>--print-sensors</code></td><td>Read the Linux sensors, print the IDs and values, and exit.</td></tr>
+                                    <tr><td><code>--port &lt;n&gt;</code></td><td>Use a different HTTP port (default 8765 or the saved <code>port.txt</code>).</td></tr>
+                                    <tr><td><code>--access-key &lt;key&gt;</code></td><td>Require this key from LAN devices. An empty value turns it off.</td></tr>
+                                    <tr><td><code>--layout &lt;file&gt;</code></td><td>Import a layout JSON file at start.</td></tr>
+                                    <tr><td><code>--wallpaper &lt;file&gt;</code></td><td>Share a wallpaper JPEG with the tablet.</td></tr>
+                                    <tr><td><code>--check-update</code></td><td>Check GitHub for a newer release and print the Linux package link.</td></tr>
+                                    <tr><td><code>--no-auto-update</code></td><td>Do not check for or install updates automatically at startup.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p>See the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard#command-line-options">README</a> for the complete option list for both companions.</p>
+                    </section>
+
+                    <section class="doc-section" id="updates">
+                        <p class="kicker">07 / Updates</p>
+                        <h2>Stay up to date</h2>
+                        <p>All versions check <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases">GitHub releases</a> for a newer version.</p>
+                        <ul>
+                            <li><strong>Windows</strong> – the installed companion checks on startup and from <strong>Settings → Connection → Updates</strong>. It downloads <span class="inline-code">HardwareMonitorCompanion-Setup.exe</span>, verifies the SHA-256 checksum, installs it silently and starts the new version.</li>
+                            <li><strong>Android</strong> – the tablet app downloads the new APK and opens the Android installer. Allow app installs from Hardware Monitor once if Android asks. All releases use the same signing certificate, so new versions install over older ones.</li>
+                            <li><strong>Linux</strong> – automatic updates are on by default when the companion is a writable file named <span class="inline-code">HardwareMonitorCompanion</span>, for example an extracted tarball. It verifies the size and SHA-256 checksum, replaces its binary and restarts. Turn updates off with <span class="inline-code">--no-auto-update</span> or <span class="inline-code">HWM_NO_AUTO_UPDATE=1</span>, or check manually with <span class="inline-code">--check-update</span>.</li>
+                        </ul>
+                        <div class="doc-note"><strong>Tip:</strong> make a full backup before you update or move to a new PC. See the next step.</div>
+                    </section>
+
+                    <section class="doc-section" id="backup">
+                        <p class="kicker">08 / Backup</p>
+                        <h2>Backup and diagnostics</h2>
+                        <h3>Full backup and restore</h3>
+                        <p>Open <strong>Settings → Import / Export</strong> to save one ZIP file. It holds the dashboard layout, wallpaper, hidden sensors, tablet layout, device info, LAN access key and port. Restore loads the same ZIP on the same PC or a new one. A wrong or foreign ZIP is rejected, and restore resets stale known files before it writes the backup.</p>
+                        <h3>Diagnostics</h3>
+                        <p>Open <strong>Settings → Connection → Diagnostics</strong> to see a status report: bridge, sensors, tablet, update and Start with Windows status, plus the last log lines. Copy the report to the clipboard or open the log folder. The log is <span class="inline-code">companion.log</span> in the app data folder and rotates at 512 KB.</p>
+                    </section>
+
+                    <section class="doc-section" id="fix">
+                        <p class="kicker">09 / Troubleshooting</p>
+                        <h2>Common problems</h2>
+                        <div class="doc-table-wrap">
+                            <table class="doc-table">
+                                <thead>
+                                    <tr><th>Problem</th><th>What to do</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td>The tablet shows No bridge</td><td>Check that the tablet and the PC use the same network. Allow TCP 8765 and UDP 48765 in Windows Firewall. Tap the pill and type the PC address shown in Settings → Connection.</td></tr>
+                                    <tr><td>Find bridge finds no PC</td><td>The firewall may block UDP 48765. Add a firewall rule, or type the IP:port by hand in the connection popup.</td></tr>
+                                    <tr><td>CPU, motherboard or DIMM sensors stay empty on Windows</td><td>Start the companion as administrator. Check that the PawnIO driver is installed. Run Diagnostics to see the sensor status.</td></tr>
+                                    <tr><td>No FPS or frame time values</td><td>Install RivaTuner Statistics Server (RTSS) and start it. RTSS supplies FPS, frame time and 1% low.</td></tr>
+                                    <tr><td>The tablet does not install an update</td><td>Allow app installs from Hardware Monitor in Android settings, then use the update button again.</td></tr>
+                                    <tr><td>Start with Windows does not work</td><td>Open Settings → Connection and turn the switch on again. Administrator rights are needed to create the logon task. Diagnostics shows the error.</td></tr>
+                                    <tr><td>The layout does not match the tablet</td><td>Wait until the tablet shows Connected, then reopen Settings → Connection. The companion updates the canvas when the tablet reports its screen.</td></tr>
+                                    <tr><td>Linux sensors or GPU values are missing</td><td>Run <code>--print-sensors</code> to see every sensor. Check read access to <code>/proc</code> and <code>/sys</code>. Install <code>nvidia-smi</code> for NVIDIA GPU data.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="doc-note"><strong>Next:</strong> read the <a href="changelog.html">changelog</a> for what changed in v1.9.0, or get the files from the <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">releases page</a>.</div>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <div class="wrap">
+            <div class="footer-brand">Hardware<span>Monitor</span></div>
+            <div class="footer-row">
+                <div class="footer-links">
+                    <a href="index.html">Home</a>
+                    <a href="guide.html">Setup guide</a>
+                    <a href="changelog.html">Changelog</a>
+                    <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard">Source on GitHub</a>
+                    <a href="https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases/latest">Releases</a>
+                </div>
+                <div class="footer-note">C# (.NET 8) on Windows and Linux · Android app in Java · MIT License</div>
+            </div>
+        </div>
+    </footer>
+
+    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged screenshot">
+        <button class="lightbox-close" type="button" onclick="closeLightbox()" aria-label="Close enlarged image">×</button>
+        <img id="lightbox-img" src="" alt="Enlarged screenshot">
+    </div>
+
+    <script src="site.js"></script>
+</body>
+</html>
