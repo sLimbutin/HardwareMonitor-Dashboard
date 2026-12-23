@@ -35,6 +35,10 @@ public sealed class SettingsView : UserControl
     private int _hiddenHiddenCount = -1;
     private string _hiddenFilter = "";
     private Label _lblMacErr;
+    private Label _lblAutoStart, _lblAccessKey;
+    private Toggle _chkAutoStart;
+    private InputBox _tbAccessKey;
+    private TextBox _tbDiagnostics;
     private Label _lblUpdate;
     private UiButton _btnOpenUpdate;
     private HeaderStylePreview _headerPreview;
@@ -452,6 +456,10 @@ public sealed class SettingsView : UserControl
             _profilesTailBuilt = false;
             _lblSelectedProfileTitle = null;
             _lblBridge1 = _lblBridge2 = _lblBridge3 = _lblDevice = null;
+            _lblAutoStart = _lblAccessKey = null;
+            _chkAutoStart = null;
+            _tbAccessKey = null;
+            _tbDiagnostics = null;
             _tbIp = null;
             _lblFind = _lblTest = null;
             _tbHiddenSearch = null;
@@ -662,6 +670,18 @@ public sealed class SettingsView : UserControl
                 _btnOpenUpdate);
             FinishSection(s, ref y);
         }
+        // 1c. Windows startup
+        {
+            Sec s = NewSection("Start with Windows", "Start the companion at sign-in, minimized to the tray. The sensor bridge keeps serving the tablet.", y);
+            _chkAutoStart = MkCheck("Start with Windows (in the tray)", AutoStart.IsEnabled(), v => SetStartWithWindows(v));
+            _chkAutoStart.Height = 26;
+            s.Stack.Controls.Add(_chkAutoStart);
+            _lblAutoStart = MkLabel("", p.Muted, 12.5f, false, s.Width - 8);
+            s.Stack.Controls.Add(_lblAutoStart);
+            AddPara(s, "This uses a Windows logon task with administrator rights. Turn it off here to remove the task.", p.Muted, 11f);
+            FinishSection(s, ref y);
+            RefreshAutoStartLabel();
+        }
         // 2. Hidden sensors
         {
             Sec s = NewSection("Hidden sensors", "Clear a sensor to hide it from the editor and from the tablet. The choice is saved in hidden-sensors.json.", y);
@@ -712,6 +732,21 @@ public sealed class SettingsView : UserControl
                 MkBtn("Find bridge", () => _app.StartDiscover(), "tonal"),
                 MkBtn("Save & Test Connection", () => _app.SaveAndTest(_tbIp.Text), "primary"));
             FinishSection(s, ref y);
+        }
+        // 4b. LAN access key
+        {
+            Sec s = NewSection("LAN access key (optional)", "When a key is set, the tablet and other devices on your network must enter it to connect. This PC and the local web dashboard are always allowed.", y);
+            _tbAccessKey = MkText(_app.Bridge != null ? _app.Bridge.AccessKey : "", 260, "Leave empty = no key");
+            AddRow(s, "Access key", _tbAccessKey);
+            _lblAccessKey = MkLabel("", p.Muted, 12.5f, false, s.Width - 8);
+            s.Stack.Controls.Add(_lblAccessKey);
+            AddFlow(s,
+                MkBtn("Save key", () => SaveAccessKey(), "primary"),
+                MkBtn("Clear key", () => { if (_tbAccessKey != null) _tbAccessKey.Text = ""; SaveAccessKey(); }, "tonal"),
+                MkBtn("Generate", () => { if (_tbAccessKey != null) _tbAccessKey.Text = NewAccessKey(); }, "secondary"));
+            AddPara(s, "Set the same key in the tablet: tap the status pill at the top center, enter the key under the bridge address, then Save & Connect.", p.Muted, 11f);
+            FinishSection(s, ref y);
+            RefreshAccessKeyLabel();
         }
         // 5. Live updates
         {
@@ -784,6 +819,32 @@ public sealed class SettingsView : UserControl
             s.Stack.Controls.Add(_lblMacErr);
             string machine = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? Loc.T("this PC");
             AddPara(s, Loc.T("Off computer: ") + machine + Loc.T(". The tablet must be on the same network for Wake on LAN."), p.Muted, 11f);
+            FinishSection(s, ref y);
+        }
+        // 9. Diagnostics
+        {
+            Sec s = NewSection("Diagnostics", "Status for troubleshooting, a copy button and the log file. The log is saved as companion.log in the app data folder.", y);
+            _tbDiagnostics = new TextBox
+            {
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
+                BackColor = p.CardSub, ForeColor = p.Text, BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Consolas", 9.5f), Width = s.Width - 8, Height = 190,
+                Margin = new Padding(0, 4, 0, 4),
+            };
+            _tbDiagnostics.Text = Diagnostics.BuildReport(_app);
+            s.Stack.Controls.Add(_tbDiagnostics);
+            AddFlow(s,
+                MkBtn("Copy diagnostics", () => CopyDiagnostics(), "primary"),
+                MkBtn("Refresh", () => RefreshDiagnostics(), "tonal"),
+                MkBtn("Open log folder", () =>
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(_app.DataDir);
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + _app.DataDir + "\"") { UseShellExecute = true });
+                    }
+                    catch { }
+                }, "secondary"));
             FinishSection(s, ref y);
         }
         RefreshConnectionFields();
@@ -875,6 +936,95 @@ public sealed class SettingsView : UserControl
     }
 
     // ── Connection helpers ───────────────────────────────────────────────────
+
+    private void SetStartWithWindows(bool enable)
+    {
+        string exe = Environment.ProcessPath ?? "";
+        string err;
+        bool ok = enable ? AutoStart.Enable(exe, out err) : AutoStart.Disable(out err);
+        Diagnostics.Write("Start with Windows " + (enable ? "enable" : "disable") + " -> " + (ok ? "ok" : "failed: " + err));
+        if (!ok)
+        {
+            bool was = _loading;
+            _loading = true;
+            try { if (_chkAutoStart != null) _chkAutoStart.Checked = !enable; } finally { _loading = was; }
+            if (_lblAutoStart != null)
+            {
+                _lblAutoStart.Text = Loc.T("Could not change the Start with Windows task: ") + err;
+                _lblAutoStart.ForeColor = P.Danger;
+            }
+            _app.Toast(Loc.T("Start with Windows failed"));
+            return;
+        }
+        RefreshAutoStartLabel();
+        _app.Toast(enable ? Loc.T("Start with Windows is on") : Loc.T("Start with Windows is off"));
+    }
+
+    private void RefreshAutoStartLabel()
+    {
+        if (_lblAutoStart == null || _lblAutoStart.IsDisposed) return;
+        bool on = AutoStart.IsEnabled();
+        _lblAutoStart.Text = Loc.T("Status: ") + (on ? Loc.T("On (starts in the tray at sign-in)") : Loc.T("Off"));
+        _lblAutoStart.ForeColor = on ? P.Success : P.Muted;
+        if (_chkAutoStart != null && !_chkAutoStart.IsDisposed && _chkAutoStart.Checked != on)
+        {
+            bool was = _loading;
+            _loading = true;
+            try { _chkAutoStart.Checked = on; } finally { _loading = was; }
+        }
+    }
+
+    private static string NewAccessKey()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var rnd = Random.Shared;
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 10; i++) sb.Append(chars[rnd.Next(chars.Length)]);
+        return sb.ToString();
+    }
+
+    private void SaveAccessKey()
+    {
+        if (_app.Bridge == null)
+        {
+            _app.Toast(Loc.T("The sensor bridge is not running."));
+            return;
+        }
+        string key = _tbAccessKey != null ? _tbAccessKey.Text.Trim() : "";
+        _app.Bridge.SetAccessKey(key);
+        Diagnostics.Write("LAN access key " + (key.Length > 0 ? "set" : "cleared"));
+        RefreshAccessKeyLabel();
+        _app.Toast(key.Length > 0 ? Loc.T("LAN access key saved") : Loc.T("LAN access key cleared"));
+    }
+
+    private void RefreshAccessKeyLabel()
+    {
+        if (_lblAccessKey == null || _lblAccessKey.IsDisposed) return;
+        bool on = _app.Bridge != null && _app.Bridge.AccessKey.Length > 0;
+        _lblAccessKey.Text = Loc.T("Status: ") + (on ? Loc.T("On (LAN devices need the key)") : Loc.T("Off (any device on the LAN can connect)"));
+        _lblAccessKey.ForeColor = on ? P.Success : P.Muted;
+    }
+
+    private void CopyDiagnostics()
+    {
+        try
+        {
+            string text = Diagnostics.BuildReport(_app);
+            if (_tbDiagnostics != null && !_tbDiagnostics.IsDisposed) _tbDiagnostics.Text = text;
+            Clipboard.SetText(text);
+            _app.Toast(Loc.T("Diagnostics copied"));
+        }
+        catch (Exception ex)
+        {
+            _app.Toast(Loc.T("Copy failed: ") + ex.Message);
+        }
+    }
+
+    private void RefreshDiagnostics()
+    {
+        if (_tbDiagnostics == null || _tbDiagnostics.IsDisposed) return;
+        _tbDiagnostics.Text = Diagnostics.BuildReport(_app);
+    }
 
     private static void SetLabel(Label l, string text, Color col)
     {
@@ -1913,6 +2063,44 @@ public sealed class SettingsView : UserControl
     private void BuildImportExport(ref int y)
     {
         Pal p = P;
+        {
+            Sec s = NewSection("Full backup", "Save or restore everything in one ZIP file: the dashboard layout, wallpaper, hidden sensors, tablet layout, device info and LAN access key. Use this to protect your setup or move it to another PC.", y);
+            AddFlow(s,
+                MkBtn("Back up everything…", () =>
+                {
+                    using var dlg = new SaveFileDialog { Title = Loc.T("Save full backup"), Filter = Loc.T("Backup files|*.hmbackup.zip;*.zip|All files|*.*"), FileName = "hardware-monitor-backup-" + DateTime.Now.ToString("yyyyMMdd") + ".hmbackup.zip" };
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    try
+                    {
+                        _app.SaveCacheNow();
+                        int n = BackupManager.CreateBackup(dlg.FileName, _app.DataDir, _app.BridgeDir);
+                        Diagnostics.Write("Backup created: " + n + " files -> " + dlg.FileName);
+                        _app.Toast(string.Format(Loc.T("Backup saved ({0} files)"), n));
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(FindForm(), Loc.T("Backup failed: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }, "primary"),
+                MkBtn("Restore everything…", () =>
+                {
+                    using var dlg = new OpenFileDialog { Title = Loc.T("Choose a full backup"), Filter = Loc.T("Backup files|*.hmbackup.zip;*.zip|All files|*.*") };
+                    if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    if (MessageBox.Show(FindForm(), Loc.T("Restore this backup?\n\nIt replaces the layout, wallpaper and bridge data on this PC."), Loc.T("Restore full backup"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                    try
+                    {
+                        int n = BackupManager.RestoreBackup(dlg.FileName, _app.DataDir, _app.BridgeDir);
+                        _app.ReloadAfterRestore();
+                        Diagnostics.Write("Backup restored: " + n + " files <- " + dlg.FileName);
+                        _app.Toast(string.Format(Loc.T("Backup restored ({0} files)"), n));
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(FindForm(), Loc.T("Restore failed: ") + ex.Message, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }, "tonal"));
+            FinishSection(s, ref y);
+        }
         {
             Sec s = NewSection("Backup (Export)", "Export saves the complete layout as one JSON file: the main dashboard, pages, all game profiles, look settings and shared settings. Keep this file as a backup or copy it to another PC.", y);
             AddFlow(s, MkBtn("Export JSON file…", () =>

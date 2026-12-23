@@ -74,6 +74,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private AlertDialog dialog;
     private AlertDialog weatherDialog;
     private EditText hostEdit;
+    private EditText keyEdit;
     private TextView statusView;
     private TextView noteView;
     private TextView updateStatusView;
@@ -901,6 +902,35 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         lp.topMargin = dp(5);
         root.addView(hostEdit, lp);
 
+        TextView keyLbl = new TextView(this);
+        keyLbl.setText(Loc.t("Access key (optional)"));
+        keyLbl.setTextColor(0xFF9CA3AF);
+        keyLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        root.addView(keyLbl, lp);
+
+        keyEdit = new EditText(this);
+        keyEdit.setSingleLine(true);
+        keyEdit.setSelectAllOnFocus(false);
+        keyEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        keyEdit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        keyEdit.setHint(Loc.t("Leave empty = no key"));
+        keyEdit.setTextColor(0xFFF8FAFC);
+        keyEdit.setHintTextColor(0xFF64748B);
+        keyEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        GradientDrawable keyBg = new GradientDrawable();
+        keyBg.setCornerRadius(dp(8));
+        keyBg.setColor(0xFF1E293B);
+        keyBg.setStroke(Math.max(1, dp(1)), 0xFF334155);
+        keyEdit.setBackground(keyBg);
+        keyEdit.setPadding(dp(12), dp(9), dp(12), dp(9));
+        keyEdit.setText(bridge.accessKey());
+        keyEdit.setSelection(keyEdit.getText().length());
+        lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(5);
+        root.addView(keyEdit, lp);
+
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -977,6 +1007,12 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             }
         });
         hostEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                saveAndConnect();
+                return true;
+            }
+        });
+        keyEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
                 saveAndConnect();
                 return true;
@@ -1221,7 +1257,9 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             return;
         }
         if (!h.contains(":")) h = h + ":8765";
+        String key = keyEdit != null ? keyEdit.getText().toString().trim() : "";
         bridge.setHost(h);
+        bridge.setAccessKey(key);
         localNote = Loc.t("Connecting to ") + h + "…";
         hideKeyboard(hostEdit);
         String now = bridge.host();

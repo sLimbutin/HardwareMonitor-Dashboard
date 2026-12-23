@@ -60,6 +60,7 @@ final class BridgeService {
     private final Object lock = new Object();
 
     // State shared with the UI thread
+    private static volatile String accessKey = "";
     private volatile String host = "";
     private volatile boolean connected = false;
     private volatile String error = "";
@@ -149,6 +150,12 @@ final class BridgeService {
     }
 
     String host() { return host; }
+    String accessKey() { return accessKey; }
+    void setAccessKey(String k) {
+        accessKey = k == null ? "" : k.trim();
+        saveConfigHost(host);
+        synchronized (lock) { lock.notifyAll(); }
+    }
     boolean isConnected() { return connected; }
     String error() { return error; }
     int sensorCount() { return sensorCount; }
@@ -751,6 +758,8 @@ final class BridgeService {
         c.setUseCaches(false);
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Connection", "close");
+        String k = accessKey;
+        if (!k.isEmpty()) c.setRequestProperty("X-Api-Key", k);
         return c;
     }
 
@@ -881,6 +890,7 @@ final class BridgeService {
             String t = readFile(new File(configFile()));
             if (t.isEmpty()) return "";
             JSONObject o = new JSONObject(t);
+            accessKey = o.optString("accessKey", "").trim();
             return normalizeHost(o.optString("host", ""));
         } catch (Exception e) {
             return "";
@@ -891,6 +901,7 @@ final class BridgeService {
         try {
             JSONObject o = new JSONObject();
             o.put("host", h);
+            o.put("accessKey", accessKey);
             writeFile(new File(configFile()), o.toString());
         } catch (Exception ignored) { }
     }

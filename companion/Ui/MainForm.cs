@@ -95,7 +95,7 @@ public sealed partial class MainForm : Form
     public string UpdateCurrentVersion = UpdateChecker.CurrentVersion();
     public string UpdateLatestVersion = "", UpdateReleaseUrl = "", UpdateStatusText = "";
 
-    public string DataDir = "", CachePath = "";
+    public string DataDir = "", CachePath = "", BridgeDir = "";
     public bool HadCache;
     public string HostEffective = "";
     public bool AllowDiscover;
@@ -188,6 +188,8 @@ public sealed partial class MainForm : Form
         // Data directory and cached layout
         DataDir = A.DataDir ?? ThemeExtra.DataDirDefault();
         CachePath = Path.Combine(DataDir, "layout-cache.json");
+        BridgeDir = A.BridgeDataDir ?? BridgeServer.BridgeDataDirDefault();
+        Diagnostics.Init(DataDir);
         Layout = Model.Defaults();
         HadCache = false;
         try
@@ -210,7 +212,7 @@ public sealed partial class MainForm : Form
         else if (A.NoEmbedded) cliHost = "";
         else
         {
-            string bdir = A.BridgeDataDir ?? BridgeServer.BridgeDataDirDefault();
+            string bdir = BridgeDir;
             int port = A.Port ?? LoadSavedPort(bdir);
             var srv = new BridgeServer(bdir, A.DemoSensors);
             srv.DemoGame = A.DemoGame ?? "";
@@ -221,11 +223,13 @@ public sealed partial class MainForm : Form
                 if (b.Length == 0 || b.StartsWith("127.") || b.StartsWith("10.0.2.2") || b.StartsWith("localhost"))
                     Layout.BridgeIp = BridgeServer.PrimaryIp() + ":" + port;
                 Bridge = srv;
+                Diagnostics.Write("Bridge started on port " + port);
                 cliHost = "127.0.0.1:" + port;
             }
             else
             {
                 BridgeError = srv.ServerError;
+                Diagnostics.Write("Bridge failed: " + BridgeError);
                 try { srv.Stop(); } catch { }
                 cliHost = "";
             }
@@ -326,7 +330,15 @@ public sealed partial class MainForm : Form
                 ResizeForAspect(asp);
             }
             RefreshUi(true, true);
-            if (A.Screenshot == null && !A.ExitAfterMs.HasValue) CheckForUpdates(false);
+            if (A.Screenshot == null && !A.ExitAfterMs.HasValue)
+            {
+                if (A.StartInTray)
+                {
+                    Diagnostics.Write("Started in the tray");
+                    HideToTray();
+                }
+                CheckForUpdates(false);
+            }
         };
         FormClosing += OnFormClosing;
     }
@@ -615,6 +627,9 @@ public sealed partial class MainForm : Form
         UpdateInstalling = false;
         UpdateDownloadProgress = 0;
         UpdateInstallError = "";
+        Diagnostics.Write(res.Ok
+            ? "Update check: available=" + UpdateAvailable + " latest=" + UpdateLatestVersion
+            : "Update check failed: " + UpdateStatusText);
         _settings?.RefreshUpdateStatus();
         if (UpdateAvailable)
         {
@@ -630,6 +645,7 @@ public sealed partial class MainForm : Form
         UpdateDownloading = true;
         UpdateDownloadProgress = 0;
         UpdateInstallError = "";
+        Diagnostics.Write("Update download started v" + UpdateLatestVersion);
         _settings?.RefreshUpdateStatus();
         Toast(Loc.T("Downloading update…"));
         int lastPct = -1;
@@ -668,6 +684,7 @@ public sealed partial class MainForm : Form
         UpdateInstallError = "";
         _settings?.RefreshUpdateStatus();
         Toast(Loc.T("Installing update…"));
+        Diagnostics.Write("Installing update v" + res.LatestVersion);
         try
         {
             UpdateInstaller.LaunchApplyAndExit(path);
@@ -684,6 +701,7 @@ public sealed partial class MainForm : Form
         UpdateDownloading = false;
         UpdateInstalling = false;
         UpdateInstallError = string.IsNullOrWhiteSpace(msg) ? "error" : msg.Trim();
+        Diagnostics.Write("Update failed: " + UpdateInstallError);
         _settings?.RefreshUpdateStatus();
         string shortMsg = UpdateInstallError.Length > 120 ? UpdateInstallError.Substring(0, 120) + "…" : UpdateInstallError;
         Toast(Loc.T("Update failed: ") + shortMsg);
@@ -732,6 +750,28 @@ public sealed partial class MainForm : Form
             File.WriteAllText(CachePath, Layout.ToJsonString(false));
         }
         catch { }
+    }
+
+    public void ReloadAfterRestore()
+    {
+        try
+        {
+            if (File.Exists(CachePath))
+            {
+                Layout = LayoutModel.FromJsonText(File.ReadAllText(CachePath));
+                Layout.Clamp();
+            }
+        }
+        catch { }
+        try { LoadWallpaper(); } catch { }
+        RefreshDrafts();
+        try { Bridge?.ReloadFromDisk(); } catch { }
+        if (_dash != null) _dash.ResetPreview();
+        Worker.SetRefreshMs(Layout.RefreshMs);
+        RefreshUi(true, true);
+        UpdateTopBar(true);
+        MarkEdited();
+        Diagnostics.Write("Backup restored");
     }
 
     private void RefreshDrafts()

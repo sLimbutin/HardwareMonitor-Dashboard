@@ -16,7 +16,7 @@ namespace HardwareMonitorCompanionSetup
         public const string ExeName = "HardwareMonitorCompanion.exe";
         public const string TaskName = "HardwareMonitorCompanion";
         public const string OldTaskName = "HardwareMonitorBridge";
-        public const string Version = "1.8.3";
+        public const string Version = "1.9.0";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HardwareMonitorCompanion";
 
         [STAThread]
@@ -272,7 +272,7 @@ namespace HardwareMonitorCompanionSetup
         private static void CreateTask(string exe)
         {
             // /TR needs an escaped, quoted path so the task can start the exe when its folder has spaces.
-            string args = "/Create /F /SC ONLOGON /TN " + Program.TaskName + " /TR \"\\\"" + exe + "\\\"\" /RL HIGHEST";
+            string args = "/Create /F /SC ONLOGON /TN " + Program.TaskName + " /TR \"\\\"" + exe + "\\\" --tray\" /RL HIGHEST";
             string output;
             if (RunTask(args, out output)) return;
             string msg = "The Start with Windows task could not be created" + (string.IsNullOrEmpty(output) ? "." : ": " + output);

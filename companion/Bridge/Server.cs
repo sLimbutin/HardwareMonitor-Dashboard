@@ -60,6 +60,8 @@ public sealed class BridgeServer
     private readonly WeatherMonitor _weather = new();
     private readonly object _deviceLock = new();
     private string _deviceJson = "";
+    private readonly object _keyLock = new();
+    private volatile string _accessKey = "";
     private readonly string _dataDir;
     private readonly bool _demo;
     private readonly Func<ISensorProvider> _providerFactory;
@@ -158,6 +160,79 @@ public sealed class BridgeServer
                 string t = File.ReadAllText(dp).Trim();
                 if (t.StartsWith("{") && JsonNode.Parse(t) is JsonObject) _deviceJson = t;
             }
+        }
+        catch { }
+        try
+        {
+            string kp = Path.Combine(dataDir, "access-key.txt");
+            if (File.Exists(kp)) _accessKey = File.ReadAllText(kp).Trim();
+        }
+        catch { }
+    }
+
+    /// <summary>Optional key required from non-local devices. Empty means open LAN access.</summary>
+    public string AccessKey { get { lock (_keyLock) return _accessKey; } }
+
+    public void SetAccessKey(string key)
+    {
+        key = (key ?? "").Trim();
+        if (key.Length > 128) key = key.Substring(0, 128);
+        lock (_keyLock) _accessKey = key;
+        try
+        {
+            Directory.CreateDirectory(_dataDir);
+            string p = Path.Combine(_dataDir, "access-key.txt");
+            if (key.Length == 0) { if (File.Exists(p)) File.Delete(p); }
+            else File.WriteAllText(p, key);
+        }
+        catch { }
+    }
+
+    /// <summary>Re-reads bridge-side data files after a backup restore.</summary>
+    public void ReloadFromDisk()
+    {
+        try
+        {
+            string lp = Path.Combine(_dataDir, "tablet-layout.json");
+            if (File.Exists(lp))
+            {
+                string t = File.ReadAllText(lp).Trim();
+                if (t.StartsWith("{", StringComparison.Ordinal))
+                {
+                    lock (_layoutLock)
+                    {
+                        _layout.TabletLayoutJson = t;
+                        _layout.PendingPushJson = "";
+                        _layout.PendingPushId = "";
+                        _layout.Rev++;
+                    }
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            string hp = Path.Combine(_dataDir, "hidden-sensors.json");
+            var ids = new List<string>();
+            if (File.Exists(hp))
+            {
+                JsonNode n = JsonNode.Parse(File.ReadAllText(hp));
+                if (n is JsonArray arr)
+                {
+                    foreach (JsonNode v in arr)
+                    {
+                        if (v is JsonValue jv && jv.TryGetValue<string>(out string s) && !string.IsNullOrWhiteSpace(s)) ids.Add(s);
+                    }
+                }
+            }
+            SetHiddenSensors(ids);
+        }
+        catch { }
+        try
+        {
+            string kp = Path.Combine(_dataDir, "access-key.txt");
+            string k = File.Exists(kp) ? File.ReadAllText(kp).Trim() : "";
+            lock (_keyLock) _accessKey = k;
         }
         catch { }
     }
@@ -730,6 +805,17 @@ public sealed class BridgeServer
         catch { return null; }
     }
 
+    private static bool KeyMatches(string supplied, string required)
+    {
+        if (supplied == null) supplied = "";
+        byte[] a = Encoding.UTF8.GetBytes(supplied);
+        byte[] b = Encoding.UTF8.GetBytes(required ?? "");
+        if (a.Length != b.Length) return false;
+        int diff = 0;
+        for (int i = 0; i < a.Length; i++) diff |= a[i] ^ b[i];
+        return diff == 0;
+    }
+
     private static string JsonEscape(string s)
     {
         var sb = new StringBuilder((s ?? "").Length + 8);
@@ -966,12 +1052,42 @@ public sealed class BridgeServer
         if (q >= 0) { path = rawPath.Substring(0, q); query = rawPath.Substring(q + 1); }
         bool gzipOk = false;
         int contentLength = 0;
+        string headerKey = "";
         for (int i = 1; i < lines.Length; i++)
         {
             string lower = lines[i].ToLowerInvariant();
             if (lower.StartsWith("accept-encoding:") && lower.Contains("gzip")) gzipOk = true;
             else if (lower.StartsWith("content-length:"))
                 int.TryParse(lines[i].Substring("content-length:".Length).Trim(), out contentLength);
+            else if (lower.StartsWith("x-api-key:"))
+                headerKey = lines[i].Substring("x-api-key:".Length).Trim();
+        }
+        bool loopbackClient = false;
+        try
+        {
+            if (client.Client.RemoteEndPoint is IPEndPoint ep) loopbackClient = IPAddress.IsLoopback(ep.Address);
+        }
+        catch { }
+        string requiredKey = AccessKey;
+        if (!loopbackClient && requiredKey.Length > 0)
+        {
+            string suppliedKey = headerKey;
+            if (suppliedKey.Length == 0 && query.Length > 0)
+            {
+                foreach (string part in query.Split('&'))
+                {
+                    if (!part.StartsWith("key=", StringComparison.Ordinal)) continue;
+                    string raw = part.Substring(4);
+                    try { suppliedKey = Uri.UnescapeDataString(raw); } catch { suppliedKey = raw; }
+                    break;
+                }
+            }
+            if (!KeyMatches(suppliedKey, requiredKey))
+            {
+                Send(stream, 401, "Unauthorized", "application/json; charset=utf-8",
+                    Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"access key required\"}"), false);
+                return;
+            }
         }
         byte[] body = Array.Empty<byte>();
         try

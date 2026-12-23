@@ -1,4 +1,5 @@
 // Hardware Monitor Companion for Linux: headless sensor bridge with a local web dashboard.
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -23,6 +24,10 @@ internal static class Program
         public string CheckUpdateApi;
         public bool CheckUpdate;
         public bool NoAutoUpdate;
+        public string AccessKey = "";
+        public bool AccessKeySet;
+        public bool InstallService;
+        public bool UninstallService;
         public bool Help;
         public bool Version;
     }
@@ -74,6 +79,16 @@ internal static class Program
                 case "--no-auto-update":
                     o.NoAutoUpdate = true;
                     break;
+                case "--access-key":
+                    o.AccessKey = (Next() ?? "").Trim();
+                    o.AccessKeySet = true;
+                    break;
+                case "--install-service":
+                    o.InstallService = true;
+                    break;
+                case "--uninstall-service":
+                    o.UninstallService = true;
+                    break;
                 case "--help":
                 case "-h":
                     o.Help = true;
@@ -104,6 +119,9 @@ internal static class Program
         Console.WriteLine("  --check-update          Check GitHub for a newer release and exit");
         Console.WriteLine("  --no-auto-update       Do not check for or install updates automatically at startup");
         Console.WriteLine("  --update-api <url>      Use a custom release feed URL with --check-update or automatic updates");
+        Console.WriteLine("  --access-key <key>      Require this key from LAN devices (an empty value turns it off)");
+        Console.WriteLine("  --install-service       Install and enable a systemd user service that starts at login");
+        Console.WriteLine("  --uninstall-service     Stop, disable and remove the systemd user service");
         Console.WriteLine("  --exit-after <ms>       Stop after the given number of milliseconds");
         Console.WriteLine("  --version               Print the version and exit");
         Console.WriteLine("  --help                  Show this help");
@@ -137,6 +155,82 @@ internal static class Program
         Console.WriteLine("Top CPU processes: " + string.Join(", ", top.Cpu.Select(p => p.Name + "=" + p.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%")));
         Console.WriteLine("Top RAM processes: " + string.Join(", ", top.Ram.Select(p => p.Name + "=" + p.Value.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "MB")));
         if (!ok) Console.WriteLine("Error: " + provider.EngineError);
+    }
+
+    private static string ServiceUnitPath()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.Combine(home, ".config", "systemd", "user", "hardware-monitor-companion.service");
+    }
+
+    private static int RunProcess(string file, string args, out string output)
+    {
+        output = "";
+        try
+        {
+            var psi = new ProcessStartInfo(file, args)
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            using Process p = Process.Start(psi);
+            if (p == null) { output = "cannot start " + file; return -1; }
+            string so = p.StandardOutput.ReadToEnd();
+            string se = p.StandardError.ReadToEnd();
+            bool exited = p.WaitForExit(15000);
+            output = (so + " " + se).Trim();
+            return exited ? p.ExitCode : -1;
+        }
+        catch (Exception ex) { output = ex.Message; return -1; }
+    }
+
+    private static string ServiceQuote(string text)
+    {
+        return text.Any(char.IsWhiteSpace) ? "\"" + text.Replace("\"", "") + "\"" : text.Replace("\"", "");
+    }
+
+    private static int InstallService(Options o)
+    {
+        if (!OperatingSystem.IsLinux()) { Console.Error.WriteLine("The service helper is for Linux only."); return 1; }
+        string exe = Environment.ProcessPath ?? "";
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) { Console.Error.WriteLine("Cannot find the companion executable path."); return 1; }
+        string exec = ServiceQuote(exe);
+        if (o.Port.HasValue) exec += " --port " + o.Port.Value;
+        if (!string.IsNullOrWhiteSpace(o.DataDir)) exec += " --bridge-datadir " + ServiceQuote(Path.GetFullPath(o.DataDir));
+        if (o.AccessKeySet && !string.IsNullOrEmpty(o.AccessKey)) exec += " --access-key " + ServiceQuote(o.AccessKey);
+        string unit = "[Unit]\nDescription=Hardware Monitor Companion\nAfter=network-online.target\nWants=network-online.target\n\n" +
+            "[Service]\nType=simple\nExecStart=" + exec + "\nRestart=on-failure\nRestartSec=5\n\n" +
+            "[Install]\nWantedBy=default.target\n";
+        try
+        {
+            string path = ServiceUnitPath();
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, unit);
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Cannot write the service file: " + ex.Message); return 1; }
+        int reload = RunProcess("systemctl", "--user daemon-reload", out string out1);
+        int enable = RunProcess("systemctl", "--user enable --now hardware-monitor-companion.service", out string out2);
+        if (reload != 0 || enable != 0)
+        {
+            Console.Error.WriteLine("The service file was written to " + ServiceUnitPath() + ", but systemctl failed.");
+            if (!string.IsNullOrEmpty(out1)) Console.Error.WriteLine(out1);
+            if (!string.IsNullOrEmpty(out2)) Console.Error.WriteLine(out2);
+            return 1;
+        }
+        Console.WriteLine("Installed and started the user service: hardware-monitor-companion.service");
+        Console.WriteLine("Service file: " + ServiceUnitPath());
+        Console.WriteLine("It starts at login. To start at boot before login, run: loginctl enable-linger " + Environment.UserName);
+        return 0;
+    }
+
+    private static int UninstallService()
+    {
+        if (!OperatingSystem.IsLinux()) { Console.Error.WriteLine("The service helper is for Linux only."); return 1; }
+        RunProcess("systemctl", "--user disable --now hardware-monitor-companion.service", out string out1);
+        try { if (File.Exists(ServiceUnitPath())) File.Delete(ServiceUnitPath()); }
+        catch (Exception ex) { Console.Error.WriteLine("Cannot remove the service file: " + ex.Message); return 1; }
+        RunProcess("systemctl", "--user daemon-reload", out _);
+        Console.WriteLine("Removed the user service hardware-monitor-companion.service.");
+        return 0;
     }
 
     private static int LoadPort(string dataDir)
@@ -194,6 +288,8 @@ internal static class Program
                 return 1;
             }
         }
+        if (o.InstallService) return InstallService(o);
+        if (o.UninstallService) return UninstallService();
         if (o.PrintSensors)
         {
             try { PrintSensors(); return 0; }
@@ -209,6 +305,7 @@ internal static class Program
         string defaultLayoutJson = WebUi.DefaultLayoutJson();
         var server = new BridgeServer(bridgeDataDir, o.DemoSensors);
         server.DemoGame = o.DemoGame;
+        if (o.AccessKeySet) server.SetAccessKey(o.AccessKey);
         server.WebUiHtml = WebUi.Build(AppVersion, defaultLayoutJson);
 
         if (!string.IsNullOrWhiteSpace(o.LayoutFile))
@@ -270,6 +367,7 @@ internal static class Program
         Console.WriteLine("Tablet:  " + BridgeServer.PrimaryIp() + ":" + server.Port);
         Console.WriteLine("Data:    " + bridgeDataDir);
         Console.WriteLine("Sensors: " + (o.DemoSensors ? "demo values" : "Linux /proc and /sys"));
+        Console.WriteLine("LAN key: " + (server.AccessKey.Length > 0 ? "required for LAN devices" : "off"));
         Console.WriteLine("Press Ctrl+C to stop.");
         Console.Out.Flush();
 

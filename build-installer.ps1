@@ -1,8 +1,49 @@
-param([switch]$SkipBuild)
+param(
+    [switch]$SkipBuild,
+    [string]$SignPfx = $env:HWM_SIGN_PFX,
+    [string]$SignPassword = $env:HWM_SIGN_PASSWORD,
+    [string]$SignThumbprint = $env:HWM_SIGN_THUMBPRINT,
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
+)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
-$version = "1.8.3"
+$version = "1.9.0"
+
+function Get-SignTool {
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($root in @("${env:ProgramFiles(x86)}\Windows Kits\10\bin", "$env:ProgramFiles\Windows Kits\10\bin")) {
+        if (Test-Path $root) {
+            $hit = Get-ChildItem $root -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '\\x64\\' -or $_.FullName -match '\\x86\\' } |
+                Sort-Object FullName -Descending | Select-Object -First 1
+            if ($hit) { return $hit.FullName }
+        }
+    }
+    return $null
+}
+
+function Sign-File([string]$path) {
+    if (-not $SignPfx -and -not $SignThumbprint) { return }
+    $tool = Get-SignTool
+    if (-not $tool) { throw "signtool.exe was not found. Install the Windows SDK or add signtool to PATH." }
+    $signArgs = @("sign", "/fd", "sha256", "/tr", $TimestampUrl, "/td", "sha256")
+    if ($SignThumbprint) {
+        $signArgs += @("/sha1", $SignThumbprint)
+    } else {
+        $signArgs += @("/f", $SignPfx)
+        if ($SignPassword) { $signArgs += @("/p", $SignPassword) }
+    }
+    $signArgs += $path
+    & $tool @signArgs
+    if ($LASTEXITCODE -ne 0) { throw "Code signing failed: $path" }
+    Write-Host "Signed: $path"
+}
+
+if (-not $SignPfx -and -not $SignThumbprint) {
+    Write-Host "Code signing not configured (set HWM_SIGN_PFX or HWM_SIGN_THUMBPRINT). Building unsigned files."
+}
 
 # 1. Publish the C# companion as a self-contained single-file Windows x64 app.
 $pub = Join-Path $here "companion\publish"
@@ -16,6 +57,7 @@ if (-not $SkipBuild) {
 
 $exe = Join-Path $pub "HardwareMonitorCompanion.exe"
 if (-not (Test-Path $exe)) { throw "Companion exe not found: $exe" }
+Sign-File $exe
 
 # 2. Stage the files that go into the installer payload.
 $stage = Join-Path $env:TEMP ("hwm_companion_payload_" + [guid]::NewGuid().ToString("N"))
@@ -51,6 +93,7 @@ if (Test-Path $out) { Remove-Item $out -Force }
     /reference:"$fw\System.IO.Compression.FileSystem.dll" `
     "$here\installer\Program.cs"
 if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+Sign-File $out
 Remove-Item $payload -Force -ErrorAction SilentlyContinue
 
 # 4. Also make the portable zip (no installer).

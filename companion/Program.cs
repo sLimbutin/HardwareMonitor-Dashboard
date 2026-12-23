@@ -21,6 +21,7 @@ public sealed class Args
     public string DemoGame;
     public bool NoEmbedded;
     public bool BridgeOnly;
+    public bool StartInTray;
     public string BridgeDataDir;
     public string Probe;
 
@@ -76,6 +77,9 @@ public sealed class Args
                 case "--demo-game": a.DemoGame = Next(); break;
                 case "--no-embedded": a.NoEmbedded = true; break;
                 case "--bridge-only": a.BridgeOnly = true; break;
+                case "--tray":
+                case "--start-in-tray":
+                case "--minimized": a.StartInTray = true; break;
                 case "--bridge-datadir": a.BridgeDataDir = Next(); break;
                 case "--probe": a.Probe = Next() ?? "probe.log"; break;
             }

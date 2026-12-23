@@ -2,6 +2,14 @@ plugins {
     id 'com.android.application'
 }
 
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+def hasReleaseKeystore = false
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+    hasReleaseKeystore = keystoreProps.getProperty("storeFile") != null
+}
+
 android {
     namespace 'com.hardwaremonitor.android'
     compileSdk 34
@@ -10,15 +18,26 @@ android {
         applicationId "com.hardwaremonitor.android"
         minSdk 24
         targetSdk 34
-        versionCode 20
-        versionName "1.8.3"
+        versionCode 21
+        versionName "1.9.0"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(keystoreProps["storeFile"])
+                storePassword keystoreProps["storePassword"]
+                keyAlias keystoreProps["keyAlias"]
+                keyPassword keystoreProps["keyPassword"]
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Signed with the standard debug key so the APK installs directly (sideload).
-            signingConfig signingConfigs.debug
+            // Uses android/keystore.properties when present (not in git). Otherwise the debug key is used.
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
         }
     }
 

@@ -26,6 +26,8 @@ final class Loc {
         // Connection popup and tutorial
         FI.put("Bridge connection", "Sillan yhteys");
         FI.put("PC bridge IP address (IP:port)", "Tietokoneen sillan IP-osoite (IP:portti)");
+        FI.put("Access key (optional)", "Käyttöavain (valinnainen)");
+        FI.put("Leave empty = no key", "Jätä tyhjäksi = ei avainta");
         FI.put("Save & Connect", "Tallenna ja yhdistä");
         FI.put("Find bridge", "Etsi silta");
         FI.put("Refresh", "Päivitä");
