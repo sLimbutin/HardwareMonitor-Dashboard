@@ -104,14 +104,14 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ## Download and install
 
 All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
-Release v1.9.1 includes:
+Release v1.9.2 includes:
 
 | File | Platform |
 | --- | --- |
 | `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
-| `HardwareMonitorCompanion-1.9.1-win64.zip` | Windows portable build |
-| `HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz` | Linux x64 build |
-| `HardwareMonitorAndroid-1.9.1.apk` | Android tablet app |
+| `HardwareMonitorCompanion-1.9.2-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-1.9.2-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-1.9.2.apk` | Android tablet app |
 
 ### Windows
 
@@ -144,11 +144,11 @@ There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` 
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-1.9.2-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.9.1-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-1.9.2-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -175,7 +175,7 @@ Useful commands:
 
 ### Android tablet
 
-Download `HardwareMonitorAndroid-1.9.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
+Download `HardwareMonitorAndroid-1.9.2.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -335,8 +335,9 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 ## Project status
 
-Current release: **v1.9.1** for Windows, Linux and Android.
+Current release: **v1.9.2** for Windows, Linux and Android.
 
+- **v1.9.2** – Fixed the VRAM process list on Windows so it shows real per-process GPU memory instead of inflated values.
 - **v1.9.1** – Top 5 VRAM process list with a new Memory (VRAM) top-process option on Windows, Linux web UI and Android; plus setup guide and changelog pages on the website.
 - **v1.9.0** – new Start with Windows switch and tray start at sign-in, optional LAN access key for tablets, Diagnostics panel with log file, full backup and restore, Linux start-at-login service helper, protected Android signing key and automatic build checks. Windows, Linux and Android versions are updated to 1.9.0.
 - **v1.8.3** – fixed "Start with Windows" in the Windows installer: the logon task now gets the app path with the correct quotes, so the companion starts at sign-in. If the task cannot be created, the installer now shows a warning instead of failing silently.

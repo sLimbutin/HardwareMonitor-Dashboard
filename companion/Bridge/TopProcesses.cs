@@ -1,4 +1,4 @@
-// Top 5 processes by CPU, RAM, GPU usage and dedicated VRAM.
+// Top 5 processes by CPU, RAM, GPU usage and resident per-process VRAM.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -81,7 +81,11 @@ public sealed unsafe class TopProcessReader
                 _gpuCounter = counter;
                 _gpuPdhReady = true;
             }
-            uint vst = PdhAddEnglishCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", IntPtr.Zero, out IntPtr vramCounter);
+            // Local Usage is the resident per-process VRAM that adds up to the adapter total.
+            // Dedicated Usage can report inflated values on affected Windows/driver builds.
+            uint vst = PdhAddEnglishCounterW(query, "\\GPU Process Memory(*)\\Local Usage", IntPtr.Zero, out IntPtr vramCounter);
+            if (vst != 0) vst = PdhAddCounterW(query, "\\GPU Process Memory(*)\\Local Usage", IntPtr.Zero, out vramCounter);
+            if (vst != 0) vst = PdhAddEnglishCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", IntPtr.Zero, out vramCounter);
             if (vst != 0) vst = PdhAddCounterW(query, "\\GPU Process Memory(*)\\Dedicated Usage", IntPtr.Zero, out vramCounter);
             if (vst == 0 && vramCounter != IntPtr.Zero)
             {
