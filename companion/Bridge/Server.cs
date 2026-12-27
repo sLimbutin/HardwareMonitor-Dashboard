@@ -1178,7 +1178,28 @@ public sealed class BridgeServer
 
     // Starts a stream client on its own background thread so a long-lived stream never takes a thread-pool thread.
     // Returns true when the stream thread owns the client; false lets the request worker close it.
-    private bool StartSensorsStream(TcpClient client, NetworkStream stream)
+    private const int DefaultStreamIntervalMs = 250;
+    private const int MinStreamIntervalMs = 250;
+    private const int MaxStreamIntervalMs = 60000;
+
+    // Reads ?interval=MS from the stream query. Values outside 250-60000 ms are clamped;
+    // a missing or invalid value gives 250 ms.
+    private static int StreamIntervalFromQuery(string query)
+    {
+        if (!string.IsNullOrEmpty(query))
+        {
+            foreach (string part in query.Split('&'))
+            {
+                if (!part.StartsWith("interval=", StringComparison.Ordinal)) continue;
+                if (int.TryParse(part.Substring(9), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v))
+                    return Math.Clamp(v, MinStreamIntervalMs, MaxStreamIntervalMs);
+                break;
+            }
+        }
+        return DefaultStreamIntervalMs;
+    }
+
+    private bool StartSensorsStream(TcpClient client, NetworkStream stream, int intervalMs)
     {
         bool accepted;
         lock (_streamLock)
@@ -1194,7 +1215,7 @@ public sealed class BridgeServer
         }
         var thread = new Thread(() =>
         {
-            try { ServeSensorsStream(stream); }
+            try { ServeSensorsStream(stream, intervalMs); }
             catch { }
             finally
             {
@@ -1216,9 +1237,9 @@ public sealed class BridgeServer
         return true;
     }
 
-    // Server-Sent Events stream: sends the current snapshot, then each new snapshot as it is built.
-    // Runs on a dedicated background thread.
-    private void ServeSensorsStream(NetworkStream stream)
+    // Server-Sent Events stream: sends the current snapshot, then the newest snapshot at the
+    // client's interval (intervalMs). Runs on a dedicated background thread.
+    private void ServeSensorsStream(NetworkStream stream, int intervalMs)
     {
         stream.WriteTimeout = 10000;
         byte[] head = Encoding.UTF8.GetBytes(
@@ -1232,38 +1253,49 @@ public sealed class BridgeServer
         stream.Flush();
         long lastTs = -1;
         long lastWrite = Environment.TickCount64;
+        long nextSend = 0;
         while (_running)
         {
             Snapshot next = null;
             lock (_snapLock)
             {
-                if (_snap.Ts != lastTs) next = Current();
-                else
+                while (_running)
                 {
-                    Monitor.Wait(_snapLock, 5000);
-                    if (!_running) break;
-                    if (_snap.Ts != lastTs) next = Current();
+                    long now = Environment.TickCount64;
+                    long wait = nextSend - now;
+                    if (_snap.Ts != lastTs)
+                    {
+                        if (wait <= 0) { next = Current(); break; }
+                        Monitor.Wait(_snapLock, (int)Math.Min(wait, 1000));
+                    }
+                    else
+                    {
+                        if (wait <= 0) wait = 1000;
+                        Monitor.Wait(_snapLock, (int)Math.Min(wait, 1000));
+                    }
                 }
             }
-            if (next == null)
+            if (!_running) break;
+            long nowMs = Environment.TickCount64;
+            if (next != null)
             {
-                if (Environment.TickCount64 - lastWrite >= 10000)
-                {
-                    byte[] ping = Encoding.UTF8.GetBytes(": ping\n\n");
-                    stream.Write(ping, 0, ping.Length);
-                    stream.Flush();
-                    lastWrite = Environment.TickCount64;
-                }
-                continue;
+                byte[] prefix = Encoding.UTF8.GetBytes("id: " + next.Ts.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\ndata: ");
+                stream.Write(prefix, 0, prefix.Length);
+                stream.Write(next.Plain, 0, next.Plain.Length);
+                stream.WriteByte((byte)'\n');
+                stream.WriteByte((byte)'\n');
+                stream.Flush();
+                lastTs = next.Ts;
+                lastWrite = nowMs;
+                nextSend = nowMs + intervalMs;
             }
-            byte[] prefix = Encoding.UTF8.GetBytes("id: " + next.Ts.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\ndata: ");
-            stream.Write(prefix, 0, prefix.Length);
-            stream.Write(next.Plain, 0, next.Plain.Length);
-            stream.WriteByte((byte)'\n');
-            stream.WriteByte((byte)'\n');
-            stream.Flush();
-            lastTs = next.Ts;
-            lastWrite = Environment.TickCount64;
+            else if (nowMs - lastWrite >= 10000)
+            {
+                byte[] ping = Encoding.UTF8.GetBytes(": ping\n\n");
+                stream.Write(ping, 0, ping.Length);
+                stream.Flush();
+                lastWrite = nowMs;
+            }
         }
     }
 
@@ -1375,7 +1407,7 @@ public sealed class BridgeServer
         {
             case "GET /api/v1/sensors/stream":
             case "GET /sensors/stream":
-                return StartSensorsStream(client, stream);
+                return StartSensorsStream(client, stream, StreamIntervalFromQuery(query));
             case "GET /api/v1/sensors":
             case "GET /sensors":
                 if (gzipOk)

@@ -193,7 +193,7 @@ public sealed class LayoutModel
     public int Width = 1920;
     public int Height = 1200;
     public string BridgeIp = "";
-    public int RefreshMs = 4000;
+    public int RefreshMs = 250;
     public int ChartMaxPoints = 30;
     public double ChartTension = 0.4;
     public string ClockTimeFormat = "24";
@@ -275,7 +275,7 @@ public sealed class LayoutModel
         Width = 1920;
         Height = 1200;
         BridgeIp = "";
-        RefreshMs = 4000;
+        RefreshMs = 250;
         ChartMaxPoints = 30;
         ChartTension = 0.4;
         ClockTimeFormat = "24";

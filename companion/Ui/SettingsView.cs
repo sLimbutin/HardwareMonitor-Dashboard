@@ -762,7 +762,7 @@ public sealed class SettingsView : UserControl
             }
             flow.Controls.Add(FieldBox("Chart smoothness", MkCombo(Model.SMOOTHNESS_LABELS, si, i => { _app.Layout.ChartTension = Model.SMOOTHNESS[i]; _app.MarkEdited(); }, 160)));
             s.Stack.Controls.Add(flow);
-            AddPara(s, "The bridge sends live readings 4 times a second (every 250 ms). Refresh interval (250-60000 ms) is how often the tablet and this PC ask for readings when the live stream is not available. Chart points is how many samples a chart keeps.", p.Muted, 11f);
+            AddPara(s, "Refresh interval (250-60000 ms) is how often live sensor values update on the tablet and in this PC. 250 ms is the fastest: 4 updates a second. Chart points is how many samples a chart keeps.", p.Muted, 11f);
             FinishSection(s, ref y);
         }
         // 6. Screen & power

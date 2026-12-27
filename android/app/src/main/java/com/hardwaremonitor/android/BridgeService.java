@@ -80,7 +80,7 @@ final class BridgeService {
 
     // Worker-thread state
     private Thread thread;
-    private volatile int refreshMs = 1000;
+    private volatile int refreshMs = 250;
     private long knownRev = -1;
     private boolean bootstrapped = false;
     private String deviceReported = "";
@@ -108,7 +108,7 @@ final class BridgeService {
         String cached = readCache();
         if (!cached.isEmpty()) {
             int r = Layout.parse(cached).refreshMs;
-            if (r >= 250) refreshMs = r;
+            if (r >= 250) refreshMs = Math.min(r, 60000);
         }
     }
 
@@ -427,6 +427,14 @@ final class BridgeService {
         }
     }
 
+    /** Applies a new refresh interval (250-60000 ms) and reopens the live stream when it changes. */
+    private void setRefreshMs(int ms) {
+        int v = Math.max(250, Math.min(60000, ms));
+        if (v == refreshMs) return;
+        refreshMs = v;
+        closeStreamConnection();
+    }
+
     private static void sleepQuietly(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
     }
@@ -440,10 +448,11 @@ final class BridgeService {
                 continue;
             }
             long backoff = 1000;
+            int intv = refreshMs;
             HttpURLConnection c = null;
             InputStream is = null;
             try {
-                c = open(h, "/api/v1/sensors/stream", 1500, 25000);
+                c = open(h, "/api/v1/sensors/stream?interval=" + intv, 1500, 25000);
                 c.setRequestProperty("Accept", "text/event-stream");
                 streamConn = c;
                 int code = c.getResponseCode();
@@ -453,7 +462,7 @@ final class BridgeService {
                     java.io.BufferedReader br = new java.io.BufferedReader(
                             new java.io.InputStreamReader(is, StandardCharsets.UTF_8));
                     String line;
-                    while (running && !streamStop && h.equals(host)) {
+                    while (running && !streamStop && h.equals(host) && intv == refreshMs) {
                         line = br.readLine();
                         if (line == null) break;
                         streamLastMs = SystemClock.elapsedRealtime();
@@ -483,6 +492,7 @@ final class BridgeService {
                 }
             }
             if (!running || streamStop) break;
+            if (h.equals(host) && intv != refreshMs) continue;
             sleepQuietly(backoff);
         }
         streamActive = false;
@@ -551,7 +561,7 @@ final class BridgeService {
             }
             String raw = lo.toString();
             Layout l = Layout.parse(raw);
-            if (l.refreshMs >= 250) refreshMs = l.refreshMs;
+            if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
             bootstrapped = true;
             writeCache(raw);
             final Layout fl = l;
@@ -661,7 +671,7 @@ final class BridgeService {
         lastPushId = id;
         String raw = lo.toString();
         Layout l = Layout.parse(raw);
-        if (l.refreshMs >= 250) refreshMs = l.refreshMs;
+        if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
         bootstrapped = true;
         knownRev = -1;
         lastRev = -1;

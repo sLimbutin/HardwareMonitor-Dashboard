@@ -84,6 +84,7 @@ public sealed class NetWorker
     private CancellationTokenSource _streamCts;
     private string _streamHostWanted = "";
     private bool _streamPaused;
+    private int _streamIntervalWanted = 250;
     private volatile bool _streamStop;
     private volatile bool _streamActive;
     private long _streamLastMs;
@@ -93,7 +94,7 @@ public sealed class NetWorker
 
     private string _host = "";
     private bool _allowDiscover;
-    private int _refreshMs = 4000;
+    private int _refreshMs = 250;
     private bool _paused;
     private long _knownRev = -1;
     private long _nextSensors, _nextState, _nextDiscover;
@@ -133,10 +134,10 @@ public sealed class NetWorker
     {
         _host = host ?? "";
         _allowDiscover = allowDiscover;
-        _refreshMs = Math.Max(refreshMs, 250);
+        _refreshMs = Math.Clamp(refreshMs, 250, 60000);
         _nextSensors = _nextState = _nextDiscover = Environment.TickCount64;
         _stop = false;
-        lock (_streamLock) { _streamHostWanted = _host; _streamPaused = false; }
+        lock (_streamLock) { _streamHostWanted = _host; _streamPaused = false; _streamIntervalWanted = _refreshMs; }
         _streamStop = false;
         _thread = new Thread(Loop) { IsBackground = true, Name = "hwmon-net" };
         _thread.Start();
@@ -289,7 +290,18 @@ public sealed class NetWorker
                 Emit(new NetEvent { Kind = NetEventKind.HostChanged, Host = _host });
                 break;
             case CmdKind.SetRefreshMs:
-                _refreshMs = Math.Max(c.RefreshMs, 250);
+                {
+                    int ms = Math.Clamp(c.RefreshMs, 250, 60000);
+                    bool intervalChanged;
+                    lock (_streamLock)
+                    {
+                        intervalChanged = _streamIntervalWanted != ms;
+                        _streamIntervalWanted = ms;
+                    }
+                    _refreshMs = ms;
+                    // Reopen the live stream so the new interval starts at once.
+                    if (intervalChanged) CancelStream();
+                }
                 break;
             case CmdKind.Push:
                 {
@@ -503,7 +515,8 @@ public sealed class NetWorker
         {
             string host;
             bool paused;
-            lock (_streamLock) { host = _streamHostWanted; paused = _streamPaused; }
+            int interval;
+            lock (_streamLock) { host = _streamHostWanted; paused = _streamPaused; interval = _streamIntervalWanted; }
             if (paused || string.IsNullOrEmpty(host))
             {
                 _streamActive = false;
@@ -513,7 +526,7 @@ public sealed class NetWorker
             var cts = new CancellationTokenSource();
             lock (_streamLock) _streamCts = cts;
             int result; // 0 = dropped, 1 = bridge refused the stream, 2 = cancelled
-            try { result = RunStream(host, cts.Token); }
+            try { result = RunStream(host, interval, cts.Token); }
             catch { result = cts.IsCancellationRequested ? 2 : 0; }
             _streamActive = false;
             _streamAnnounced = false;
@@ -537,9 +550,9 @@ public sealed class NetWorker
         }
     }
 
-    private int RunStream(string host, CancellationToken ct)
+    private int RunStream(string host, int intervalMs, CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, "http://" + host + "/api/v1/sensors/stream");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "http://" + host + "/api/v1/sensors/stream?interval=" + intervalMs.ToString(CultureInfo.InvariantCulture));
         req.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
         using HttpResponseMessage resp = StreamHttp.Send(req, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!resp.IsSuccessStatusCode)

@@ -58,9 +58,9 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 
 - **Fast sensor loop** – the bridge reads the light sensors every **250 ms** (4 updates per second) by default. Set the environment variable `HWMON_REFRESH_MS` to override the interval. Accepted values are 250–10000 ms; other values are ignored and the default 250 ms is used. 250 ms is the tested floor: it keeps CPU use low and stays smooth.
 - **Slow sensor loop** – heavy or blocking work runs on its own 1 s loop, separate from the fast loop: top processes, drive and S.M.A.R.T. scans, DIMM PMIC values, AMD RAID status and status text (PawnIO, RTSS). These rows update about once per second. AMD RAID status is polled every 12 s.
-- **Live stream (SSE)** – `GET /api/v1/sensors/stream` (also `/sensors/stream`) is a Server-Sent Events stream. It sends one `data:` snapshot per update (about every 250 ms), `retry: 1000` when a client connects, and a `: ping` comment every 10 s to keep the connection alive. Up to 8 stream clients are served at once; extra clients get `503` with `{"ok":false,"error":"too many stream clients"}`. Each stream client runs on its own background thread, so streams do not starve other bridge requests.
-- **Stream with polling fallback** – the Android app, the Windows editor and the Linux browser dashboard read snapshots from the live stream. If the stream is not available (an older bridge answers `404`, the bridge refuses the stream, or the stream stops), the client falls back to polling `GET /api/v1/sensors` and tries the stream again later. The editor retries after 1 s when the stream drops and after 30 s when the bridge refuses it; the Android app does the same.
-- **Refresh interval (250–60000 ms)** – Settings → Live updates → **Refresh interval (ms)** accepts 250–60000 ms in steps of 250 ms. The value is stored as `refreshMs` in the layout and sent to the tablet. It sets how often the tablet and the PC editor poll `GET /api/v1/sensors` when the live stream is not available. The editor and the Android app clamp smaller saved values to 250 ms.
+- **Live stream (SSE)** – `GET /api/v1/sensors/stream` (also `/sensors/stream`) is a Server-Sent Events stream. It sends `retry: 1000` when a client connects, one `data:` snapshot per frame, and a `: ping` comment every 10 s to keep the connection alive. The optional query `interval=MS` (250–60000 ms, default 250 ms) sets how often a client gets a frame: the stream sends the newest snapshot at each interval and never faster than the bridge fast loop. Values outside the range are clamped. Up to 8 stream clients are served at once; extra clients get `503` with `{"ok":false,"error":"too many stream clients"}`. Each stream client runs on its own background thread, so streams do not starve other bridge requests.
+- **Stream with polling fallback** – the Android app, the Windows editor and the Linux browser dashboard read snapshots from the live stream. The Windows editor and the Android app open the stream at their refresh interval (`?interval=MS`), and they reopen the stream with the new value when the interval changes. The Linux browser dashboard uses the default 250 ms. If the stream is not available (an older bridge answers `404`, the bridge refuses the stream, or the stream stops), the client falls back to polling `GET /api/v1/sensors` and tries the stream again later. The editor retries after 1 s when the stream drops and after 30 s when the bridge refuses it; the Android app does the same.
+- **Refresh interval (250–60000 ms)** – Settings → Live updates → **Refresh interval (ms)** sets how often live sensor values update in the editor and on the tablet. It accepts 250–60000 ms in steps of 250 ms; 250 ms is the fastest (4 updates per second). The value is stored as `refreshMs` in the layout and sent to the tablet. It also sets how often the editor and the tablet poll `GET /api/v1/sensors` when the live stream is not available. New layouts start at 250 ms; saved layouts keep their stored value. The editor and the Android app clamp smaller saved values to 250 ms, and the stream clamps values to 250–60000 ms.
 - **Charts and sparklines** – chart history and sparklines keep one sample per second even when snapshots arrive 4 times a second, so chart windows keep their length.
 
 ### Android tablet app
@@ -69,7 +69,7 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 - **Connection status pill** – the pill at the top center of the screen shows Searching…, Connecting…, Connected · N sensors or No bridge. Tap it to open **Bridge connection**: PC bridge address (IP:port), optional **Access key** field, **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live status, device info and update buttons.
 - **First-launch tutorial** – on the first start, an overlay dims the dashboard, highlights the connection pill and shows a short card that points to it. **Set IP address** opens the connection popup; **Later** closes the tutorial. The tutorial is shown once.
 - **Automatic bridge detection** – on first start, and again when the saved bridge stops answering, the app sends a UDP discovery probe (`HWMON_BRIDGE_DISCOVER` on port 48765) and connects to the bridge that answers. The address is saved in the app's `config.json`.
-- **Live sensor stream with polling fallback** – the tablet reads sensor snapshots from `GET /api/v1/sensors/stream` (about 4 updates per second). If the stream is not available or stops, the app polls `GET /api/v1/sensors` at the layout's refresh interval (250–60000 ms) and retries the stream later.
+- **Live sensor stream with polling fallback** – the tablet reads sensor snapshots from `GET /api/v1/sensors/stream?interval=<refreshMs>` at the layout's refresh interval (250–60000 ms; 250 ms gives 4 updates per second). When the layout changes the interval, the app reconnects the stream. If the stream is not available or stops, the app polls `GET /api/v1/sensors` at the same interval and retries the stream later.
 - **Layout sync** – the tablet polls editor state and pending layouts, applies a pushed layout and sends an acknowledgment. If the bridge has no tablet layout yet, the app uploads its cached layout.
 - **Device detection and 1:1 match** – the app reports manufacturer, model, device name, Android version, SDK, screen pixels and dpi to the bridge (`/api/v1/device`). The companion sets its layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
 - **Tablet settings** – battery indicator, screensaver with a large clock and pixel shift when the bridge is offline, active/screensaver/night-schedule brightness, alert beep on sensor thresholds, and start on tablet boot.
@@ -114,14 +114,14 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ## Download and install
 
 All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
-Release v1.10.0 includes:
+Release v1.10.1 includes:
 
 | File | Platform |
 | --- | --- |
 | `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
-| `HardwareMonitorCompanion-1.10.0-win64.zip` | Windows portable build |
-| `HardwareMonitorCompanion-1.10.0-linux-x64.tar.gz` | Linux x64 build |
-| `HardwareMonitorAndroid-1.10.0.apk` | Android tablet app |
+| `HardwareMonitorCompanion-1.10.1-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-1.10.1.apk` | Android tablet app |
 
 ### Windows
 
@@ -154,11 +154,11 @@ There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` 
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-1.10.0-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.10.0-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -185,7 +185,7 @@ Useful commands:
 
 ### Android tablet
 
-Download `HardwareMonitorAndroid-1.10.0.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
+Download `HardwareMonitorAndroid-1.10.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -214,7 +214,7 @@ Linux PC
 | Tablet / bridge address | `http://<PC IP>:8765` (shown in Settings → Connection) |
 | Default TCP port | `8765` (the saved port in `port.txt` is used when present) |
 | UDP discovery | port `48765`, message `HWMON_BRIDGE_DISCOVER` |
-| Live sensor stream | `GET /api/v1/sensors/stream` (SSE), a snapshot about every 250 ms, up to 8 clients |
+| Live sensor stream | `GET /api/v1/sensors/stream` (SSE), `?interval=MS` (250–60000 ms, default 250 ms), up to 8 clients |
 | Fast sensor loop | 250 ms by default (`HWMON_REFRESH_MS`, 250–10000 ms) |
 | Slow sensor loop | 1 s for top processes, drive and S.M.A.R.T. scans, DIMM PMIC, AMD RAID and status text |
 | Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`, `access-key.txt`) |
@@ -227,7 +227,7 @@ Linux PC
 - `GET /` – status text on Windows; Linux serves the browser dashboard and editor here.
 - `GET /status` – plain-text bridge status.
 - `GET /api/v1/sensors` (also `/sensors`) – latest sensor snapshot. With `Accept-Encoding: gzip` the body is sent gzip-compressed.
-- `GET /api/v1/sensors/stream` (also `/sensors/stream`) – live sensor stream using Server-Sent Events (`text/event-stream`). Each event has `id: <timestamp>` and `data: <snapshot JSON>` and is sent about every 250 ms. A client gets `retry: 1000` on connect and a `: ping` comment every 10 s. Up to 8 stream clients are served at once; extra clients get `503` with `{"ok":false,"error":"too many stream clients"}`.
+- `GET /api/v1/sensors/stream` (also `/sensors/stream`) – live sensor stream using Server-Sent Events (`text/event-stream`). Each event has `id: <timestamp>` and `data: <snapshot JSON>`. Add `?interval=MS` (250–60000 ms, default 250 ms) to set the frame rate; the stream sends the newest snapshot at each interval and clamps values outside the range. A client gets `retry: 1000` on connect and a `: ping` comment every 10 s. Up to 8 stream clients are served at once; extra clients get `503` with `{"ok":false,"error":"too many stream clients"}`.
 - `GET /api/v1/games` – running games for the profile picker.
 - `GET /api/v1/layout` – current tablet layout JSON.
 - `POST /api/v1/layout` – push a new tablet layout.
@@ -349,8 +349,9 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 ## Project status
 
-Current release: **v1.10.0** for Windows, Linux and Android.
+Current release: **v1.10.1** for Windows, Linux and Android.
 
+- **v1.10.1** – The Refresh interval setting now sets the live sensor update speed: the Windows editor and the Android app open the live stream with interval=MS (250-60000 ms, default 250 ms) and reconnect when the interval changes. The bridge stream sends the newest snapshot at each client interval, clamps values outside 250-60000 ms, and new layouts start at 250 ms. The README describes the stream interval and the change.
 - **v1.10.0** – Live sensor stream: the bridge now pushes sensor snapshots about 4 times a second (every 250 ms) through a new stream endpoint, and the Windows editor, Android app and Linux dashboard use it with automatic polling fallback. Heavy readers (top processes, drive and S.M.A.R.T. scans, DIMM PMIC, AMD RAID) moved to a 1 s slow loop. The refresh interval now accepts 250-60000 ms, and the README describes the stream and the new range.
 - **v1.9.2** – Fixed the VRAM process list on Windows so it shows real per-process GPU memory instead of inflated values.
 - **v1.9.1** – Top 5 VRAM process list with a new Memory (VRAM) top-process option on Windows, Linux web UI and Android; plus setup guide and changelog pages on the website.
