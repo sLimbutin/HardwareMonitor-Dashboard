@@ -46,6 +46,7 @@ public sealed class RtssMonitor
 
     private readonly List<double> _history = new();
     private string _historyKey = "";
+    private uint _lastHistoryTick;
     private RtssSample _last = new();
 
     public RtssSample Current() => _last.Clone();
@@ -69,6 +70,7 @@ public sealed class RtssMonitor
     {
         _history.Clear();
         _historyKey = "";
+        _lastHistoryTick = 0;
     }
 
     private RtssSample ReadNamed(string mappingName)
@@ -225,9 +227,16 @@ public sealed class RtssMonitor
         {
             _history.Clear();
             _historyKey = key;
+            _lastHistoryTick = 0;
         }
-        _history.Add(useFt);
-        if (_history.Count > MAX_HISTORY) _history.RemoveAt(0);
+        // Keep the 1% low history at one sample per second even when the sensor loop runs at 4 Hz.
+        uint tick = GetTickCount();
+        if (_lastHistoryTick == 0 || unchecked(tick - _lastHistoryTick) >= 1000)
+        {
+            _lastHistoryTick = tick;
+            _history.Add(useFt);
+            if (_history.Count > MAX_HISTORY) _history.RemoveAt(0);
+        }
 
         s.Active = true;
         s.App = ShortName(useName);

@@ -55,8 +55,10 @@ final class DashboardData {
     }
 
     final HashMap<String, ArrayList<Double>> histories = new HashMap<>();
+    final HashMap<String, Long> histTick = new HashMap<>();
     final HashMap<String, TimedSeries> timed = new HashMap<>();
     final HashMap<String, ArrayList<Double>> sparks = new HashMap<>();
+    final HashMap<String, Long> sparkTick = new HashMap<>();
     final HashMap<String, String> minTexts = new HashMap<>();
     final HashMap<String, String> maxTexts = new HashMap<>();
     final HashMap<String, WidgetState> widgets = new HashMap<>();
@@ -113,8 +115,13 @@ final class DashboardData {
                     list = new ArrayList<>();
                     histories.put(key, list);
                 }
-                list.add(numeric);
-                while (list.size() > maxPoints) list.remove(0);
+                // The sensor stream can deliver 4 snapshots per second; keep chart history at ~1 sample per second.
+                Long last = histTick.get(key);
+                if (last == null || nowMs - last >= 900 || nowMs < last) {
+                    histTick.put(key, nowMs);
+                    list.add(numeric);
+                    while (list.size() > maxPoints) list.remove(0);
+                }
             }
         }
         for (Layout.SensorSpec s : card.sensors) {
@@ -126,8 +133,12 @@ final class DashboardData {
                 sp = new ArrayList<>();
                 sparks.put(s.sensorId, sp);
             }
-            sp.add(numeric);
-            while (sp.size() > MAX_SPARK) sp.remove(0);
+            Long lastSpark = sparkTick.get(s.sensorId);
+            if (lastSpark == null || nowMs - lastSpark >= 900 || nowMs < lastSpark) {
+                sparkTick.put(s.sensorId, nowMs);
+                sp.add(numeric);
+                while (sp.size() > MAX_SPARK) sp.remove(0);
+            }
 
             Double oldMin = peaks.get("mm_min:" + s.id);
             Double oldMax = peaks.get("mm_max:" + s.id);

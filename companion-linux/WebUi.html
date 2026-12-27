@@ -224,10 +224,13 @@ const VERSION = "__VERSION__";
 let currentLayout = DEFAULT_LAYOUT;
 let snap = null;
 let history = {};
+let historyTick = {};
 let knownRev = -1;
 let layoutDirty = false;
 let layoutLoaded = false;
 let lastSensorsFetchFailed = false;
+let lastSensorTs = -1;
+let sensorStreamOpen = false;
 let cardDrag = null;
 
 const $ = (id) => document.getElementById(id);
@@ -411,6 +414,7 @@ function recordHistory() {
   const map = sensorMap();
   const maxPts = Math.max(10, Math.min(240, Number(currentLayout && currentLayout.chartMaxPoints) || 60));
   const cards = layoutCards(currentLayout);
+  const ts = typeof snap.ts === "number" ? snap.ts : Date.now();
   for (const card of cards) {
     for (const ch of (card.charts || [])) {
       const key = ch.id || ch.sensorId;
@@ -419,6 +423,10 @@ function recordHistory() {
       const v = s ? convertRaw(s.value, s.unit, ch.convert) : NaN;
       if (!Number.isFinite(v)) continue;
       if (!history[key]) history[key] = [];
+      // The sensor stream can deliver 4 snapshots per second; keep chart history at ~1 sample per second.
+      const lastTick = historyTick[key];
+      if (lastTick !== undefined && ts >= lastTick && ts - lastTick < 900) continue;
+      historyTick[key] = ts;
       const arr = history[key];
       arr.push(v);
       while (arr.length > maxPts) arr.shift();
@@ -496,26 +504,47 @@ function renderHeroWeather() {
   el.textContent = parts.join(" · ");
 }
 
+function applySensorsData(data) {
+  if (!data) return;
+  if (typeof data.ts === "number") {
+    if (data.ts === lastSensorTs) return;
+    lastSensorTs = data.ts;
+  }
+  snap = data;
+  lastSensorsFetchFailed = false;
+  const ok = !!snap.ok;
+  $("statusDot").className = "dot " + (ok ? "ok" : "bad");
+  $("statusText").textContent = ok ? "Live" : (snap.error || "Sensor engine not ready");
+  const count = ok && Array.isArray(snap.sensors) ? snap.sensors.length : 0;
+  $("sensorCount").textContent = count + " sensor" + (count === 1 ? "" : "s");
+  $("sensorCount2").textContent = count + " sensor" + (count === 1 ? "" : "s");
+  recordHistory();
+  if ($("tab-dashboard").classList.contains("active") && !cardDrag) { renderDashboard(); renderHeroWeather(); }
+  if ($("tab-sensors").classList.contains("active")) renderSensorsTable();
+}
+
 async function pollSensors() {
   try {
     const res = await fetch("/api/v1/sensors", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    snap = await res.json();
-    lastSensorsFetchFailed = false;
-    const ok = !!snap.ok;
-    $("statusDot").className = "dot " + (ok ? "ok" : "bad");
-    $("statusText").textContent = ok ? "Live" : (snap.error || "Sensor engine not ready");
-    const count = ok && Array.isArray(snap.sensors) ? snap.sensors.length : 0;
-    $("sensorCount").textContent = count + " sensor" + (count === 1 ? "" : "s");
-    $("sensorCount2").textContent = count + " sensor" + (count === 1 ? "" : "s");
-    recordHistory();
-    if ($("tab-dashboard").classList.contains("active") && !cardDrag) { renderDashboard(); renderHeroWeather(); }
-    if ($("tab-sensors").classList.contains("active")) renderSensorsTable();
+    applySensorsData(await res.json());
   } catch (e) {
     lastSensorsFetchFailed = true;
     $("statusDot").className = "dot bad";
     $("statusText").textContent = "Bridge not reachable";
   }
+}
+
+function startSensorStream() {
+  if (typeof EventSource !== "function") return;
+  try {
+    const stream = new EventSource("/api/v1/sensors/stream");
+    stream.onopen = () => { sensorStreamOpen = true; };
+    stream.onmessage = (e) => {
+      try { applySensorsData(JSON.parse(e.data)); } catch (err) { }
+    };
+    stream.onerror = () => { sensorStreamOpen = false; };
+  } catch (e) { sensorStreamOpen = false; }
 }
 
 async function pollEditor(forceTextarea = false) {
@@ -747,7 +776,8 @@ updateClock();
 setInterval(updateClock, 1000);
 pollSensors();
 pollEditor(true);
-setInterval(pollSensors, 1000);
+startSensorStream();
+setInterval(() => { if (!sensorStreamOpen) pollSensors(); }, 1000);
 setInterval(() => pollEditor(false), 2500);
 </script>
 </body>

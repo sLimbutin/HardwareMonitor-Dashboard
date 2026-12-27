@@ -424,7 +424,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             if (_loading) return;
             string t = tbRefresh.Text.Trim();
             if (t.Length == 0) { card.RefreshMs = null; _app.MarkEdited(); return; }
-            if (int.TryParse(t, out int ms)) { card.RefreshMs = Math.Clamp(ms, 500, 60000); _app.MarkEdited(); }
+            if (int.TryParse(t, out int ms)) { card.RefreshMs = Math.Clamp(ms, 250, 60000); _app.MarkEdited(); }
         };
         AddRow(s, "Card refresh (ms, blank = default)", tbRefresh);
         FinishSection(s);

@@ -26,6 +26,11 @@ public sealed class WindowsSensorProvider : ISensorProvider
 
     public bool Read(Sink sink) => _engine != null && _engine.Read(sink);
 
+    public void ReadSlow(Sink sink)
+    {
+        if (_engine != null) _engine.ReadSlow(sink);
+    }
+
     public RtssSample Rtss() => _engine != null ? (_engine.Rtss() ?? new RtssSample()) : new RtssSample();
 
     public string ActiveGame() => _engine != null ? (_engine.ActiveGame() ?? "") : "";

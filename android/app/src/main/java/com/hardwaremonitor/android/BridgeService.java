@@ -89,6 +89,17 @@ final class BridgeService {
     private boolean noHostNotified = false;
     private String wallpaperVer = null;
 
+    // SSE sensor stream (dedicated thread; polling stays as the fallback).
+    private Thread streamThread;
+    private volatile boolean streamStop = false;
+    private volatile boolean streamActive = false;
+    private volatile long streamLastMs = 0;
+    private volatile Snapshot streamSnap = null;
+    private volatile long streamSnapSeq = 0;
+    private long streamSeenSeq = 0;
+    private long lastDrainedTick = 0;
+    private volatile HttpURLConnection streamConn = null;
+
     BridgeService(Context ctx, Callback cb) {
         this.filesDir = ctx.getApplicationContext().getFilesDir();
         this.cb = cb;
@@ -97,7 +108,7 @@ final class BridgeService {
         String cached = readCache();
         if (!cached.isEmpty()) {
             int r = Layout.parse(cached).refreshMs;
-            if (r >= 500) refreshMs = r;
+            if (r >= 250) refreshMs = r;
         }
     }
 
@@ -111,15 +122,24 @@ final class BridgeService {
         }, "bridge-worker");
         thread.setDaemon(true);
         thread.start();
+        streamStop = false;
+        streamThread = new Thread(new Runnable() {
+            @Override public void run() { streamLoop(); }
+        }, "bridge-sse");
+        streamThread.setDaemon(true);
+        streamThread.start();
     }
 
     void stop() {
         running = false;
+        streamStop = true;
+        closeStreamConnection();
         synchronized (lock) { lock.notifyAll(); }
     }
 
     void setHost(String h) {
         String norm = normalizeHost(h);
+        closeStreamConnection();
         synchronized (lock) {
             pendingHost = norm;
             lock.notifyAll();
@@ -179,6 +199,8 @@ final class BridgeService {
                     String h = pendingHost;
                     pendingHost = null;
                     applyHost(h, true);
+                    closeStreamConnection();
+                    streamActive = false;
                     now = SystemClock.elapsedRealtime();
                     nextSensors = nextState = nextPush = nextDevice = now;
                     nextDiscover = now + 6000;
@@ -263,8 +285,44 @@ final class BridgeService {
                 }
             }
 
-            // Sensors poll
+            // SSE sensor snapshot (newest one wins)
+            long seq = streamSnapSeq;
+            if (seq != streamSeenSeq) {
+                streamSeenSeq = seq;
+                Snapshot ss = streamSnap;
+                if (ss != null && ss.tickMs != lastDrainedTick) {
+                    lastDrainedTick = ss.tickMs;
+                    boolean wasConnected = connected;
+                    lastGood = ss;
+                    connected = true;
+                    error = "";
+                    latencyMs = ss.latencyMs;
+                    sensorCount = ss.byId.size();
+                    nextSensors = SystemClock.elapsedRealtime() + Math.max(250, refreshMs);
+                    if (!wasConnected) {
+                        long t = SystemClock.elapsedRealtime();
+                        nextState = t;
+                        nextPush = t;
+                        deviceReported = "";
+                        nextDevice = t;
+                        if (note.startsWith("Device report failed")) note = "";
+                    }
+                    final Snapshot fs = ss;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            cb.onSensors(fs);
+                            cb.onLinkChanged();
+                        }
+                    });
+                }
+            }
+
+            // Sensors poll (fallback while the stream is not delivering)
             now = SystemClock.elapsedRealtime();
+            boolean streamLive = streamActive && (now - streamLastMs) < 5000;
+            if (streamLive && now >= nextSensors) {
+                nextSensors = now + Math.max(250, refreshMs);
+            }
             if (now >= nextSensors) {
                 long t0 = SystemClock.elapsedRealtime();
                 try {
@@ -276,7 +334,7 @@ final class BridgeService {
                     error = "";
                     latencyMs = s.latencyMs;
                     sensorCount = s.byId.size();
-                    nextSensors = SystemClock.elapsedRealtime() + Math.max(500, refreshMs);
+                    nextSensors = SystemClock.elapsedRealtime() + Math.max(250, refreshMs);
                     if (!wasConnected) {
                         long t = SystemClock.elapsedRealtime();
                         nextState = t;
@@ -360,6 +418,76 @@ final class BridgeService {
         }
     }
 
+    // ── SSE sensor stream ───────────────────────────────────────────────────
+
+    private void closeStreamConnection() {
+        HttpURLConnection c = streamConn;
+        if (c != null) {
+            try { c.disconnect(); } catch (Exception ignored) { }
+        }
+    }
+
+    private static void sleepQuietly(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
+    }
+
+    private void streamLoop() {
+        while (running && !streamStop) {
+            String h = host;
+            if (h == null || h.isEmpty()) {
+                streamActive = false;
+                sleepQuietly(150);
+                continue;
+            }
+            long backoff = 1000;
+            HttpURLConnection c = null;
+            InputStream is = null;
+            try {
+                c = open(h, "/api/v1/sensors/stream", 1500, 25000);
+                c.setRequestProperty("Accept", "text/event-stream");
+                streamConn = c;
+                int code = c.getResponseCode();
+                if (code == 200) {
+                    is = c.getInputStream();
+                    streamLastMs = SystemClock.elapsedRealtime();
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(is, StandardCharsets.UTF_8));
+                    String line;
+                    while (running && !streamStop && h.equals(host)) {
+                        line = br.readLine();
+                        if (line == null) break;
+                        streamLastMs = SystemClock.elapsedRealtime();
+                        if (!line.startsWith("data:")) continue;
+                        String json = line.substring(5).trim();
+                        if (json.isEmpty()) continue;
+                        try {
+                            Snapshot s = parseSensors(json, h, 0);
+                            streamSnap = s;
+                            streamSnapSeq++;
+                            streamActive = true;
+                            synchronized (lock) { lock.notifyAll(); }
+                        } catch (Exception ignored) { }
+                    }
+                } else {
+                    // Old bridge (404) or too many stream clients (503): keep polling, retry later.
+                    backoff = 30000;
+                }
+            } catch (Exception e) {
+                backoff = 1000;
+            } finally {
+                streamActive = false;
+                if (streamConn == c) streamConn = null;
+                try { if (is != null) is.close(); } catch (Exception ignored) { }
+                if (c != null) {
+                    try { c.disconnect(); } catch (Exception ignored) { }
+                }
+            }
+            if (!running || streamStop) break;
+            sleepQuietly(backoff);
+        }
+        streamActive = false;
+    }
+
     private void waitUntil(long targetElapsed) {
         long wait = targetElapsed - SystemClock.elapsedRealtime();
         if (wait <= 0) return;
@@ -423,7 +551,7 @@ final class BridgeService {
             }
             String raw = lo.toString();
             Layout l = Layout.parse(raw);
-            if (l.refreshMs >= 500) refreshMs = l.refreshMs;
+            if (l.refreshMs >= 250) refreshMs = l.refreshMs;
             bootstrapped = true;
             writeCache(raw);
             final Layout fl = l;
@@ -533,7 +661,7 @@ final class BridgeService {
         lastPushId = id;
         String raw = lo.toString();
         Layout l = Layout.parse(raw);
-        if (l.refreshMs >= 500) refreshMs = l.refreshMs;
+        if (l.refreshMs >= 250) refreshMs = l.refreshMs;
         bootstrapped = true;
         knownRev = -1;
         lastRev = -1;

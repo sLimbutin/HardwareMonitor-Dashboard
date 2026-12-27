@@ -16,9 +16,24 @@ public sealed class Snapshot
     public string Error = "";
     public int Count;
     public byte[] Plain = Array.Empty<byte>();
-    public byte[] Gzip;
     public string Game = "";
     public bool RtssRunning;
+    private byte[] _gzip;
+    private int _gzipState;
+
+    /// <summary>Gzip body built on first use, so snapshots that nobody downloads stay cheap.</summary>
+    public byte[] GzipBody()
+    {
+        if (Plain == null || Plain.Length <= 400) return null;
+        if (_gzipState == 2) return _gzip;
+        lock (this)
+        {
+            if (_gzipState == 2) return _gzip;
+            _gzip = BridgeServer.GzipBytes(Plain);
+            _gzipState = 2;
+            return _gzip;
+        }
+    }
 }
 
 public sealed class BridgeServer
@@ -45,6 +60,14 @@ public sealed class BridgeServer
 
     private readonly object _snapLock = new();
     private Snapshot _snap = EmptySnapshot();
+    private readonly object _slowLock = new();
+    private Sink _slowSink = new();
+    private readonly object _procsLock = new();
+    private TopProcessSnapshot _procs = new();
+    private volatile bool _providerReady;
+    private readonly object _streamLock = new();
+    private int _streamClients;
+    private const int MaxStreamClients = 8;
     private readonly object _layoutLock = new();
     private readonly LayoutState _layout = new();
     private readonly object _hiddenLock = new();
@@ -100,7 +123,6 @@ public sealed class BridgeServer
         Error = "Starting the sensor engine...",
         Count = 0,
         Plain = Encoding.UTF8.GetBytes("{\"v\":1,\"ok\":false,\"sensors\":[]}"),
-        Gzip = null,
         Game = "",
         RtssRunning = false,
     };
@@ -298,7 +320,7 @@ public sealed class BridgeServer
             return new Snapshot
             {
                 Ts = s.Ts, Ok = s.Ok, Error = s.Error, Count = s.Count,
-                Plain = s.Plain, Gzip = s.Gzip, Game = s.Game, RtssRunning = s.RtssRunning,
+                Plain = s.Plain, Game = s.Game, RtssRunning = s.RtssRunning,
             };
         }
     }
@@ -321,6 +343,7 @@ public sealed class BridgeServer
         _listener = listener;
         _port = port;
         _running = true;
+        _providerReady = false;
         try { _weather.Start(); } catch { }
 
         lock (_threadLock)
@@ -328,12 +351,15 @@ public sealed class BridgeServer
             _threads.Clear();
             var tAccept = new Thread(AcceptLoop) { IsBackground = true, Name = "hwm-accept" };
             var tRefresh = new Thread(RefreshLoop) { IsBackground = true, Name = "hwm-sensors" };
+            var tSlow = new Thread(SlowLoop) { IsBackground = true, Name = "hwm-slow" };
             var tDiscover = new Thread(DiscoveryLoop) { IsBackground = true, Name = "hwm-discover" };
             _threads.Add(tAccept);
             _threads.Add(tRefresh);
+            _threads.Add(tSlow);
             _threads.Add(tDiscover);
             tAccept.Start();
             tRefresh.Start();
+            tSlow.Start();
             tDiscover.Start();
         }
         return true;
@@ -343,6 +369,7 @@ public sealed class BridgeServer
     {
         if (!_running) return;
         _running = false;
+        lock (_snapLock) Monitor.PulseAll(_snapLock);
         try { _weather.Stop(); } catch { }
         try { _listener?.Stop(); } catch { }
         try { _discovery?.Close(); } catch { }
@@ -500,8 +527,9 @@ public sealed class BridgeServer
                 // Short-lived clients: a pooled worker avoids one OS thread per request burst.
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { HandleClient(client); } catch { }
-                    try { client.Close(); } catch { }
+                    bool handedOff = false;
+                    try { handedOff = HandleClient(client); } catch { }
+                    if (!handedOff) { try { client.Close(); } catch { } }
                 });
             }
             catch
@@ -547,14 +575,31 @@ public sealed class BridgeServer
         }
     }
 
+    // Fast sensor loop. HWMON_REFRESH_MS overrides the interval (250-10000 ms); default 250 ms (4 Hz).
+    // 250 ms is the measured floor: 4 Hz keeps CPU use low and stays smooth; faster adds cost without visible gain.
+    // Heavy or blocking work (top processes, drive/SMART scans, DIMM PMIC, AMD RAID, status text) runs on SlowLoop.
+    private const long DefaultSensorIntervalMs = 250;
+    private const long MinSensorIntervalMs = 250;
+    private const long MaxSensorIntervalMs = 10000;
+
+    private static long RefreshIntervalMs()
+    {
+        string raw = (Environment.GetEnvironmentVariable("HWMON_REFRESH_MS") ?? "").Trim();
+        if (long.TryParse(raw, out long v) && v >= MinSensorIntervalMs && v <= MaxSensorIntervalMs) return v;
+        return DefaultSensorIntervalMs;
+    }
+
     private void RefreshLoop()
     {
         ISensorProvider provider = null;
         try { provider = _providerFactory != null ? _providerFactory() : null; } catch { provider = null; }
         _provider = provider;
+        _providerReady = true;
+        long intervalMs = RefreshIntervalMs();
+        PreciseTimer timer = PreciseTimer.Create();
         while (_running)
         {
-            var t0 = Environment.TickCount64;
+            long t0 = Environment.TickCount64;
             var sink = new Sink();
             bool ok;
             if (_demo)
@@ -572,6 +617,17 @@ public sealed class BridgeServer
             {
                 ok = false;
                 lock (_engineErrorLock) _engineError = "Sensor provider unavailable";
+            }
+            if (!_demo)
+            {
+                // Append the slow rows (DIMM PMIC, AMD RAID) from the last SlowLoop pass.
+                Sink slow;
+                lock (_slowLock) slow = _slowSink;
+                for (int i = 0; i < slow.Entries.Count; i++)
+                {
+                    sink.Entries.Add(slow.Entries[i]);
+                    sink.Values.Add(i < slow.Values.Count ? slow.Values[i] : 0.0);
+                }
             }
             lock (_catalogLock)
             {
@@ -596,14 +652,8 @@ public sealed class BridgeServer
                 : provider.ActiveGame();
             string lang = Locale.PcLocaleName();
             WeatherInfo weather = _weather.Current();
-            string native = provider != null ? provider.NativeStatus() : "Sensor provider unavailable";
-            string pawnio = provider != null ? provider.PawnioStatus() : "PawnIO: not installed";
-            string fps = provider != null ? provider.FpsStatus() : "FPS: not checked";
             lock (_statusLock)
             {
-                _status.Native = native ?? "";
-                _status.Pawnio = pawnio ?? "";
-                _status.Fps = fps ?? "";
                 _status.Rtss = rtss.Clone();
                 _status.Game = game ?? "";
                 _status.Lang = lang;
@@ -611,21 +661,129 @@ public sealed class BridgeServer
             string err = ok ? "" : EngineError;
             TopProcessSnapshot procs;
             if (_demo) procs = TopProcessSnapshot.Demo();
-            else
-            {
-                try { procs = provider != null ? provider.ReadTopProcesses() : new TopProcessSnapshot(); }
-                catch { procs = new TopProcessSnapshot(); }
-            }
+            else lock (_procsLock) procs = _procs;
             Snapshot snap = BuildSnapshot(sink.Entries, sink.Values, ok, err, game, lang, weather, rtss, procs);
-            lock (_snapLock) _snap = snap;
-            long elapsed = Environment.TickCount64 - t0;
-            long wait = Math.Max(1000 - elapsed, 50);
-            long slept = 0;
-            while (slept < wait && _running)
+            lock (_snapLock)
             {
-                long step = Math.Min(50, wait - slept);
-                Thread.Sleep((int)step);
-                slept += step;
+                _snap = snap;
+                Monitor.PulseAll(_snapLock);
+            }
+            long elapsed = Environment.TickCount64 - t0;
+            long wait = Math.Max(intervalMs - elapsed, 20);
+            long end = Environment.TickCount64 + wait;
+            while (_running)
+            {
+                long left = end - Environment.TickCount64;
+                if (left <= 0) break;
+                timer.Wait((int)Math.Min(left, 100));
+            }
+        }
+        timer.Dispose();
+    }
+
+    // Slow loop (1 s): top processes, drive/SMART scans, DIMM PMIC and AMD RAID rows, and status text.
+    private void SlowLoop()
+    {
+        while (_running && !_providerReady) Thread.Sleep(10);
+        long intervalMs = Math.Max(1000, RefreshIntervalMs());
+        PreciseTimer timer = PreciseTimer.Create();
+        long nextDue = 0;
+        try
+        {
+            while (_running)
+            {
+                long now = Environment.TickCount64;
+                if (now >= nextDue)
+                {
+                    nextDue = now + intervalMs;
+                    ISensorProvider provider = _provider;
+                    var slow = new Sink();
+                    TopProcessSnapshot procs = null;
+                    if (!_demo && provider != null)
+                    {
+                        try { provider.ReadSlow(slow); } catch { }
+                        try { procs = provider.ReadTopProcesses(); } catch { procs = null; }
+                    }
+                    lock (_slowLock) _slowSink = slow;
+                    if (procs != null) lock (_procsLock) _procs = procs;
+                    string native = provider != null ? provider.NativeStatus() : "Sensor provider unavailable";
+                    string pawnio = provider != null ? provider.PawnioStatus() : "PawnIO: not installed";
+                    string fps = provider != null ? provider.FpsStatus() : "FPS: not checked";
+                    lock (_statusLock)
+                    {
+                        _status.Native = native ?? "";
+                        _status.Pawnio = pawnio ?? "";
+                        _status.Fps = fps ?? "";
+                    }
+                }
+                long left = nextDue - Environment.TickCount64;
+                if (left <= 0) continue;
+                timer.Wait((int)Math.Min(left, 100));
+            }
+        }
+        finally
+        {
+            timer.Dispose();
+        }
+    }
+
+    // High-resolution relative wait for the refresh loops. Windows uses a high-resolution waitable
+    // timer (no system-wide timer change); other platforms fall back to Thread.Sleep.
+    private sealed class PreciseTimer : IDisposable
+    {
+        private const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002;
+        private const uint TIMER_ALL_ACCESS = 0x001F0003;
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr CreateWaitableTimerExW(IntPtr attrs, string name, uint flags, uint access);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetWaitableTimer(IntPtr timer, ref long dueTime, int period, IntPtr completionRoutine, IntPtr arg, bool resume);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        private IntPtr _handle;
+
+        public static PreciseTimer Create()
+        {
+            var t = new PreciseTimer();
+            if (OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    IntPtr h = CreateWaitableTimerExW(IntPtr.Zero, null, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+                    if (h != IntPtr.Zero) t._handle = h;
+                }
+                catch { }
+            }
+            return t;
+        }
+
+        public void Wait(int ms)
+        {
+            if (ms <= 0) return;
+            if (_handle != IntPtr.Zero)
+            {
+                long due = -(long)ms * 10000L;
+                if (SetWaitableTimer(_handle, ref due, 0, IntPtr.Zero, IntPtr.Zero, false))
+                {
+                    WaitForSingleObject(_handle, (uint)(ms + 1000));
+                    return;
+                }
+            }
+            Thread.Sleep(ms);
+        }
+
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                try { CloseHandle(_handle); } catch { }
+                _handle = IntPtr.Zero;
             }
         }
     }
@@ -784,15 +942,14 @@ public sealed class BridgeServer
             }
             plain = ms.ToArray();
         }
-        byte[] gzip = plain.Length > 400 ? GzipBytes(plain) : null;
         return new Snapshot
         {
             Ts = ts, Ok = ok, Error = error ?? "", Count = ok ? entries.Count : 0,
-            Plain = plain, Gzip = gzip, Game = game ?? "", RtssRunning = rtss != null && rtss.RtssRunning,
+            Plain = plain, Game = game ?? "", RtssRunning = rtss != null && rtss.RtssRunning,
         };
     }
 
-    private static byte[] GzipBytes(byte[] data)
+    internal static byte[] GzipBytes(byte[] data)
     {
         try
         {
@@ -1019,9 +1176,101 @@ public sealed class BridgeServer
         return -1;
     }
 
-    private void HandleClient(TcpClient client)
+    // Starts a stream client on its own background thread so a long-lived stream never takes a thread-pool thread.
+    // Returns true when the stream thread owns the client; false lets the request worker close it.
+    private bool StartSensorsStream(TcpClient client, NetworkStream stream)
     {
-        using NetworkStream stream = client.GetStream();
+        bool accepted;
+        lock (_streamLock)
+        {
+            accepted = _streamClients < MaxStreamClients;
+            if (accepted) _streamClients++;
+        }
+        if (!accepted)
+        {
+            Send(stream, 503, "Service Unavailable", "application/json; charset=utf-8",
+                Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"too many stream clients\"}"), false);
+            return false;
+        }
+        var thread = new Thread(() =>
+        {
+            try { ServeSensorsStream(stream); }
+            catch { }
+            finally
+            {
+                lock (_streamLock) _streamClients--;
+                try { stream.Dispose(); } catch { }
+                try { client.Close(); } catch { }
+            }
+        })
+        { IsBackground = true, Name = "hwm-sse" };
+        try
+        {
+            thread.Start();
+        }
+        catch
+        {
+            lock (_streamLock) _streamClients--;
+            return false;
+        }
+        return true;
+    }
+
+    // Server-Sent Events stream: sends the current snapshot, then each new snapshot as it is built.
+    // Runs on a dedicated background thread.
+    private void ServeSensorsStream(NetworkStream stream)
+    {
+        stream.WriteTimeout = 10000;
+        byte[] head = Encoding.UTF8.GetBytes(
+            "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+            "Cache-Control: no-cache\r\n" +
+            "Connection: close\r\n" +
+            "X-Accel-Buffering: no\r\n\r\n" +
+            "retry: 1000\n\n");
+        stream.Write(head, 0, head.Length);
+        stream.Flush();
+        long lastTs = -1;
+        long lastWrite = Environment.TickCount64;
+        while (_running)
+        {
+            Snapshot next = null;
+            lock (_snapLock)
+            {
+                if (_snap.Ts != lastTs) next = Current();
+                else
+                {
+                    Monitor.Wait(_snapLock, 5000);
+                    if (!_running) break;
+                    if (_snap.Ts != lastTs) next = Current();
+                }
+            }
+            if (next == null)
+            {
+                if (Environment.TickCount64 - lastWrite >= 10000)
+                {
+                    byte[] ping = Encoding.UTF8.GetBytes(": ping\n\n");
+                    stream.Write(ping, 0, ping.Length);
+                    stream.Flush();
+                    lastWrite = Environment.TickCount64;
+                }
+                continue;
+            }
+            byte[] prefix = Encoding.UTF8.GetBytes("id: " + next.Ts.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\ndata: ");
+            stream.Write(prefix, 0, prefix.Length);
+            stream.Write(next.Plain, 0, next.Plain.Length);
+            stream.WriteByte((byte)'\n');
+            stream.WriteByte((byte)'\n');
+            stream.Flush();
+            lastTs = next.Ts;
+            lastWrite = Environment.TickCount64;
+        }
+    }
+
+    // Returns true when a stream thread owns the client and the caller must not close it.
+    private bool HandleClient(TcpClient client)
+    {
+        NetworkStream stream = client.GetStream();
         stream.ReadTimeout = 4000;
         stream.WriteTimeout = 4000;
         byte[] buf = new byte[8192];
@@ -1039,7 +1288,7 @@ public sealed class BridgeServer
             }
         }
         catch { }
-        if (len == 0) return;
+        if (len == 0) return false;
         int headEnd = headerEnd >= 0 ? headerEnd : len;
         string head = Encoding.UTF8.GetString(buf, 0, Math.Min(headEnd, len));
         string[] lines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
@@ -1047,7 +1296,7 @@ public sealed class BridgeServer
         string[] req = first.Split(' ');
         string method = req.Length > 0 ? req[0].ToUpperInvariant() : "";
         string rawPath = req.Length > 1 ? req[1] : "";
-        if (rawPath.Length == 0) return;
+        if (rawPath.Length == 0) return false;
         string path = rawPath, query = "";
         int q = rawPath.IndexOf('?');
         if (q >= 0) { path = rawPath.Substring(0, q); query = rawPath.Substring(q + 1); }
@@ -1087,7 +1336,7 @@ public sealed class BridgeServer
             {
                 Send(stream, 401, "Unauthorized", "application/json; charset=utf-8",
                     Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"access key required\"}"), false);
-                return;
+                return false;
             }
         }
         byte[] body = Array.Empty<byte>();
@@ -1100,7 +1349,7 @@ public sealed class BridgeServer
                 {
                     Send(stream, 413, "Payload Too Large", "application/json; charset=utf-8",
                         Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"too large\"}"), false);
-                    return;
+                    return false;
                 }
                 var ms = new MemoryStream(Math.Min(contentLength, 65536));
                 if (headerEnd >= 0 && len > headerEnd)
@@ -1124,18 +1373,25 @@ public sealed class BridgeServer
 
         switch (method + " " + path)
         {
+            case "GET /api/v1/sensors/stream":
+            case "GET /sensors/stream":
+                return StartSensorsStream(client, stream);
             case "GET /api/v1/sensors":
             case "GET /sensors":
-                if (gzipOk && s.Gzip != null && s.Gzip.Length > 0)
+                if (gzipOk)
                 {
-                    Send(stream, 200, "OK", "application/json; charset=utf-8", s.Gzip, true);
-                    return;
+                    byte[] gz = s.GzipBody();
+                    if (gz != null && gz.Length > 0)
+                    {
+                        Send(stream, 200, "OK", "application/json; charset=utf-8", gz, true);
+                        return false;
+                    }
                 }
                 Send(stream, 200, "OK", "application/json; charset=utf-8", s.Plain, false);
-                return;
+                return false;
             case "GET /status":
                 Send(stream, 200, "OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(StatusTextOf(s)), false);
-                return;
+                return false;
             case "GET /api/v1/games":
                 RtssSample rtss;
                 string game;
@@ -1157,14 +1413,14 @@ public sealed class BridgeServer
                 }
                 gsb.Append("]}");
                 Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(gsb.ToString()), false);
-                return;
+                return false;
             case "GET /api/v1/layout":
                 {
                     string pending;
                     lock (_layoutLock) pending = _layout.PendingPushJson;
                     string bodyOut = string.IsNullOrEmpty(pending) ? "{\"ok\":true,\"push\":null}" : "{\"ok\":true,\"push\":" + pending + "}";
                     Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
-                    return;
+                    return false;
                 }
             case "POST /api/v1/layout":
                 {
@@ -1179,7 +1435,7 @@ public sealed class BridgeServer
                         string bodyOut = "{\"ok\":false,\"error\":\"" + JsonEscape(r.error) + "\"}";
                         Send(stream, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
                     }
-                    return;
+                    return false;
                 }
             case "GET /api/v1/device":
                 {
@@ -1187,7 +1443,7 @@ public sealed class BridgeServer
                     lock (_deviceLock) dev = _deviceJson;
                     string bodyOut = string.IsNullOrEmpty(dev) ? "{\"ok\":true,\"device\":null}" : "{\"ok\":true,\"device\":" + dev + "}";
                     Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
-                    return;
+                    return false;
                 }
             case "POST /api/v1/device":
                 {
@@ -1217,12 +1473,12 @@ public sealed class BridgeServer
                         Send(stream, 400, "Bad Request", "application/json; charset=utf-8",
                             Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"invalid device report\"}"), false);
                     }
-                    return;
+                    return false;
                 }
             case "POST /api/v1/layout/ack":
                 HandleAck(bodyText);
                 Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), false);
-                return;
+                return false;
             case "POST /api/v1/layout/state":
                 {
                     var r = HandleStateUpload(bodyText);
@@ -1232,11 +1488,11 @@ public sealed class BridgeServer
                         string bodyOut = "{\"ok\":false,\"error\":\"" + JsonEscape(r.error) + "\"}";
                         Send(stream, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
                     }
-                    return;
+                    return false;
                 }
             case "GET /api/v1/editor/state":
                 Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(EditorStateJson(query)), false);
-                return;
+                return false;
             case "GET /api/v1/wallpaper":
                 {
                     string wp = _wallpaperPath;
@@ -1253,19 +1509,19 @@ public sealed class BridgeServer
                     {
                         Send(stream, 404, "Not Found", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"no wallpaper\"}"), false);
                     }
-                    return;
+                    return false;
                 }
             case "GET /":
                 if (!string.IsNullOrEmpty(WebUiHtml))
                 {
                     Send(stream, 200, "OK", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(WebUiHtml), false);
-                    return;
+                    return false;
                 }
                 Send(stream, 200, "OK", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(RootTextOf(s)), false);
-                return;
+                return false;
             default:
                 Send(stream, 404, "Not Found", "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"), false);
-                return;
+                return false;
         }
     }
 

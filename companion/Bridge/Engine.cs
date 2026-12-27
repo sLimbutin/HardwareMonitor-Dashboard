@@ -44,6 +44,8 @@ public sealed class NativeSensorEngine
             if (_low.HasPchThermal) _pch = Safe(() => PchThermalSensors.Create(_low));
             if (_low.HasNvidia) _nvidia = Safe(() => NvidiaSensors.Create(_low));
         }
+        // First drive/SMART scan here so the first snapshot already has the storage rows.
+        if (_storage != null) { try { _storage.Scan(); } catch { } }
     }
 
     public bool LowLevelAvailable => _low.Available;
@@ -64,7 +66,6 @@ public sealed class NativeSensorEngine
         if (_system != null) { try { _system.Read(sink, rtss); } catch { } }
         if (_storage != null) { try { _storage.Read(sink); } catch { } }
         if (_gpu != null) { try { _gpu.Read(sink, rtss); } catch { } }
-        if (_raid != null) { try { _raid.Read(sink); } catch { } }
         if (_low.Available)
         {
             if (_cpu != null) { try { _cpu.Read(sink); } catch { } }
@@ -74,9 +75,19 @@ public sealed class NativeSensorEngine
             double packageTemp = _cpu != null ? _cpu.PackageTemp : (_amdLegacyCpu != null ? _amdLegacyCpu.PackageTemp : (_intelCpu != null ? _intelCpu.PackageTemp : 0.0));
             double socVoltage = _cpu != null ? _cpu.SocVoltage : 0.0;
             if (_superIo != null) { try { _superIo.Read(sink, packageTemp, socVoltage); } catch { } }
-            if (_dimm != null) { try { _dimm.Read(sink); } catch { } }
             if (_pch != null) { try { _pch.Read(sink); } catch { } }
             if (_nvidia != null) { try { _nvidia.Read(sink); } catch { } }
+        }
+    }
+
+    // Slow readers that block or sleep (drive/SMART scan, AMD RAID poll, DIMM PMIC). Called from SlowLoop.
+    public void ReadSlow(Sink sink)
+    {
+        if (_storage != null) { try { _storage.Scan(); } catch { } }
+        if (_raid != null) { try { _raid.Read(sink); } catch { } }
+        if (_low.Available)
+        {
+            if (_dimm != null) { try { _dimm.Read(sink); } catch { } }
         }
     }
 }
@@ -133,6 +144,12 @@ public sealed class SensorEngine
         if (!r.RtssRunning) return "FPS: RTSS not running";
         if (!r.Active) return "FPS: waiting for a game";
         return "FPS: " + (long)Math.Round(r.Fps) + " (" + r.App + ")";
+    }
+
+    // Slow readers (drive/SMART scan, DIMM PMIC, AMD RAID) run on the slow refresh thread.
+    public void ReadSlow(Sink sink)
+    {
+        _native.ReadSlow(sink);
     }
 
     /// Reads all sensors. Returns true when the sensor list has entries.

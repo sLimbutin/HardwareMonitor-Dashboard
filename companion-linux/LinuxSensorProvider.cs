@@ -42,6 +42,8 @@ public sealed class LinuxSensorProvider : ISensorProvider
         }
     }
 
+    public void ReadSlow(Sink sink) { }
+
     public RtssSample Rtss() => new();
 
     public string ActiveGame() => "";

@@ -496,7 +496,7 @@ public sealed class LayoutModel
 
     public void Clamp()
     {
-        RefreshMs = Math.Max(RefreshMs, 1000);
+        RefreshMs = Math.Max(RefreshMs, 250);
         ChartMaxPoints = Model.ClampI(ChartMaxPoints, 5, 300);
         ChartTension = Model.ClampF(ChartTension, 0.0, 1.0);
         SettingsFontSize = Model.ClampI(SettingsFontSize, 50, 200);
@@ -1435,7 +1435,7 @@ public static class Model
             Sensors = new(),
         };
         var r = JDoubleOpt(o, "refreshMs");
-        if (r.HasValue && r.Value >= 500.0) c.RefreshMs = (int)r.Value;
+        if (r.HasValue && r.Value >= 250.0) c.RefreshMs = (int)r.Value;
         if (o.TryGetPropertyValue("charts", out var ca) && ca is JsonArray charts)
         {
             foreach (var n in charts) if (n is JsonObject co) c.Charts.Add(ParseChart(co));

@@ -752,7 +752,7 @@ public sealed class SettingsView : UserControl
         {
             Sec s = NewSection("Live updates", null, y);
             var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = p.Card, Margin = new Padding(0) };
-            flow.Controls.Add(FieldBox("Refresh interval (ms)", MkNum(_app.Layout.RefreshMs, 1000, 60000, 250, v => { _app.Layout.RefreshMs = (int)v; _app.Worker.SetRefreshMs(_app.Layout.RefreshMs); _app.MarkEdited(); }, 96)));
+            flow.Controls.Add(FieldBox("Refresh interval (ms)", MkNum(_app.Layout.RefreshMs, 250, 60000, 250, v => { _app.Layout.RefreshMs = (int)v; _app.Worker.SetRefreshMs(_app.Layout.RefreshMs); _app.MarkEdited(); }, 96)));
             flow.Controls.Add(FieldBox("Chart points", MkNum(_app.Layout.ChartMaxPoints, 5, 300, 1, v => { _app.Layout.ChartMaxPoints = (int)v; _app.MarkEdited(); }, 96)));
             int si = 0; double best = 1e9;
             for (int i = 0; i < Model.SMOOTHNESS.Length; i++)
@@ -762,7 +762,7 @@ public sealed class SettingsView : UserControl
             }
             flow.Controls.Add(FieldBox("Chart smoothness", MkCombo(Model.SMOOTHNESS_LABELS, si, i => { _app.Layout.ChartTension = Model.SMOOTHNESS[i]; _app.MarkEdited(); }, 160)));
             s.Stack.Controls.Add(flow);
-            AddPara(s, "Refresh interval is how often the tablet asks the bridge for sensor readings. Chart points is how many samples a chart keeps.", p.Muted, 11f);
+            AddPara(s, "The bridge sends live readings 4 times a second (every 250 ms). Refresh interval (250-60000 ms) is how often the tablet and this PC ask for readings when the live stream is not available. Chart points is how many samples a chart keeps.", p.Muted, 11f);
             FinishSection(s, ref y);
         }
         // 6. Screen & power

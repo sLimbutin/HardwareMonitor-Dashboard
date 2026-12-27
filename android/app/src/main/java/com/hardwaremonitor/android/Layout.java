@@ -196,7 +196,7 @@ final class Layout {
             }
             l.width = Math.max(640, l.width);
             l.height = Math.max(400, l.height);
-            l.refreshMs = Math.max(500, intv(o, "refreshMs", 1000));
+            l.refreshMs = Math.max(250, intv(o, "refreshMs", 1000));
             l.chartMaxPoints = Math.max(5, intv(o, "chartMaxPoints", 60));
             l.chartTension = clampD(dbl(o, "chartTension", 0.8), 0.0, 1.0);
             l.clockTimeFormat = str(o, "clockTimeFormat", "24");

@@ -141,8 +141,8 @@ public sealed class StorageSensors
     }
 
     private readonly Dictionary<uint, PerfState> _perfPrev = new();
-    private List<DriveInfo> _drives = new();
-    private Dictionary<uint, List<VolumeInfo>> _volumes = new();
+    private volatile List<DriveInfo> _drives = new();
+    private volatile Dictionary<uint, List<VolumeInfo>> _volumes = new();
     private double _lastScan = -100.0;
     private double _lastVolumeScan = -100.0;
     private readonly Stopwatch _t0 = Stopwatch.StartNew();
@@ -151,7 +151,8 @@ public sealed class StorageSensors
 
     private double Now() => _t0.Elapsed.TotalSeconds;
 
-    public void Read(Sink sink)
+    // Slow catalog refresh: discovers drives, volumes and S.M.A.R.T. data. Runs on the slow refresh thread.
+    public void Scan()
     {
         try
         {
@@ -166,10 +167,24 @@ public sealed class StorageSensors
                 _lastVolumeScan = now;
                 _volumes = EnumerateVolumes();
             }
-            foreach (DriveInfo d in _drives)
+        }
+        catch
+        {
+            // never throw out of Scan
+        }
+    }
+
+    public void Read(Sink sink)
+    {
+        try
+        {
+            double now = Now();
+            List<DriveInfo> drives = _drives;
+            Dictionary<uint, List<VolumeInfo>> volumes = _volumes;
+            foreach (DriveInfo d in drives)
             {
                 if (string.IsNullOrEmpty(d.Model)) continue;
-                _volumes.TryGetValue(d.Number, out List<VolumeInfo> vols);
+                volumes.TryGetValue(d.Number, out List<VolumeInfo> vols);
                 string letter = "";
                 if (d.BusType != BUS_TYPE_RAID && vols != null && vols.Count > 0) letter = vols[0].Letter;
 

@@ -4,6 +4,7 @@ namespace HardwareMonitor.Bridge;
 public interface ISensorProvider : IDisposable
 {
     bool Read(Sink sink);
+    void ReadSlow(Sink sink);
     string EngineError { get; }
     RtssSample Rtss();
     string ActiveGame();

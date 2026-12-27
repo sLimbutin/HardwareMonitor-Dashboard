@@ -257,8 +257,10 @@ public sealed class DataCache
     }
 
     private readonly Dictionary<string, List<double>> _histories = new();
+    private readonly Dictionary<string, long> _histTick = new();
     private readonly Dictionary<string, TimedSeries> _timed = new();
     private readonly Dictionary<string, List<double>> _spark = new();
+    private readonly Dictionary<string, long> _sparkTick = new();
     private readonly Dictionary<string, double[]> _minmax = new();
     private readonly Dictionary<string, string[]> _minmaxText = new();
     private readonly Dictionary<string, double> _widgetPeak = new();
@@ -271,8 +273,10 @@ public sealed class DataCache
     public void Clear()
     {
         _histories.Clear();
+        _histTick.Clear();
         _timed.Clear();
         _spark.Clear();
+        _sparkTick.Clear();
         _minmax.Clear();
         _minmaxText.Clear();
         _widgetPeak.Clear();
@@ -349,8 +353,14 @@ public sealed class DataCache
                     _histories[key] = list;
                 }
                 int maxPts = Math.Max(layout.ChartMaxPoints, 5);
-                list.Add(numeric);
-                while (list.Count > maxPts) list.RemoveAt(0);
+                // The sensor stream can deliver 4 snapshots per second; keep chart history at ~1 sample per second.
+                long lastSample = _histTick.TryGetValue(key, out long ht) ? ht : 0;
+                if (lastSample == 0 || nowMs - lastSample >= 900 || nowMs < lastSample)
+                {
+                    _histTick[key] = nowMs;
+                    list.Add(numeric);
+                    while (list.Count > maxPts) list.RemoveAt(0);
+                }
             }
         }
         foreach (SensorSpec s in card.Sensors)
@@ -366,8 +376,13 @@ public sealed class DataCache
                     sh = new List<double>();
                     _spark[s.Id] = sh;
                 }
-                sh.Add(numeric);
-                while (sh.Count > 30) sh.RemoveAt(0);
+                long lastSpark = _sparkTick.TryGetValue(s.Id, out long st) ? st : 0;
+                if (lastSpark == 0 || nowMs - lastSpark >= 900 || nowMs < lastSpark)
+                {
+                    _sparkTick[s.Id] = nowMs;
+                    sh.Add(numeric);
+                    while (sh.Count > 30) sh.RemoveAt(0);
+                }
             }
             if (!_minmax.TryGetValue(s.Id, out double[] mm))
             {

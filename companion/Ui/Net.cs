@@ -77,6 +77,20 @@ public sealed class NetWorker
     private Thread _thread;
     private volatile bool _stop;
 
+    // SSE sensor stream (dedicated thread, falls back to polling when the stream is not available).
+    private static readonly HttpClient StreamHttp = CreateStreamHttp();
+    private readonly object _streamLock = new();
+    private Thread _streamThread;
+    private CancellationTokenSource _streamCts;
+    private string _streamHostWanted = "";
+    private bool _streamPaused;
+    private volatile bool _streamStop;
+    private volatile bool _streamActive;
+    private long _streamLastMs;
+    private long _streamQueuedTs;
+    private bool _streamAnnounced;
+    private readonly ConcurrentQueue<(long ts, string json)> _streamQueue = new();
+
     private string _host = "";
     private bool _allowDiscover;
     private int _refreshMs = 4000;
@@ -104,23 +118,55 @@ public sealed class NetWorker
         return new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(4500) };
     }
 
+    private static HttpClient CreateStreamHttp()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromMilliseconds(900),
+            UseProxy = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        };
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
     public void Start(string host, bool allowDiscover, int refreshMs)
     {
         _host = host ?? "";
         _allowDiscover = allowDiscover;
-        _refreshMs = Math.Max(refreshMs, 1000);
+        _refreshMs = Math.Max(refreshMs, 250);
         _nextSensors = _nextState = _nextDiscover = Environment.TickCount64;
         _stop = false;
+        lock (_streamLock) { _streamHostWanted = _host; _streamPaused = false; }
+        _streamStop = false;
         _thread = new Thread(Loop) { IsBackground = true, Name = "hwmon-net" };
         _thread.Start();
+        _streamThread = new Thread(StreamLoop) { IsBackground = true, Name = "hwmon-sse" };
+        _streamThread.Start();
     }
 
     public void Stop()
     {
         _stop = true;
+        StopStreamThread();
         lock (_cmdLock) _cmds.Enqueue(new Cmd { Kind = CmdKind.SetPaused, Paused = true });
         _wake.Set();
         try { _thread?.Join(1500); } catch { }
+    }
+
+    private void CancelStream()
+    {
+        lock (_streamLock)
+        {
+            try { _streamCts?.Cancel(); } catch { }
+        }
+    }
+
+    private void StopStreamThread()
+    {
+        _streamStop = true;
+        lock (_streamLock) { _streamPaused = true; }
+        CancelStream();
+        try { _streamThread?.Join(600); } catch { }
     }
 
     public void SetHost(string host, bool allowDiscover) { Enqueue(new Cmd { Kind = CmdKind.SetHost, Host = host ?? "", AllowDiscover = allowDiscover }); }
@@ -229,6 +275,11 @@ public sealed class NetWorker
             case CmdKind.SetHost:
                 _host = Model.NormalizeAddress(c.Host);
                 _allowDiscover = c.AllowDiscover;
+                lock (_streamLock) { _streamHostWanted = _host; }
+                CancelStream();
+                Interlocked.Exchange(ref _streamQueuedTs, 0);
+                while (_streamQueue.TryDequeue(out _)) { }
+                _streamAnnounced = false;
                 _knownRev = -1;
                 _lastSensorsOk = 0;
                 _connectedPrev = false;
@@ -238,7 +289,7 @@ public sealed class NetWorker
                 Emit(new NetEvent { Kind = NetEventKind.HostChanged, Host = _host });
                 break;
             case CmdKind.SetRefreshMs:
-                _refreshMs = Math.Max(c.RefreshMs, 1000);
+                _refreshMs = Math.Max(c.RefreshMs, 250);
                 break;
             case CmdKind.Push:
                 {
@@ -293,7 +344,9 @@ public sealed class NetWorker
                 break;
             case CmdKind.SetPaused:
                 _paused = c.Paused;
-                if (!_paused) { _nextSensors = now; _nextState = now; }
+                lock (_streamLock) { _streamPaused = c.Paused; }
+                if (c.Paused) CancelStream();
+                else { _nextSensors = now; _nextState = now; }
                 break;
         }
     }
@@ -302,6 +355,8 @@ public sealed class NetWorker
     {
         long now = Environment.TickCount64;
         bool hostEmpty = string.IsNullOrEmpty(_host);
+        bool streamGot = DrainStream(now);
+        bool streamLive = streamGot || (_streamActive && !hostEmpty && now - Interlocked.Read(ref _streamLastMs) < 5000);
         if (now >= _nextSensors)
         {
             if (hostEmpty)
@@ -312,6 +367,11 @@ public sealed class NetWorker
                     SpawnDiscover(1400, 0);
                 }
                 _nextSensors = now + 500;
+            }
+            else if (streamLive)
+            {
+                // The SSE stream is delivering snapshots; HTTP polling is only the fallback.
+                _nextSensors = now + 1000;
             }
             else
             {
@@ -331,7 +391,7 @@ public sealed class NetWorker
                     _lastError = "";
                     snap.Connected = true;
                     Emit(new NetEvent { Kind = NetEventKind.Sensors, Snapshot = snap });
-                    _nextSensors = now + Math.Max(_refreshMs, 1000);
+                    _nextSensors = now + Math.Max(_refreshMs, 250);
                 }
                 catch (Exception ex)
                 {
@@ -358,7 +418,7 @@ public sealed class NetWorker
                         _nextDiscover = now + 3000;
                         SpawnDiscover(1400, 0);
                     }
-                    _nextSensors = now + (wasConnected ? Math.Max(_refreshMs, 1000) : 1000);
+                    _nextSensors = now + (wasConnected ? Math.Max(_refreshMs, 250) : 1000);
                 }
             }
         }
@@ -402,6 +462,133 @@ public sealed class NetWorker
             else if (_allowDiscover && _discovering == 0) wait = Math.Min(wait, Math.Max(15, _nextDiscover - now));
         }
         return (int)Math.Clamp(wait, 15, 2000);
+    }
+
+    // Emits the newest snapshot received from the SSE stream, if any.
+    private bool DrainStream(long now)
+    {
+        bool any = false;
+        (long ts, string json) item = default;
+        while (_streamQueue.TryDequeue(out (long ts, string json) q))
+        {
+            item = q;
+            any = true;
+        }
+        if (!any) return false;
+        try
+        {
+            DashSnapshot snap = DashSnapshot.Parse(item.json, _host, 0);
+            snap.Connected = true;
+            _lastCatalog = snap.Catalog;
+            _lastGame = snap.Game;
+            _lastLang = snap.Lang;
+            _lastWeather = snap.Weather;
+            _lastSensorsOk = now;
+            _connectedPrev = true;
+            _lastError = "";
+            if (!_streamAnnounced)
+            {
+                _streamAnnounced = true;
+                Emit(new NetEvent { Kind = NetEventKind.HostChanged, Host = _host });
+            }
+            Emit(new NetEvent { Kind = NetEventKind.Sensors, Snapshot = snap });
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private void StreamLoop()
+    {
+        while (!_streamStop)
+        {
+            string host;
+            bool paused;
+            lock (_streamLock) { host = _streamHostWanted; paused = _streamPaused; }
+            if (paused || string.IsNullOrEmpty(host))
+            {
+                _streamActive = false;
+                Thread.Sleep(80);
+                continue;
+            }
+            var cts = new CancellationTokenSource();
+            lock (_streamLock) _streamCts = cts;
+            int result; // 0 = dropped, 1 = bridge refused the stream, 2 = cancelled
+            try { result = RunStream(host, cts.Token); }
+            catch { result = cts.IsCancellationRequested ? 2 : 0; }
+            _streamActive = false;
+            _streamAnnounced = false;
+            lock (_streamLock) { if (ReferenceEquals(_streamCts, cts)) _streamCts = null; }
+            try { cts.Dispose(); } catch { }
+            if (_streamStop) break;
+            string wanted;
+            bool pausedNow;
+            lock (_streamLock) { wanted = _streamHostWanted; pausedNow = _streamPaused; }
+            if (result == 2 || wanted != host || pausedNow)
+            {
+                Volatile.Write(ref _nextSensors, Environment.TickCount64);
+                _wake.Set();
+                Thread.Sleep(50);
+                continue;
+            }
+            // Stream dropped: fall back to HTTP polling at once and retry the stream shortly.
+            Volatile.Write(ref _nextSensors, Environment.TickCount64);
+            _wake.Set();
+            Thread.Sleep(result == 1 ? 30000 : 1000);
+        }
+    }
+
+    private int RunStream(string host, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "http://" + host + "/api/v1/sensors/stream");
+        req.Headers.TryAddWithoutValidation("Accept", "text/event-stream");
+        using HttpResponseMessage resp = StreamHttp.Send(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            // Old bridge (404) or too many stream clients (503): keep polling.
+            return ct.IsCancellationRequested ? 2 : 1;
+        }
+        using Stream stream = resp.Content.ReadAsStream(ct);
+        byte[] buf = new byte[8192];
+        var sb = new StringBuilder();
+        long lastIo = Environment.TickCount64;
+        while (!ct.IsCancellationRequested)
+        {
+            int n;
+            try { n = stream.ReadAsync(buf, 0, buf.Length, ct).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { return 2; }
+            catch { return ct.IsCancellationRequested ? 2 : 0; }
+            if (n <= 0) return 2;
+            lastIo = Environment.TickCount64;
+            Volatile.Write(ref _streamLastMs, lastIo);
+            sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+            while (true)
+            {
+                string all = sb.ToString();
+                int nl = all.IndexOf('\n');
+                if (nl < 0) break;
+                string line = all.Substring(0, nl).TrimEnd('\r');
+                sb.Remove(0, nl + 1);
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                string json = line.Substring(5).Trim();
+                if (json.Length == 0) continue;
+                long ts = 0;
+                int ti = json.IndexOf("\"ts\":", StringComparison.Ordinal);
+                if (ti >= 0)
+                {
+                    int p = ti + 5, e = p;
+                    while (e < json.Length && char.IsAsciiDigit(json[e])) e++;
+                    long.TryParse(json.AsSpan(p, e - p), out ts);
+                }
+                if (ts != 0 && ts == Interlocked.Read(ref _streamQueuedTs)) continue;
+                if (ts != 0) Interlocked.Exchange(ref _streamQueuedTs, ts);
+                _streamQueue.Enqueue((ts, json));
+                _streamActive = true;
+                Volatile.Write(ref _streamLastMs, Environment.TickCount64);
+                _wake.Set();
+            }
+            if (Environment.TickCount64 - lastIo > 30000) return 0;
+        }
+        return 2;
     }
 
     private void SpawnDiscover(long timeoutMs, uint req)
