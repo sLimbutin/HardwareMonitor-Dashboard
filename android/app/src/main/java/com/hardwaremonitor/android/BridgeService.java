@@ -238,7 +238,7 @@ final class BridgeService {
                     postLink();
                 } else {
                     try {
-                        postJson(host, "/api/v1/layout/state", saveJson);
+                        postJson(host, "/api/v1/layout/state?source=tablet", saveJson);
                         writeCache(saveJson);
                         lastLayoutRaw = normLayout(saveJson);
                         knownRev = -1;
@@ -622,7 +622,7 @@ final class BridgeService {
             String cached = readCache();
             if (!cached.isEmpty()) {
                 try {
-                    postJson(host, "/api/v1/layout/state", cached);
+                    postJson(host, "/api/v1/layout/state?source=tablet", cached);
                     knownRev = -1;
                 } catch (Exception e) {
                     bootstrapped = false;

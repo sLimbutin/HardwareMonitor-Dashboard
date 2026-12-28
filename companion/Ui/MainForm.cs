@@ -170,6 +170,14 @@ public sealed partial class MainForm : Form
     private string _lastPrevHost = "", _lastPrevSensors = "";
     private bool _tickBusy;
 
+    // Layout undo/redo history
+    private readonly List<string> _undoStack = new();
+    private readonly List<string> _redoStack = new();
+    private string _historyBaseline = "";
+    private int _historySuspended;
+    private bool _historyBusy;
+    private const int HistoryLimit = 80;
+
     private static double Now => Environment.TickCount64 / 1000.0;
 
     public static void DebugLog(string msg)
@@ -293,6 +301,8 @@ public sealed partial class MainForm : Form
         _topBar.SettingsClicked += () => ShowSettings(SettingsTab);
         _topBar.StatusClicked += ShowStatusPopup;
         _topBar.PreviewChanged += pid => { PreviewPid = pid; RefreshUi(); };
+        _topBar.UndoClicked += Undo;
+        _topBar.RedoClicked += Redo;
         Controls.Add(_topBar);
 
         _dash = new DashboardView { Dock = DockStyle.Fill, Visible = false };
@@ -355,6 +365,7 @@ public sealed partial class MainForm : Form
             }
         };
         FormClosing += OnFormClosing;
+        _historyBaseline = Layout.ToJsonString(false);
     }
 
     private static int LoadSavedPort(string bdir)
@@ -630,17 +641,22 @@ public sealed partial class MainForm : Form
     public void OpenSensorPopup(CardSpec card, SensorSpec sensor, BlockHit block)
     {
         if (card == null || sensor == null) return;
-        if (!sensor.HasBlock && block != null) { sensor.SetBlock(block.Fx, block.Fy, block.Fw, block.Fh); Model.ClampBlock(sensor); }
+        _historySuspended++;
         try
         {
-            using var dlg = new SensorPopupForm(this, ShownPalettePid(), card, sensor);
-            dlg.ShowDialog(this);
+            if (!sensor.HasBlock && block != null) { sensor.SetBlock(block.Fx, block.Fy, block.Fw, block.Fh); Model.ClampBlock(sensor); }
+            try
+            {
+                using var dlg = new SensorPopupForm(this, ShownPalettePid(), card, sensor);
+                dlg.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Write("Sensor popup error: " + ex);
+                Toast(Loc.T("Could not open sensor options: ") + ex.Message);
+            }
         }
-        catch (Exception ex)
-        {
-            Diagnostics.Write("Sensor popup error: " + ex);
-            Toast(Loc.T("Could not open sensor options: ") + ex.Message);
-        }
+        finally { _historySuspended--; }
         MarkEdited();
         _dash.Invalidate();
     }
@@ -648,16 +664,21 @@ public sealed partial class MainForm : Form
     public void OpenChartPopup(CardSpec card, ChartSpec chart)
     {
         if (card == null || chart == null) return;
+        _historySuspended++;
         try
         {
-            using var dlg = new ChartPopupForm(this, ShownPalettePid(), card, chart);
-            dlg.ShowDialog(this);
+            try
+            {
+                using var dlg = new ChartPopupForm(this, ShownPalettePid(), card, chart);
+                dlg.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Write("Chart popup error: " + ex);
+                Toast(Loc.T("Could not open chart options: ") + ex.Message);
+            }
         }
-        catch (Exception ex)
-        {
-            Diagnostics.Write("Chart popup error: " + ex);
-            Toast(Loc.T("Could not open chart options: ") + ex.Message);
-        }
+        finally { _historySuspended--; }
         MarkEdited();
         _dash.Invalidate();
     }
@@ -796,11 +817,16 @@ public sealed partial class MainForm : Form
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
 
+    public void OpenProblemReport()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/sLimbutin/HardwareMonitor-Dashboard/issues/new") { UseShellExecute = true }); } catch { }
+    }
+
     // ── Edits, cache, push ───────────────────────────────────────────────────
 
     private string _hostSafe() => HostEffective;
 
-    public void MarkEdited(bool structure = false)
+    public void MarkEdited(bool structure = false, bool recordHistory = true)
     {
         if (_applyingRemote) return;
         Layout.Clamp();
@@ -809,6 +835,14 @@ public sealed partial class MainForm : Form
         double now = Now;
         if (Initialized && Sensors.Connected) PushDue = now + 0.25;
         _cacheDue = now + 0.6;
+        if (recordHistory)
+        {
+            if (_historySuspended == 0 && !_historyBusy) CommitHistorySnapshot();
+        }
+        else if (_historySuspended == 0 && !_historyBusy)
+        {
+            _historyBaseline = Layout.ToJsonString(false);
+        }
         UpdateTopBar();
         if (ViewKind == "dashboard")
         {
@@ -816,6 +850,75 @@ public sealed partial class MainForm : Form
             _dash.Invalidate();
         }
         else if (ViewKind == "card" && _cardEditor != null) _cardEditor.SyncLive();
+    }
+
+    private void CommitHistorySnapshot()
+    {
+        string snap = Layout.ToJsonString(false);
+        if (_historyBaseline.Length == 0) { _historyBaseline = snap; return; }
+        if (snap == _historyBaseline) return;
+        _undoStack.Add(_historyBaseline);
+        if (_undoStack.Count > HistoryLimit) _undoStack.RemoveAt(0);
+        _redoStack.Clear();
+        _historyBaseline = snap;
+    }
+
+    private void ResetEditHistory(bool refresh = true)
+    {
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _historyBaseline = Layout != null ? Layout.ToJsonString(false) : "";
+        if (refresh) UpdateTopBar(true);
+    }
+
+    public void Undo()
+    {
+        if (_historyBusy || _undoStack.Count == 0) return;
+        string cur = Layout.ToJsonString(false);
+        string prev = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+        _redoStack.Add(cur);
+        ApplyHistorySnapshot(prev);
+    }
+
+    public void Redo()
+    {
+        if (_historyBusy || _redoStack.Count == 0) return;
+        string cur = Layout.ToJsonString(false);
+        string next = _redoStack[^1];
+        _redoStack.RemoveAt(_redoStack.Count - 1);
+        _undoStack.Add(cur);
+        ApplyHistorySnapshot(next);
+    }
+
+    private void ApplyHistorySnapshot(string snapshot)
+    {
+        _historyBusy = true;
+        try
+        {
+            LayoutModel restored = LayoutModel.FromJsonText(snapshot);
+            restored.Clamp();
+            Layout = restored;
+            Loc.Apply(Layout.UiLanguage);
+            Text = Loc.T("Hardware Monitor — Companion");
+            if (ViewKind == "card")
+            {
+                List<CardSpec> cards = Layout.CardsOf(ProfileIndexOpt());
+                if (cards == null || !cards.Any(c => c.Id == EditCardId))
+                {
+                    ViewKind = "dashboard";
+                    EditCardId = "";
+                }
+            }
+            RefreshDrafts();
+            if (_dash != null) _dash.ResetPreview();
+            if (Worker != null) Worker.SetRefreshMs(Layout.RefreshMs);
+            RefreshUi(true, true);
+            MarkEdited(false, false);
+        }
+        finally { _historyBusy = false; }
+        _historyBaseline = Layout.ToJsonString(false);
+        UpdateTopBar(true);
     }
 
     public void StructureChanged()
@@ -835,6 +938,48 @@ public sealed partial class MainForm : Form
         catch { }
     }
 
+    public bool RestoreLayoutSnapshot(string id, out string error)
+    {
+        error = "";
+        if (Bridge == null)
+        {
+            error = Loc.T("The built-in bridge is not running on this PC.");
+            return false;
+        }
+        if (!Bridge.RestoreLayoutSnapshot(id, out error)) return false;
+        LayoutModel restored;
+        try { restored = LayoutModel.FromJsonText(Bridge.CurrentLayoutJson()); }
+        catch (Exception ex) { error = ex.Message; return false; }
+        restored.Clamp();
+        if (string.IsNullOrEmpty(restored.BridgeIp)) restored.BridgeIp = Layout.BridgeIp;
+        _applyingRemote = true;
+        try
+        {
+            Layout = restored;
+            Layout.Clamp();
+            Loc.Apply(Layout.UiLanguage);
+            Text = Loc.T("Hardware Monitor — Companion");
+            _lastRemoteFp = Layout.Fingerprint();
+            _deferredRemote = null;
+            SaveCacheNow();
+            RefreshDrafts();
+            if (_dash != null) _dash.ResetPreview();
+            Worker.SetRefreshMs(Layout.RefreshMs);
+        }
+        finally { _applyingRemote = false; }
+        Gen++;
+        Dirty = false;
+        PushDue = -1;
+        AwaitingAck = false;
+        PendingId = "";
+        ResetEditHistory(false);
+        RefreshUi(true, true);
+        UpdateTopBar(true);
+        Diagnostics.Write("Layout snapshot restored: " + id);
+        Toast(Loc.T("Layout snapshot restored"));
+        return true;
+    }
+
     public void ReloadAfterRestore()
     {
         try
@@ -852,8 +997,9 @@ public sealed partial class MainForm : Form
         if (_dash != null) _dash.ResetPreview();
         Worker.SetRefreshMs(Layout.RefreshMs);
         RefreshUi(true, true);
+        ResetEditHistory(false);
+        MarkEdited(false, false);
         UpdateTopBar(true);
-        MarkEdited();
         Diagnostics.Write("Backup restored");
     }
 
@@ -877,6 +1023,8 @@ public sealed partial class MainForm : Form
             if (_dash != null) _dash.ResetPreview();
             Worker.SetRefreshMs(Layout.RefreshMs);
             RefreshUi(true, true);
+            ResetEditHistory(false);
+            UpdateTopBar(true);
         }
         finally { _applyingRemote = false; }
     }
@@ -1032,7 +1180,7 @@ public sealed partial class MainForm : Form
                     LastPushErr = "";
                     _lastRemoteFp = _pushedFp;
                     if (ev.Gen == Gen) { Dirty = false; PushDue = -1; }
-                    else PushDue = now + 0.05;
+                    else if (Dirty) PushDue = now + 0.05;
                 }
                 else
                 {
@@ -1040,7 +1188,7 @@ public sealed partial class MainForm : Form
                     LastPushState = 3;
                     LastPushErr = string.IsNullOrEmpty(ev.Error) ? Loc.T("Bridge refused the layout") : ev.Error;
                     if (Initialized && !wasError) Toast(Loc.T("Could not send layout: ") + LastPushErr);
-                    if (Initialized && Sensors.Connected) PushDue = now + 2.0;
+                    if (Initialized && Sensors.Connected && Dirty) PushDue = now + 2.0;
                     else PushDue = -1;
                 }
                 break;
@@ -1149,6 +1297,7 @@ public sealed partial class MainForm : Form
                             _dash.Invalidate();
                         }
                         RefreshDrafts();
+                        ResetEditHistory(false);
                         UpdateTopBar(true);
                     }
                 }
@@ -1229,7 +1378,7 @@ public sealed partial class MainForm : Form
             {
                 Layout.Width = w;
                 Layout.Height = h;
-                MarkEdited();
+                MarkEdited(false, false);
             }
             if (!A.ScreenshotSize.HasValue && !A.ExitAfterMs.HasValue)
             {
@@ -1465,6 +1614,19 @@ public sealed partial class MainForm : Form
         if (keyData == Keys.F5 && ViewKind == "dashboard")
         {
             Worker.RefreshSensors();
+            return true;
+        }
+        bool ctrl = (keyData & Keys.Control) != 0;
+        bool shift = (keyData & Keys.Shift) != 0;
+        Keys key = keyData & Keys.KeyCode;
+        if (ctrl && key == Keys.Z && !shift)
+        {
+            Undo();
+            return true;
+        }
+        if (ctrl && (key == Keys.Y || (key == Keys.Z && shift)))
+        {
+            Redo();
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);

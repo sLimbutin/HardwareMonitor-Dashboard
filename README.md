@@ -85,6 +85,7 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 - **Start with Windows** – Settings → Connection has a **Start with Windows** switch. It creates or removes a Windows logon task with administrator rights and shows the current status. The task starts the companion in the tray (`--tray`) at sign-in, so the bridge serves the tablet immediately. If Windows refuses to create the task, the app shows the error.
 - **LAN access key** – an optional key in Settings → Connection. When set, LAN devices must send the same key in the `X-Api-Key` header or as `?key=` in the query string. Requests from 127.0.0.1 (this PC) are always allowed. The Android app has an **Access key** field in the connection popup. The key is saved in `access-key.txt` in the bridge data folder. It is sent as plain text over local HTTP, so it blocks casual LAN access but is not encryption.
 - **Diagnostics** – Settings → Connection shows a status report with bridge, sensors, tablet, update and Start with Windows status, plus the last log lines. Copy the report to the clipboard or open the log folder. The log is `companion.log` in the app data folder and rotates at 512 KB.
+- **Beta feedback** – the top of Settings → Connection shows a short What's new in 2.0 panel, a beta note and a Report a problem link. The link opens a new GitHub issue. The copy button copies the diagnostics report, the last 120 lines of `companion.log` and the last 30 lines of `companion.log.old`.
 - **Full backup** – Settings → Import / Export can save and restore one ZIP file with the dashboard layout, wallpaper, hidden sensors, tablet layout, device info, LAN access key and port. A wrong or foreign ZIP is rejected, and restore resets stale known files before writing the backup.
 - **Automatic updates** – the installed Windows companion checks GitHub on startup and from Settings → Connection → Updates. When a newer release exists, it downloads `HardwareMonitorCompanion-Setup.exe`, verifies the SHA-256 checksum, installs it silently and starts the new version. The Android app downloads the new APK and opens the Android installer (allow app installs for Hardware Monitor the first time). The Linux companion checks at startup, downloads the Linux x64 tarball, verifies its size and SHA-256 checksum, replaces its binary and restarts.
 - **App icons** – the companion window, exe, installer, tray icon and Android launcher icon share the monitor-and-pulse icon (adaptive icon on Android 8+).
@@ -116,15 +117,14 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ## Download and install
 
 All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
-Release v2.0.0-beta includes:
+Release v2.0.1-beta includes:
 
 | File | Platform |
 | --- | --- |
-| `HardwareMonitorCompanion-2.0.0-beta-win64.zip` | Windows portable build |
-| `HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz` | Linux x64 build |
-| `HardwareMonitorAndroid-2.0.0-beta.apk` | Android tablet app |
-
-The Windows installer (`HardwareMonitorCompanion-Setup.exe`) is on the stable v1.10.1 release.
+| `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
+| `HardwareMonitorCompanion-2.0.1-beta-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-2.0.1-beta-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-2.0.1-beta.apk` | Android tablet app |
 
 ### Windows
 
@@ -138,9 +138,18 @@ The installer:
 - stops an older sensor app and removes its logon task, so the companion can use port 8765,
 - installs the PawnIO driver when it is missing (needed for CPU, motherboard and DIMM sensors),
 - creates a Start Menu shortcut, an optional desktop shortcut and an optional **Start with Windows** task,
+- before an upgrade, backs up the old program files and the app data folders in `C:\ProgramData\HardwareMonitorCompanion\Backup`,
+- adds a **Restore Hardware Monitor previous version** Start Menu shortcut after an upgrade,
 - adds an uninstall entry to Windows.
 
 There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` as administrator.
+
+**Return to the previous version**
+
+1. Open **Restore Hardware Monitor previous version** in the Start Menu.
+2. Click the **Restore** button and wait for the message that the old version was restored.
+
+This puts the old program files and the layout and settings saved before the upgrade back on the PC. Changes made after the upgrade are lost. You can also run `uninstall.exe /rollback` in the install folder or `HardwareMonitorCompanion-Setup.exe /rollback`.
 
 **Windows requirements**
 
@@ -157,11 +166,11 @@ There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` 
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-2.0.1-beta-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-2.0.1-beta-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -188,7 +197,7 @@ Useful commands:
 
 ### Android tablet
 
-Download `HardwareMonitorAndroid-2.0.0-beta.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
+Download `HardwareMonitorAndroid-2.0.1-beta.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -220,7 +229,7 @@ Linux PC
 | Live sensor stream | `GET /api/v1/sensors/stream` (SSE), `?interval=MS` (250–60000 ms, default 250 ms), up to 8 clients |
 | Fast sensor loop | 250 ms by default (`HWMON_REFRESH_MS`, 250–10000 ms) |
 | Slow sensor loop | 1 s for top processes, drive and S.M.A.R.T. scans, DIMM PMIC, AMD RAID and status text |
-| Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `hidden-sensors.json`, `device.json`, `port.txt`, `access-key.txt`) |
+| Bridge data (Windows) | `%LOCALAPPDATA%\HardwareMonitorBridge` (`tablet-layout.json`, `layout-snapshots\`, `hidden-sensors.json`, `device.json`, `port.txt`, `access-key.txt`) |
 | Bridge data (Linux) | `$XDG_DATA_HOME/HardwareMonitorBridge` or `~/.local/share/HardwareMonitorBridge` |
 | Editor data (Windows) | `%APPDATA%\HardwareMonitorEmulator` (`layout-cache.json`, `wallpaper.jpg`, `companion.log`) |
 | Android app data | App-private storage (`config.json`, `layout-cache.json`, `wallpaper.jpg`) |
@@ -235,7 +244,9 @@ Linux PC
 - `GET /api/v1/layout` – current tablet layout JSON.
 - `POST /api/v1/layout` – push a new tablet layout.
 - `POST /api/v1/layout/ack` – tablet confirms it applied a layout.
-- `POST /api/v1/layout/state` – editor layout state report.
+- `POST /api/v1/layout/state` – editor layout state report. Add `?source=editor` or `?source=tablet` to label the snapshot saved before the layout changes. The bridge keeps the last 10 layouts in `layout-snapshots`.
+- `GET /api/v1/layout/snapshots` – list saved layout snapshots, newest first.
+- `POST /api/v1/layout/snapshots/restore` – restore a snapshot by `id`. The bridge saves the current layout first.
 - `GET /api/v1/editor/state?rev=<n>` – editor state, last reported `device` and wallpaper version.
 - `GET /api/v1/wallpaper` – shared wallpaper JPEG.
 - `GET /api/v1/device` and `POST /api/v1/device` – read or report tablet model, Android version and screen size.
@@ -354,9 +365,9 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 Current release: **v1.10.1** for Windows, Linux and Android.
 
-Beta release: **v2.0.0-beta** on the `beta` branch.
+Beta release: **v2.0.1-beta** on the `beta` branch.
 
-- **v2.0.0-beta** – Beta release on the `beta` branch. Adds a free dashboard canvas on Windows, Android and the Linux web UI: cards use free pixel positions, legacy grid layouts still open, and **Edit layout** lets you drag and resize cards, drag and resize chart and sensor blocks, click a block for its full options, add sensors or charts, duplicate or delete blocks, and edit while Kiosk mode is on. Adds Quick stats, Clock, Distribution, Ranking, Multi-line, Stacked area and Vertical bar chart display types, a compare sensor and compare color for Multi-line and Stacked area charts, warning and critical threshold zones, and a Vertical bar that fills from the bottom to the top. Adds card presets (CPU overview, CPU core usage, Thermals, Fans, Storage & network, Gaming, Process leaderboard and Clock) in Windows Settings and the Linux Layout tab. Adds card position and size in pixels, chart and sensor block positions in the card editor, tablet layout editing with full chart and sensor options, and Lock tablet editing in PC Settings.
+- **v2.0.1-beta** – Beta release on the `beta` branch. Includes a free dashboard canvas on Windows, Linux and Android; drag and resize cards and blocks; new card types, chart zones, compare sensors, card presets and tablet layout editing with a lock; Undo and Redo for layout edits; layout snapshots with one-click restore in Windows Settings → Import / Export and the Linux Layout tab; a Windows installer with upgrade backup and rollback; and the Settings → Connection beta feedback panel with diagnostics and recent logs. The bridge keeps the last 10 layouts from before an editor sync, a tablet sync or a restore.
 - **v1.10.1** – The Refresh interval setting now sets the live sensor update speed: the Windows editor and the Android app open the live stream with interval=MS (250-60000 ms, default 250 ms) and reconnect when the interval changes. The bridge stream sends the newest snapshot at each client interval, clamps values outside 250-60000 ms, and new layouts start at 250 ms. The README describes the stream interval and the change.
 - **v1.10.0** – Live sensor stream: the bridge now pushes sensor snapshots about 4 times a second (every 250 ms) through a new stream endpoint, and the Windows editor, Android app and Linux dashboard use it with automatic polling fallback. Heavy readers (top processes, drive and S.M.A.R.T. scans, DIMM PMIC, AMD RAID) moved to a 1 s slow loop. The refresh interval now accepts 250-60000 ms, and the README describes the stream and the new range.
 - **v1.9.2** – Fixed the VRAM process list on Windows so it shows real per-process GPU memory instead of inflated values.

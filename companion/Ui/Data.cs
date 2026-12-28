@@ -244,6 +244,7 @@ public sealed class WidgetLast
     public string Min = "";
     public string Max = "";
     public string Text = "";
+    public bool HideRange;
 }
 
 public sealed class DataCache
@@ -319,6 +320,7 @@ public sealed class DataCache
                 {
                     Frac = frac, Color = col,
                     Min = Model.FmtRangeNum(range[0]), Max = Model.FmtRangeNum(range[1]), Text = text,
+                    HideRange = Model.IsPercentSensor(val.Unit, ch.Convert),
                 };
             }
             else if (ch.HistoryMinutes > 0)

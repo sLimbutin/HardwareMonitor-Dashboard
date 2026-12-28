@@ -698,6 +698,16 @@ public sealed class CardRenderer
         string minTxt = "0";
         string maxTxt = "";
         bool dim = false;
+        bool hideRange = false;
+        Color color2 = Theme.ParseHex(string.IsNullOrEmpty(ch.Color2) ? "#f472b6" : ch.Color2, Color.FromArgb(244, 114, 182));
+        string text2 = null;
+        bool dim2 = false;
+        if ((isMulti || isStacked) && !string.IsNullOrEmpty(ch.SensorId2))
+        {
+            SensorValue val2 = Snap.GetValue(ch.SensorId2);
+            if (val2 != null) text2 = Model.FormatValue(val2.Value, val2.Unit, ch.Convert, ch.Decimals);
+            else { text2 = "--"; dim2 = true; }
+        }
         string key = DataCache.ChartKey(card, ch);
         WidgetLast wl = Data.Widget(card, ch);
         SensorValue val = Snap.GetValue(ch.SensorId);
@@ -723,7 +733,8 @@ public sealed class CardRenderer
                 frac = Math.Clamp(f, 0.0, 1.0);
                 minTxt = Model.FmtRangeNum(range[0]);
                 maxTxt = Model.FmtRangeNum(range[1]);
-                Data.SetWidget(key, new WidgetLast { Frac = frac, Color = Theme.HexOf(color), Min = minTxt, Max = maxTxt, Text = t });
+                hideRange = Model.IsPercentSensor(val.Unit, ch.Convert);
+                Data.SetWidget(key, new WidgetLast { Frac = frac, Color = Theme.HexOf(color), Min = minTxt, Max = maxTxt, Text = t, HideRange = hideRange });
             }
             text = t;
             alphaF = 1f;
@@ -738,6 +749,7 @@ public sealed class CardRenderer
                 frac = wl.Frac;
                 minTxt = wl.Min;
                 maxTxt = wl.Max;
+                hideRange = wl.HideRange;
                 color = Theme.ParseHex(wl.Color, baseColor);
                 text = isGauge ? (dim ? show : "--") : show;
             }
@@ -755,7 +767,7 @@ public sealed class CardRenderer
             color = Pal.Muted;
             text = Loc.T("No data");
             frac = 0;
-            if (ch.IsWidget() && wl != null) { minTxt = wl.Min; maxTxt = wl.Max; }
+            if (ch.IsWidget() && wl != null) { minTxt = wl.Min; maxTxt = wl.Max; hideRange = wl.HideRange; }
             alphaF = 0.45f;
         }
         var clockParts = isClock ? ThemeExtra.ClockParts(Layout) : default;
@@ -788,12 +800,38 @@ public sealed class CardRenderer
         else
         {
             string cleanVal = DashCanvas.CleanText(text);
-            float vw = MathF.Min(C.VWidth(cleanVal, true, valDp) + 6f, iw);
-            float vdw = MathF.Min(C.VWidth(cleanVal, true, valDp) + 20f, iw);
-            float tw = MathF.Max(iw - vw - 4f, 8f);
-            C.Text(VR(vx0 + ix, vy0 + iy, tw, headerH), "left", title, titleDp, true, titleColor);
-            Color vc = dim ? Theme.Alpha(color, 0.45f) : color;
-            C.Text(VR(vx0 + ix + iw - vdw, vy0 + iy, vdw, headerH), "right", text, valDp, true, vc);
+            if (text2 != null)
+            {
+                string clean2 = DashCanvas.CleanText(text2);
+                float gap = 10f;
+                float dp = valDp;
+                float w1 = C.VWidth(cleanVal, true, dp);
+                float w2 = C.VWidth(clean2, true, dp);
+                float maxW = MathF.Max(iw * 0.62f, 24f);
+                if (w1 + w2 + gap > maxW)
+                {
+                    float sc = MathF.Max(0.6f, (maxW - gap) / MathF.Max(w1 + w2, 1f));
+                    dp = MathF.Max(valDp * sc, 6f);
+                    w1 = C.VWidth(cleanVal, true, dp);
+                    w2 = C.VWidth(clean2, true, dp);
+                }
+                float tw = MathF.Max(iw - w1 - w2 - gap - 4f, 8f);
+                C.Text(VR(vx0 + ix, vy0 + iy, tw, headerH), "left", title, titleDp, true, titleColor);
+                Color vc1 = dim ? Theme.Alpha(color, 0.45f) : color;
+                Color vc2 = dim2 ? Theme.Alpha(color2, 0.45f) : color2;
+                float mainRight = ix + iw - w2 - gap;
+                C.Text(VR(vx0 + mainRight - w1 - 2f, vy0 + iy, w1 + 2f, headerH), "right", cleanVal, dp, true, vc1);
+                C.Text(VR(vx0 + ix + iw - w2 - 2f, vy0 + iy, w2 + 2f, headerH), "right", clean2, dp, true, vc2);
+            }
+            else
+            {
+                float vw = MathF.Min(C.VWidth(cleanVal, true, valDp) + 6f, iw);
+                float vdw = MathF.Min(C.VWidth(cleanVal, true, valDp) + 20f, iw);
+                float tw = MathF.Max(iw - vw - 4f, 8f);
+                C.Text(VR(vx0 + ix, vy0 + iy, tw, headerH), "left", title, titleDp, true, titleColor);
+                Color vc = dim ? Theme.Alpha(color, 0.45f) : color;
+                C.Text(VR(vx0 + ix + iw - vdw, vy0 + iy, vdw, headerH), "right", text, valDp, true, vc);
+            }
         }
         float by = iy + headerH + 2f;
         float bodyH = ih - headerH - 2f;
@@ -805,7 +843,7 @@ public sealed class CardRenderer
         }
         else if (isBar || isVBar)
         {
-            DrawBar(body, frac, color, minTxt, maxTxt, hud, alphaF, isVBar);
+            DrawBar(body, frac, color, minTxt, maxTxt, hud, alphaF, isVBar, !hideRange);
         }
         else if (isStats)
         {
@@ -836,7 +874,6 @@ public sealed class CardRenderer
             if (isMulti || isStacked)
             {
                 List<double> series2 = !string.IsNullOrEmpty(ch.SensorId2) ? Data.LineData2(card, ch, IgnoreHistory) : null;
-                Color color2 = Theme.ParseHex(string.IsNullOrEmpty(ch.Color2) ? "#f472b6" : ch.Color2, Color.FromArgb(244, 114, 182));
                 DrawMultiChart(body, series, series2, color, color2, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF, ch, isStacked);
             }
             else
@@ -1344,7 +1381,7 @@ public sealed class CardRenderer
         C.G.DrawArc(pen, rect, a0Deg, a1Deg - a0Deg);
     }
 
-    private void DrawBar(RectangleF body, double frac, Color color, string minTxt, string maxTxt, bool hud, float alphaF, bool vertical = false)
+    private void DrawBar(RectangleF body, double frac, Color color, string minTxt, string maxTxt, bool hud, float alphaF, bool vertical = false, bool showRange = true)
     {
         float s = S;
         float bw = body.Width / s, bh = body.Height / s;
@@ -1368,7 +1405,7 @@ public sealed class CardRenderer
             }
             float trackX = bx0 + (bw - trackW) / 2f;
             float trackTop = by0 + pad;
-            float trackBottom = by0 + bh - lh - 2f;
+            float trackBottom = showRange ? by0 + bh - lh - 2f : by0 + bh - pad;
             float vTrackH = MathF.Max(trackBottom - trackTop, 2f);
             var vtrack = VR(trackX, trackTop, trackW, vTrackH);
             float vRadius = trackW / 2f;
@@ -1379,16 +1416,19 @@ public sealed class CardRenderer
                 var fr = new RectangleF(vtrack.X, vtrack.Bottom - fh, vtrack.Width, fh);
                 C.FillRound(fr, vRadius * s, Theme.Alpha(color, alphaF));
             }
-            float labelRectY = by0 + bh - lh;
-            C.Text(VR(bx0 + pad + 2f, labelRectY, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
-            C.Text(VR(bx0 + bw - bw * 0.45f - pad - 2f, labelRectY, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+            if (showRange)
+            {
+                float labelRectY = by0 + bh - lh;
+                C.Text(VR(bx0 + pad + 2f, labelRectY, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
+                C.Text(VR(bx0 + bw - bw * 0.45f - pad - 2f, labelRectY, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+            }
             return;
         }
         float trackH, top;
         if (hud)
         {
             trackH = Math.Clamp(bh * 0.24f, 5f, 9f);
-            top = MathF.Max(bh * 0.42f - trackH * 0.5f, 0f);
+            top = showRange ? MathF.Max(bh * 0.42f - trackH * 0.5f, 0f) : MathF.Max((bh - trackH) / 2f, 0f);
         }
         else
         {
@@ -1396,7 +1436,7 @@ public sealed class CardRenderer
             if (th < 22f) th = MathF.Min(bh * 0.6f, 22f);
             if (th > 56f) th = 56f;
             trackH = th;
-            top = MathF.Max(bh * 0.5f - trackH * 0.5f - bh * 0.07f, 0f);
+            top = showRange ? MathF.Max(bh * 0.5f - trackH * 0.5f - bh * 0.07f, 0f) : MathF.Max((bh - trackH) / 2f, 0f);
         }
         float radius = trackH / 2f;
         float bx = bx0, by = by0;
@@ -1408,9 +1448,12 @@ public sealed class CardRenderer
             var fr = new RectangleF(track.X, track.Y, fw, track.Height);
             C.FillRound(fr, radius * s, Theme.Alpha(color, alphaF));
         }
-        float labelY = MathF.Min(bh - 1f, top + trackH + textPx * 1.25f);
-        C.Text(VR(bx + pad + 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
-        C.Text(VR(bx + bw - bw * 0.45f - pad - 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+        if (showRange)
+        {
+            float labelY = MathF.Min(bh - 1f, top + trackH + textPx * 1.25f);
+            C.Text(VR(bx + pad + 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
+            C.Text(VR(bx + bw - bw * 0.45f - pad - 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+        }
     }
 
     private void DrawClockBlock(RectangleF body, string time, string date, Color color, float alphaF)

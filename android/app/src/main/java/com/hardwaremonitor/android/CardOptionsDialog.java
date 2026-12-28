@@ -177,7 +177,7 @@ final class CardOptionsDialog {
         final Spinner fontSp = spinner(act, locArray(FONT_LABELS), indexOf(FONT_KEYS, ch.fontSize));
         final Spinner decSp = spinner(act, DEC_LABELS, Layout.clamp(ch.decimals, 0, 4));
         final Spinner convSp = spinner(act, locArray(CONVERT_LABELS), indexOf(CONVERT_KEYS, ch.convert));
-        final EditText lwEt = edit(act, String.valueOf(Layout.clamp(ch.lineWidth, 1, 6)), "2", true);
+        final EditText lwEt = edit(act, String.valueOf(Layout.clamp(ch.lineWidth, 1, 8)), "2", true);
         final CheckBox fillCb = check(act, Loc.t("Fill area under line"), ch.fill);
         final EditText rminEt = edit(act, Double.isNaN(ch.rangeMin) ? "" : trimNum(ch.rangeMin), Loc.t("Auto"), true);
         final EditText rmaxEt = edit(act, Double.isNaN(ch.rangeMax) ? "" : trimNum(ch.rangeMax), Loc.t("Auto"), true);
@@ -234,7 +234,7 @@ final class CardOptionsDialog {
         addField(act, content, "Font size", fontSp);
         addField(act, content, "Decimals", decSp);
         addField(act, content, "Convert", convSp);
-        addField(act, content, "Line width", lwEt);
+        addField(act, content, "Line width (1–8)", lwEt);
         addField(act, content, null, fillCb);
         LinearLayout rangeRow = new LinearLayout(act);
         rangeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -276,7 +276,7 @@ final class CardOptionsDialog {
                 ch.decimals = pos(decSp, 5);
                 ch.convert = CONVERT_KEYS[pos(convSp, CONVERT_KEYS.length)];
                 double lw = parseNum(lwEt);
-                ch.lineWidth = (int) (Double.isNaN(lw) ? 2 : Math.max(1, Math.min(6, lw)));
+                ch.lineWidth = (int) (Double.isNaN(lw) ? 2 : Math.max(1, Math.min(8, lw)));
                 ch.fill = fillCb.isChecked();
                 ch.rangeMin = parseNum(rminEt);
                 ch.rangeMax = parseNum(rmaxEt);
@@ -294,6 +294,7 @@ final class CardOptionsDialog {
                     String db = text(dynBaseEt).trim();
                     d.baseColor = db.isEmpty() ? ch.color : db;
                     d.colorSensorId = pickedColor[0];
+                    d.colorSensorSource = ch.dyn == null ? "hwinfo" : ch.dyn.colorSensorSource;
                     d.colorSensorConvert = CONVERT_KEYS[pos(dynConvSp, CONVERT_KEYS.length)];
                     for (EditText[] pair : dynThrRows) {
                         double v = parseNum(pair[0]);
@@ -565,16 +566,13 @@ final class CardOptionsDialog {
 
     private static String pctText(double frac) {
         double pct = Math.max(0.0, Math.min(100.0, frac * 100.0));
-        return trimNum(Math.round(pct * 10.0) / 10.0);
+        return trimNum(Math.round(pct * 100.0) / 100.0);
     }
 
     private static String trimNum(double v) {
         if (Double.isNaN(v) || Double.isInfinite(v)) return "";
         if (v == Math.rint(v)) return String.valueOf((long) v);
-        String s = String.format(Locale.US, "%.4f", v);
-        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
-        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
-        return s;
+        return java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
     }
 
     private static double[] blockOr(double x, double y, double w, double h, double dx, double dy, double dw, double dh) {

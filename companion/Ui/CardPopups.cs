@@ -386,6 +386,12 @@ public sealed class SensorPopupForm : BlockPopupForm
     {
         int idx = Card.Sensors.IndexOf(_sensor);
         SensorSpec copy = Clone(_sensor);
+        copy.Label = (string.IsNullOrEmpty(copy.Label) ? "Sensor" : copy.Label) + " copy";
+        if (copy.HasBlock)
+        {
+            copy.SetBlock(copy.BlockX + 0.03, copy.BlockY + 0.03, copy.BlockW, copy.BlockH);
+            Model.ClampBlock(copy);
+        }
         if (idx >= 0) Card.Sensors.Insert(idx + 1, copy); else Card.Sensors.Add(copy);
         Changed();
         Close();
@@ -447,7 +453,7 @@ public sealed class ChartPopupForm : BlockPopupForm
             int ci = Array.IndexOf(Model.CONVERTS, ch.Convert);
             if (ci < 0) ci = 0;
             AddRow("Convert", MkCombo(Model.CONVERT_LABELS, ci, i => { ch.Convert = Model.CONVERTS[i]; Changed(); }, 240));
-            AddRow("Line width (1–6)", MkNum(ch.LineWidth, 1, 6, 1, v => { ch.LineWidth = (int)v; Changed(); }, 110));
+            AddRow("Line width (1–8)", MkNum(ch.LineWidth, 1, 8, 1, v => { ch.LineWidth = (int)v; Changed(); }, 110));
             AddFlow(MkToggle("Fill area under line", ch.Fill, v => { ch.Fill = v; Changed(); }));
 
             var range = new FlowLayoutPanel
@@ -579,6 +585,12 @@ public sealed class ChartPopupForm : BlockPopupForm
     {
         int idx = Card.Charts.IndexOf(_chart);
         ChartSpec copy = Clone(_chart);
+        copy.Title = (string.IsNullOrEmpty(copy.Title) ? "Chart" : copy.Title) + " copy";
+        if (copy.HasBlock)
+        {
+            copy.SetBlock(copy.BlockX + 0.03, copy.BlockY + 0.03, copy.BlockW, copy.BlockH);
+            Model.ClampBlock(copy);
+        }
         if (idx >= 0) Card.Charts.Insert(idx + 1, copy); else Card.Charts.Add(copy);
         Changed();
         Close();

@@ -29,6 +29,8 @@ final class DashboardView extends View {
         void onEditSensor(Layout.Card card, Layout.SensorSpec sensor);
         void onEditChart(Layout.Card card, Layout.Chart chart);
         void onLayoutEdited();
+        void onUndo();
+        void onRedo();
     }
 
     static final int PILL_SEARCHING = 0;
@@ -91,9 +93,13 @@ final class DashboardView extends View {
     private final List<CardHit> cardHits = new ArrayList<>();
     private final List<Layout.Card> legacyCardsBuf = new ArrayList<>();
     private final RectF editToggleRect = new RectF();
+    private final RectF undoRect = new RectF();
+    private final RectF redoRect = new RectF();
+    private boolean canUndo = false, canRedo = false;
     private Layout pendingLayout = null;
     private static final int PEND_NONE = 0, PEND_TOGGLE = 1, PEND_ADD = 2, PEND_CARD_MOVE = 3, PEND_CARD_RESIZE = 4,
-            PEND_BLOCK_MOVE = 5, PEND_BLOCK_RESIZE = 6, PEND_SENSOR_TAP = 7, PEND_CHART_TAP = 8, PEND_ADD_CHART = 9;
+            PEND_BLOCK_MOVE = 5, PEND_BLOCK_RESIZE = 6, PEND_SENSOR_TAP = 7, PEND_CHART_TAP = 8, PEND_ADD_CHART = 9,
+            PEND_UNDO = 10, PEND_REDO = 11;
     private int pendKind = PEND_NONE;
     private Layout.Card pendCard;
     private Layout.Chart pendChart;
@@ -173,11 +179,20 @@ final class DashboardView extends View {
         applyIncomingLayout(l);
     }
 
+    void setHistoryState(boolean undoAvailable, boolean redoAvailable) {
+        if (canUndo == undoAvailable && canRedo == redoAvailable) return;
+        canUndo = undoAvailable;
+        canRedo = redoAvailable;
+        invalidate();
+    }
+
     private void applyIncomingLayout(Layout l) {
         this.layout = l;
         if (l.tabletEditLocked) {
             editMode = false;
             editToggleRect.setEmpty();
+            undoRect.setEmpty();
+            redoRect.setEmpty();
             pendKind = PEND_NONE;
             pendCard = null;
             pendChart = null;
@@ -1351,6 +1366,8 @@ final class DashboardView extends View {
     private void drawEditToggle(Canvas canvas, Pal pal, float vw) {
         if (layout.tabletEditLocked) {
             editToggleRect.setEmpty();
+            undoRect.setEmpty();
+            redoRect.setEmpty();
             String note = Loc.t("Locked from PC");
             float nts = 12.5f * (float) Math.max(1.0, pal.fontScale * 0.9);
             float nw = textW(note, true, nts) + 26f;
@@ -1374,6 +1391,28 @@ final class DashboardView extends View {
         fillRound(canvas, x, y, x + w, y + h, h / 2f, bg);
         strokeRound(canvas, x, y, x + w, y + h, h / 2f, Layout.alpha(pal.accent, 0.85), 1.25f);
         drawText(canvas, label, x, y, x + w, y + h, ts, fg, true, Paint.Align.CENTER, false);
+        if (!editMode) {
+            undoRect.setEmpty();
+            redoRect.setEmpty();
+            return;
+        }
+        float hs = 15f * (float) Math.max(1.0, pal.fontScale * 0.9);
+        String ul = Loc.t("Undo"), rl = Loc.t("Redo");
+        float ubw = Math.max(78f, Math.max(textW(ul, true, hs), textW(rl, true, hs)) + 30f);
+        float redoX = x - 8f - ubw;
+        float undoX = redoX - 6f - ubw;
+        undoRect.set(undoX, y, undoX + ubw, y + h);
+        redoRect.set(redoX, y, redoX + ubw, y + h);
+        drawHistoryBtn(canvas, pal, undoRect, ul, canUndo, hs);
+        drawHistoryBtn(canvas, pal, redoRect, rl, canRedo, hs);
+    }
+
+    private void drawHistoryBtn(Canvas canvas, Pal pal, RectF r, String label, boolean enabled, float ts) {
+        int bg = enabled ? Layout.alpha(Layout.mix(pal.card, pal.accent, 0.35), 0.95) : Layout.alpha(pal.card, 0.78);
+        int fg = enabled ? pal.text : Layout.alpha(pal.muted, 0.55);
+        fillRound(canvas, r.left, r.top, r.right, r.bottom, r.height() / 2f, bg);
+        strokeRound(canvas, r.left, r.top, r.right, r.bottom, r.height() / 2f, Layout.alpha(pal.accent, enabled ? 0.85 : 0.28), 1.25f);
+        drawText(canvas, label, r.left, r.top, r.right, r.bottom, ts, fg, true, Paint.Align.CENTER, false);
     }
 
     private CardHit findCardHit(Layout.Card card) {
@@ -1391,13 +1430,16 @@ final class DashboardView extends View {
     }
 
     /** Fixes legacy grid card positions into pixel rects so cards can move freely. */
+    private static double round1(double v) { return Math.round(v * 10.0) / 10.0; }
+    private static double round4(double v) { return Math.round(v * 10000.0) / 10000.0; }
+
     private void materializeCards() {
         Layout.Profile prof = layout.matchProfile(snapshot.game);
         List<Layout.Card> all = layout.cardsFor(prof);
         for (Layout.Card c : all) {
             if (!pageId.equals(c.pageId) || c.hasRect()) continue;
             CardHit h = findCardHit(c);
-            if (h != null) c.setRect(h.rect.left, h.rect.top, h.rect.width(), h.rect.height());
+            if (h != null) c.setRect(round1(h.rect.left), round1(h.rect.top), round1(h.rect.width()), round1(h.rect.height()));
         }
     }
 
@@ -1408,11 +1450,11 @@ final class DashboardView extends View {
         if (cw < 2f || chh < 2f) return;
         for (BlockHit b : hit.blocks) {
             if (b.isChart && b.chart != null && !b.chart.hasBlock()) {
-                b.chart.setBlock((b.rect.left - hit.content.left) / cw, (b.rect.top - hit.content.top) / chh,
-                        b.rect.width() / cw, b.rect.height() / chh);
+                b.chart.setBlock(round4((b.rect.left - hit.content.left) / cw), round4((b.rect.top - hit.content.top) / chh),
+                        round4(b.rect.width() / cw), round4(b.rect.height() / chh));
             } else if (!b.isChart && b.sensor != null && !b.linked && !b.sensor.hasBlock()) {
-                b.sensor.setBlock((b.rect.left - hit.content.left) / cw, (b.rect.top - hit.content.top) / chh,
-                        b.rect.width() / cw, b.rect.height() / chh);
+                b.sensor.setBlock(round4((b.rect.left - hit.content.left) / cw), round4((b.rect.top - hit.content.top) / chh),
+                        round4(b.rect.width() / cw), round4(b.rect.height() / chh));
             }
         }
     }
@@ -1448,8 +1490,8 @@ final class DashboardView extends View {
     }
 
     private void rescaleBlocksY(Layout.Card card, double k) {
-        for (Layout.Chart c : card.charts) if (c.hasBlock()) { c.blockY /= k; c.blockH /= k; }
-        for (Layout.SensorSpec s : card.sensors) if (!isLinkedSensor(card, s) && s.hasBlock()) { s.blockY /= k; s.blockH /= k; }
+        for (Layout.Chart c : card.charts) if (c.hasBlock()) { c.blockY /= k; c.blockH /= k; Layout.clampBlock(c); }
+        for (Layout.SensorSpec s : card.sensors) if (!isLinkedSensor(card, s) && s.hasBlock()) { s.blockY /= k; s.blockH /= k; Layout.clampBlock(s); }
     }
 
     /** Finds a free spot for a new block. If the card is full, grows the card and rescales
@@ -1479,9 +1521,9 @@ final class DashboardView extends View {
         if (hit != null) {
             double grown = hit.rect.height() + (k - 1.0) * contentH;
             double newH = Math.max(hit.rect.height(), Math.min(grown, Math.max(100.0, limitH)));
-            card.setRect(hit.rect.left, hit.rect.top, hit.rect.width(), newH);
+            card.setRect(round1(hit.rect.left), round1(hit.rect.top), round1(hit.rect.width()), round1(newH));
         }
-        return new double[]{0.02, 1.0 - h, w, h};
+        return new double[]{0.02, round4(1.0 - h), w, h};
     }
 
     private void startDrag() {
@@ -1532,22 +1574,22 @@ final class DashboardView extends View {
             if (dragCard == null) return;
             float nx = clampF(dragOrigX + dx, 0f, Math.max(0f, lw - dragOrigW));
             float ny = clampF(dragOrigY + dy, 0f, Math.max(0f, lh - dragOrigH));
-            dragCard.setRect(nx, ny, dragOrigW, dragOrigH);
+            dragCard.setRect(round1(nx), round1(ny), round1(dragOrigW), round1(dragOrigH));
         } else if (dragKind == PEND_CARD_RESIZE) {
             if (dragCard == null) return;
             float nw = clampF(dragOrigW + dx, 160f, Math.max(160f, lw - dragOrigX));
             float nh = clampF(dragOrigH + dy, 100f, Math.max(100f, lh - dragOrigY));
-            dragCard.setRect(dragOrigX, dragOrigY, nw, nh);
+            dragCard.setRect(round1(dragOrigX), round1(dragOrigY), round1(nw), round1(nh));
         } else if (dragKind == PEND_BLOCK_MOVE) {
             float nx = clampF(dragOrigX + dx / dragContentW, 0f, Math.max(0f, 1f - dragOrigW));
             float ny = clampF(dragOrigY + dy / dragContentH, 0f, Math.max(0f, 1f - dragOrigH));
-            if (dragChart != null) dragChart.setBlock(nx, ny, dragOrigW, dragOrigH);
-            else if (dragSensor != null) dragSensor.setBlock(nx, ny, dragOrigW, dragOrigH);
+            if (dragChart != null) dragChart.setBlock(round4(nx), round4(ny), round4(dragOrigW), round4(dragOrigH));
+            else if (dragSensor != null) dragSensor.setBlock(round4(nx), round4(ny), round4(dragOrigW), round4(dragOrigH));
         } else if (dragKind == PEND_BLOCK_RESIZE) {
             float nw = clampF(dragOrigW + dx / dragContentW, 0.06f, Math.max(0.06f, 1f - dragOrigX));
             float nh = clampF(dragOrigH + dy / dragContentH, 0.06f, Math.max(0.06f, 1f - dragOrigY));
-            if (dragChart != null) dragChart.setBlock(dragOrigX, dragOrigY, nw, nh);
-            else if (dragSensor != null) dragSensor.setBlock(dragOrigX, dragOrigY, nw, nh);
+            if (dragChart != null) dragChart.setBlock(round4(dragOrigX), round4(dragOrigY), round4(nw), round4(nh));
+            else if (dragSensor != null) dragSensor.setBlock(round4(dragOrigX), round4(dragOrigY), round4(nw), round4(nh));
         }
     }
 
@@ -1593,6 +1635,15 @@ final class DashboardView extends View {
         double rangeMin = 0, rangeMax = 100;
         String minTxt = "0", maxTxt = "100";
         double numeric = 0;
+        boolean hideRange = false;
+        int color2 = Layout.color(ch.color2 == null || ch.color2.isEmpty() ? "#f472b6" : ch.color2, 0xFFF472B6);
+        String text2 = null;
+        boolean dim2 = false;
+        if ((multiline || stacked) && ch.sensorId2 != null && !ch.sensorId2.isEmpty()) {
+            SensorVal val2 = snapshot.get(ch.sensorId2);
+            if (val2 != null) text2 = Layout.formatValue(val2.value, val2.unit, ch.convert, ch.decimals);
+            else { text2 = "--"; dim2 = true; }
+        }
         DashboardData.WidgetState ws = data.widget(card.id, ch.id);
 
         if (val != null) {
@@ -1609,6 +1660,7 @@ final class DashboardView extends View {
                 rangeMin = range[0];
                 rangeMax = range[1];
                 frac = Layout.clampD((numeric - rangeMin) / (rangeMax - rangeMin), 0.0, 1.0);
+                hideRange = Layout.isPercentSensor(val.unit, ch.convert);
             }
         } else {
             alpha = 0.45;
@@ -1618,6 +1670,7 @@ final class DashboardView extends View {
             if (ch.isWidget() && ws != null && ws.valid) {
                 rangeMin = ws.min;
                 rangeMax = ws.max;
+                hideRange = ws.hideRange;
             }
         }
         String clockTime = null, clockDate = null;
@@ -1663,13 +1716,36 @@ final class DashboardView extends View {
         float headerH = Math.max(rowH(true, titleSize), rowH(true, valSize)) + 2f;
 
         if (!gauge) {
-            float vwT = textW(text, true, valSize);
-            float plainW = Math.min(iw, vwT + 6f);
-            float valW = Math.min(iw, vwT + 20f);
-            float titleW = Math.max(8f, iw - plainW - 4f);
-            drawText(canvas, title, ix, iy, ix + titleW, iy + headerH, titleSize, titleColor, true, Paint.Align.LEFT, true);
-            drawText(canvas, text, ix + iw - valW, iy, ix + iw, iy + headerH, valSize,
-                    dim ? Layout.alpha(color, 0.45) : color, true, Paint.Align.RIGHT, true);
+            if (text2 != null) {
+                String clean1 = Layout.cleanText(text);
+                String clean2 = Layout.cleanText(text2);
+                float gap = 10f;
+                float valueSize = valSize;
+                float w1 = textW(clean1, true, valueSize);
+                float w2 = textW(clean2, true, valueSize);
+                float maxW = Math.max(iw * 0.62f, 24f);
+                if (w1 + w2 + gap > maxW) {
+                    float sc = Math.max(0.6f, (maxW - gap) / Math.max(w1 + w2, 1f));
+                    valueSize = Math.max(valDp * sc * f, 6f);
+                    w1 = textW(clean1, true, valueSize);
+                    w2 = textW(clean2, true, valueSize);
+                }
+                float titleW = Math.max(iw - w1 - w2 - gap - 4f, 8f);
+                drawText(canvas, title, ix, iy, ix + titleW, iy + headerH, titleSize, titleColor, true, Paint.Align.LEFT, true);
+                int vc1 = dim ? Layout.alpha(color, 0.45) : color;
+                int vc2 = dim2 ? Layout.alpha(color2, 0.45) : color2;
+                float mainRight = ix + iw - w2 - gap;
+                drawText(canvas, clean1, mainRight - w1 - 2f, iy, mainRight, iy + headerH, valueSize, vc1, true, Paint.Align.RIGHT, true);
+                drawText(canvas, clean2, ix + iw - w2 - 2f, iy, ix + iw, iy + headerH, valueSize, vc2, true, Paint.Align.RIGHT, true);
+            } else {
+                float vwT = textW(text, true, valSize);
+                float plainW = Math.min(iw, vwT + 6f);
+                float valW = Math.min(iw, vwT + 20f);
+                float titleW = Math.max(8f, iw - plainW - 4f);
+                drawText(canvas, title, ix, iy, ix + titleW, iy + headerH, titleSize, titleColor, true, Paint.Align.LEFT, true);
+                drawText(canvas, text, ix + iw - valW, iy, ix + iw, iy + headerH, valSize,
+                        dim ? Layout.alpha(color, 0.45) : color, true, Paint.Align.RIGHT, true);
+            }
         } else {
             drawText(canvas, title, ix, iy, ix + iw, iy + headerH, titleSize, titleColor, true, Paint.Align.LEFT, true);
         }
@@ -1680,7 +1756,7 @@ final class DashboardView extends View {
         if (gauge) {
             drawGauge(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, text, color, alpha, dim);
         } else if (bar || vbar) {
-            drawBar(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, color, alpha, vbar);
+            drawBar(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, color, alpha, vbar, !hideRange);
         } else if (stats) {
             drawStats(canvas, pal, ix, by, iw, bh, data.lineData(card.id, ch), val == null ? "" : val.unit, ch, color, alpha);
         } else if (clock) {
@@ -1698,7 +1774,6 @@ final class DashboardView extends View {
             List<Double> series = data.lineData(card.id, ch);
             if (multiline || stacked) {
                 List<Double> series2 = ch.sensorId2 != null && !ch.sensorId2.isEmpty() ? data.lineData2(card.id, ch) : null;
-                int color2 = Layout.color(ch.color2 == null || ch.color2.isEmpty() ? "#f472b6" : ch.color2, 0xFFF472B6);
                 drawCompareChart(canvas, pal, ix, by, ix + iw, by + bh, series, series2, color, color2, ch.fill,
                         ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha, ch, stacked);
             } else {
@@ -1946,7 +2021,7 @@ final class DashboardView extends View {
     }
 
     private void drawBar(Canvas canvas, Pal pal, float l, float t, float w, float h, double frac,
-                         String minTxt, String maxTxt, int color, double alpha, boolean vertical) {
+                         String minTxt, String maxTxt, int color, double alpha, boolean vertical, boolean showRange) {
         float f = (float) pal.fontScale;
         float labDp = Math.max(7.5f, 9f * f);
         float labH = rowH(false, labDp);
@@ -1954,7 +2029,7 @@ final class DashboardView extends View {
             if (w <= 4f || h <= 4f) return;
             float trackW = Math.min(14f * f, Math.max(7f, w - 6f));
             float top = t + 3f;
-            float bottom = t + h - labH - 4f;
+            float bottom = showRange ? t + h - labH - 4f : t + h - 3f;
             float trackH = Math.max(2f, bottom - top);
             float left = l + (w - trackW) / 2f;
             fillRound(canvas, left, top, left + trackW, top + trackH, trackW / 2f, Layout.alpha(pal.muted, 0.16 * alpha));
@@ -1964,13 +2039,15 @@ final class DashboardView extends View {
                 float y0 = top + trackH - fh;
                 fillRound(canvas, left, y0, left + trackW, top + trackH, trackW / 2f, Layout.alpha(color, alpha));
             }
-            float ly = t + h - labH;
-            drawText(canvas, minTxt, l + 3f, ly, l + w / 2f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
-            drawText(canvas, maxTxt, l + w / 2f, ly, l + w - 3f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.RIGHT, false);
+            if (showRange) {
+                float ly = t + h - labH;
+                drawText(canvas, minTxt, l + 3f, ly, l + w / 2f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
+                drawText(canvas, maxTxt, l + w / 2f, ly, l + w - 3f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.RIGHT, false);
+            }
             return;
         }
-        float trackH = Math.min(14f * f, Math.max(7f, h - labH - 7f));
-        float top = t + Math.max(0f, (h - trackH - 6f - labH) / 2f);
+        float trackH = Math.min(14f * f, Math.max(7f, showRange ? h - labH - 7f : h - 4f));
+        float top = showRange ? t + Math.max(0f, (h - trackH - 6f - labH) / 2f) : t + Math.max(0f, (h - trackH) / 2f);
         float left = l + 3f, right = l + w - 3f;
         if (right <= left) return;
         fillRound(canvas, left, top, right, top + trackH, trackH / 2f, Layout.alpha(pal.muted, 0.16 * alpha));
@@ -1979,9 +2056,11 @@ final class DashboardView extends View {
             float rr = Math.min(right, left + Math.max(fw, trackH));
             fillRound(canvas, left, top, rr, top + trackH, trackH / 2f, Layout.alpha(color, alpha));
         }
-        float ly = top + trackH + 6f;
-        drawText(canvas, minTxt, left, ly, (left + right) / 2f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
-        drawText(canvas, maxTxt, (left + right) / 2f, ly, right, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.RIGHT, false);
+        if (showRange) {
+            float ly = top + trackH + 6f;
+            drawText(canvas, minTxt, left, ly, (left + right) / 2f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
+            drawText(canvas, maxTxt, (left + right) / 2f, ly, right, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.RIGHT, false);
+        }
     }
 
     private void drawLineChart(Canvas canvas, Pal pal, float l, float t, float r, float b, List<Double> data,
@@ -2486,7 +2565,11 @@ final class DashboardView extends View {
             pendKind = PEND_NONE; pendCard = null; pendChart = null; pendSensor = null; pendLinked = false;
             boolean pillHit = pillHitRect.contains(x, y);
             if (scale > 0f && !pillHit) {
-                if (editToggleRect.contains(vx, vy)) {
+                if (editMode && !layout.tabletEditLocked && undoRect.contains(vx, vy)) {
+                    pendKind = PEND_UNDO;
+                } else if (editMode && !layout.tabletEditLocked && redoRect.contains(vx, vy)) {
+                    pendKind = PEND_REDO;
+                } else if (editToggleRect.contains(vx, vy)) {
                     pendKind = PEND_TOGGLE;
                 } else if (editMode && !virtualUiHit(vx, vy)) {
                     for (int i = cardHits.size() - 1; i >= 0 && pendKind == PEND_NONE; i--) {
@@ -2558,6 +2641,16 @@ final class DashboardView extends View {
             Layout.SensorSpec pSensor = pendSensor;
             pendKind = PEND_NONE; pendCard = null; pendChart = null; pendSensor = null; pendLinked = false;
             if (action == MotionEvent.ACTION_CANCEL) return true;
+            if (kind == PEND_UNDO) {
+                if (listener != null) listener.onUndo();
+                invalidate();
+                return true;
+            }
+            if (kind == PEND_REDO) {
+                if (listener != null) listener.onRedo();
+                invalidate();
+                return true;
+            }
             if (kind == PEND_TOGGLE) {
                 if (!layout.tabletEditLocked) editMode = !editMode;
                 invalidate();

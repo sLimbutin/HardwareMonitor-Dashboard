@@ -15,13 +15,16 @@ public sealed class TopBar : Control
     public string SensorText = "";
     public List<(string label, string pid)> PreviewOptions = new();
     public string PreviewPid = "auto";
+    public bool CanUndo, CanRedo;
 
     public event Action DashboardClicked;
     public event Action SettingsClicked;
     public event Action StatusClicked;
     public event Action<string> PreviewChanged;
+    public event Action UndoClicked;
+    public event Action RedoClicked;
 
-    private RectangleF _rDash, _rSettings, _rSync, _rPreview;
+    private RectangleF _rDash, _rSettings, _rUndo, _rRedo, _rSync, _rPreview;
     private bool _hoverSync;
 
     public TopBar()
@@ -131,14 +134,18 @@ public sealed class TopBar : Control
         DrawBtn(g, _rDash, Loc.T("Dashboard"), ViewKind == "dashboard");
         _rSettings = new RectangleF(bx + 94, cy - 16, 86, 32);
         DrawBtn(g, _rSettings, Loc.T("Settings"), ViewKind == "settings");
-        float leftEnd = _rSettings.Right;
+        _rUndo = new RectangleF(_rSettings.Right + 8, cy - 16, 72, 32);
+        DrawBtn(g, _rUndo, Loc.T("Undo"), false, CanUndo);
+        _rRedo = new RectangleF(_rUndo.Right + 6, cy - 16, 72, 32);
+        DrawBtn(g, _rRedo, Loc.T("Redo"), false, CanRedo);
+        float leftEnd = _rRedo.Right;
         if (ViewKind == "card" && !compact)
         {
             using Font cf = F(true, 12f);
             string title = Loc.T("Card Editor");
             float cw = Math.Min(Tw(g, title, cf), 140f);
-            TextFit(g, new RectangleF(_rSettings.Right + 12, 0, cw, Height), "left", title, cf, Pal.Accent);
-            leftEnd = _rSettings.Right + 12 + cw;
+            TextFit(g, new RectangleF(_rRedo.Right + 12, 0, cw, Height), "left", title, cf, Pal.Accent);
+            leftEnd = _rRedo.Right + 12 + cw;
         }
 
         // Right cluster (preview, sensors, host, sync status). Drop low-priority chips in a narrow window.
@@ -203,7 +210,7 @@ public sealed class TopBar : Control
         }
     }
 
-    private void DrawBtn(Graphics g, RectangleF r, string label, bool active)
+    private void DrawBtn(Graphics g, RectangleF r, string label, bool active, bool enabled = true)
     {
         if (active)
         {
@@ -212,11 +219,11 @@ public sealed class TopBar : Control
         }
         else
         {
-            FillRound(g, r, Pal.ButtonRadius(), Theme.Mix(Pal.Card, Pal.Text, 0.055f));
-            StrokeRound(g, r, Pal.ButtonRadius(), Theme.Mix(Pal.Card, Pal.Text, 0.10f), 1f);
+            FillRound(g, r, Pal.ButtonRadius(), Theme.Mix(Pal.Card, Pal.Text, enabled ? 0.055f : 0.025f));
+            StrokeRound(g, r, Pal.ButtonRadius(), Theme.Mix(Pal.Card, Pal.Text, enabled ? 0.10f : 0.05f), 1f);
         }
         using Font f = F(true, 12.5f);
-        Text(g, r, "center", label, f, Pal.Text);
+        Text(g, r, "center", label, f, enabled ? Pal.Text : Theme.Mix(Pal.Muted, Pal.Card, 0.35f));
     }
 
     private bool Hit(RectangleF r, Point p) => !r.IsEmpty && r.Contains(p);
@@ -224,7 +231,8 @@ public sealed class TopBar : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        bool over = Hit(_rDash, e.Location) || Hit(_rSettings, e.Location) || Hit(_rSync, e.Location) || Hit(_rPreview, e.Location);
+        bool over = Hit(_rDash, e.Location) || Hit(_rSettings, e.Location) || Hit(_rSync, e.Location) || Hit(_rPreview, e.Location)
+            || (CanUndo && Hit(_rUndo, e.Location)) || (CanRedo && Hit(_rRedo, e.Location));
         Cursor = over ? Cursors.Hand : Cursors.Default;
         bool hs = Hit(_rSync, e.Location);
         if (hs != _hoverSync) { _hoverSync = hs; Invalidate(); }
@@ -242,6 +250,8 @@ public sealed class TopBar : Control
         if (e.Button != MouseButtons.Left) return;
         if (Hit(_rDash, e.Location)) { DashboardClicked?.Invoke(); return; }
         if (Hit(_rSettings, e.Location)) { SettingsClicked?.Invoke(); return; }
+        if (CanUndo && Hit(_rUndo, e.Location)) { UndoClicked?.Invoke(); return; }
+        if (CanRedo && Hit(_rRedo, e.Location)) { RedoClicked?.Invoke(); return; }
         if (Hit(_rSync, e.Location)) { StatusClicked?.Invoke(); return; }
         if (!_rPreview.IsEmpty && Hit(_rPreview, e.Location))
         {

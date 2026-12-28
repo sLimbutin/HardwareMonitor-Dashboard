@@ -399,16 +399,20 @@ public sealed class DashboardView : Control
             {
                 case EditDrag.MoveCard:
                 {
-                    card.X = Math.Clamp(_editDragCardRect.X + dx, 0f, MathF.Max(0f, _vw - (float)card.W));
-                    card.Y = Math.Clamp(_editDragCardRect.Y + dy, 0f, MathF.Max(0f, _vh - (float)card.H));
+                    card.W = Math.Round(Math.Clamp((double)card.W, 160, Math.Max(640, _vw)), 1, MidpointRounding.AwayFromZero);
+                    card.H = Math.Round(Math.Clamp((double)card.H, 100, Math.Max(400, _vh)), 1, MidpointRounding.AwayFromZero);
+                    card.X = Math.Round(Math.Clamp(_editDragCardRect.X + dx, 0f, MathF.Max(0f, _vw - (float)card.W)), 1, MidpointRounding.AwayFromZero);
+                    card.Y = Math.Round(Math.Clamp(_editDragCardRect.Y + dy, 0f, MathF.Max(0f, _vh - (float)card.H)), 1, MidpointRounding.AwayFromZero);
                     break;
                 }
                 case EditDrag.ResizeCard:
                 {
-                    float nw = Math.Clamp(_editDragCardRect.Width + dx, 160f, MathF.Max(160f, _vw));
-                    float nh = Math.Clamp(_editDragCardRect.Height + dy, 100f, MathF.Max(100f, _vh));
-                    card.X = Math.Clamp(_editDragCardRect.X, 0f, MathF.Max(0f, _vw - nw));
-                    card.Y = Math.Clamp(_editDragCardRect.Y, 0f, MathF.Max(0f, _vh - nh));
+                    float maxW = MathF.Max(160f, _vw - _editDragCardRect.X);
+                    float maxH = MathF.Max(100f, _vh - _editDragCardRect.Y);
+                    float nw = (float)Math.Round(Math.Clamp(_editDragCardRect.Width + dx, 160f, maxW), 1, MidpointRounding.AwayFromZero);
+                    float nh = (float)Math.Round(Math.Clamp(_editDragCardRect.Height + dy, 100f, maxH), 1, MidpointRounding.AwayFromZero);
+                    card.X = Math.Round(Math.Clamp(_editDragCardRect.X, 0f, MathF.Max(0f, _vw - nw)), 1, MidpointRounding.AwayFromZero);
+                    card.Y = Math.Round(Math.Clamp(_editDragCardRect.Y, 0f, MathF.Max(0f, _vh - nh)), 1, MidpointRounding.AwayFromZero);
                     card.W = nw;
                     card.H = nh;
                     break;
@@ -686,7 +690,7 @@ public sealed class DashboardView : Control
             foreach (ChartSpec c in card.Charts)
             {
                 BlockHit b = ch.Blocks.FirstOrDefault(x => x.Kind == "chart" && x.Id == c.Id);
-                if (b != null) c.SetBlock(b.Fx, b.Fy, b.Fw, b.Fh);
+                if (b != null) c.SetBlock(Math.Round(b.Fx, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fy, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fw, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fh, 4, MidpointRounding.AwayFromZero));
             }
         }
         bool anySensorAuto = false;
@@ -701,7 +705,7 @@ public sealed class DashboardView : Control
             {
                 if (IsLinkedSensor(card, s)) continue;
                 BlockHit b = ch.Blocks.FirstOrDefault(x => x.Kind == "sensor" && x.Id == s.Id && !x.Linked);
-                if (b != null) s.SetBlock(b.Fx, b.Fy, b.Fw, b.Fh);
+                if (b != null) s.SetBlock(Math.Round(b.Fx, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fy, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fw, 4, MidpointRounding.AwayFromZero), Math.Round(b.Fh, 4, MidpointRounding.AwayFromZero));
             }
         }
         foreach (ChartSpec c in card.Charts) Model.ClampBlock(c);
@@ -817,8 +821,12 @@ public sealed class DashboardView : Control
             w = Math.Clamp(w + fdx, 0.06, Math.Max(0.06, 1.0 - x));
             h = Math.Clamp(h + fdy, 0.06, Math.Max(0.06, 1.0 - y));
         }
-        if (_editDragChart != null) _editDragChart.SetBlock(x, y, w, h);
-        else if (_editDragSensor != null) _editDragSensor.SetBlock(x, y, w, h);
+        x = Math.Round(x, 4, MidpointRounding.AwayFromZero);
+        y = Math.Round(y, 4, MidpointRounding.AwayFromZero);
+        w = Math.Round(w, 4, MidpointRounding.AwayFromZero);
+        h = Math.Round(h, 4, MidpointRounding.AwayFromZero);
+        if (_editDragChart != null) { _editDragChart.SetBlock(x, y, w, h); Model.ClampBlock(_editDragChart); }
+        else if (_editDragSensor != null) { _editDragSensor.SetBlock(x, y, w, h); Model.ClampBlock(_editDragSensor); }
     }
 
     private void ResetEditDrag()
@@ -918,8 +926,8 @@ public sealed class DashboardView : Control
         double k = Math.Max(1.0, maxBottom > 0 ? maxBottom / target : 1.0);
         if (k > 1.0001)
         {
-            foreach (ChartSpec c in card.Charts) if (c.HasBlock) { c.BlockY /= k; c.BlockH /= k; }
-            foreach (SensorSpec s in card.Sensors) if (!IsLinkedSensor(card, s) && s.HasBlock) { s.BlockY /= k; s.BlockH /= k; }
+            foreach (ChartSpec c in card.Charts) if (c.HasBlock) { c.BlockY /= k; c.BlockH /= k; Model.ClampBlock(c); }
+            foreach (SensorSpec s in card.Sensors) if (!IsLinkedSensor(card, s) && s.HasBlock) { s.BlockY /= k; s.BlockH /= k; Model.ClampBlock(s); }
         }
         // Do not grow over another card: stop 10 px above the nearest card below.
         List<CardSpec> pageCards = PageCards();
@@ -936,7 +944,11 @@ public sealed class DashboardView : Control
         double contentVH = Math.Max(ch.ContentRect.Height / MathF.Max(_scale, 0.0001f), 1f);
         double grownH = ch.VRect.Height + (k - 1.0) * contentVH;
         double newH = Math.Max(ch.VRect.Height, Math.Min(grownH, Math.Max(100.0, limitH)));
-        card.SetRect(ch.VRect.X, ch.VRect.Y, ch.VRect.Width, newH);
+        card.SetRect(
+            Math.Round((double)ch.VRect.X, 1, MidpointRounding.AwayFromZero),
+            Math.Round((double)ch.VRect.Y, 1, MidpointRounding.AwayFromZero),
+            Math.Round((double)ch.VRect.Width, 1, MidpointRounding.AwayFromZero),
+            Math.Round(newH, 1, MidpointRounding.AwayFromZero));
     }
 
     private void AddSensorToCard(CardSpec card, CardHit ch)

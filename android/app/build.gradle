@@ -18,8 +18,8 @@ android {
         applicationId "com.hardwaremonitor.android"
         minSdk 24
         targetSdk 34
-        versionCode 31
-        versionName "2.0.0-beta"
+        versionCode 32
+        versionName "2.0.1-beta"
     }
 
     signingConfigs {

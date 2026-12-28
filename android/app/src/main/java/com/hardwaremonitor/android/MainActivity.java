@@ -23,6 +23,7 @@ import android.text.InputType;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -105,6 +106,12 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private boolean discardOptionsSave = false;
     private boolean reportedEditLock = false;
 
+    // Layout undo/redo history
+    private final java.util.ArrayList<String> undoStack = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> redoStack = new java.util.ArrayList<>();
+    private String historyBaseline = null;
+    private static final int HISTORY_LIMIT = 40;
+
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             long now = SystemClock.uptimeMillis();
@@ -168,6 +175,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             Layout l = Layout.parse(cached);
             if (!l.cards.isEmpty() || !l.pages.isEmpty()) { Loc.apply(l.uiLanguage); view.setLayout(l); updateLinkHint(); updateConnectionPill(); }
         }
+        resetHistory(view.getLayout());
         Bitmap cachedWp = BridgeService.decodeWallpaper(bridge.readWallpaperBytes());
         if (cachedWp != null) view.setWallpaper(cachedWp);
 
@@ -430,6 +438,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         }
         Loc.apply(layout.uiLanguage);
         view.setLayout(layout);
+        resetHistory(layout);
         if (layout.tabletEditLocked != reportedEditLock) setupDeviceInfo();
         lastRotateMs = SystemClock.uptimeMillis();
         updateLinkHint();
@@ -458,7 +467,10 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         optionsOpen = true;
         CardOptionsDialog.Callback cb = new CardOptionsDialog.Callback() {
             @Override public void onChanged() {
-                if (bridge != null && !discardOptionsSave) bridge.saveLayout(layout.toJsonText());
+                if (!discardOptionsSave) {
+                    commitHistory();
+                    if (bridge != null) bridge.saveLayout(layout.toJsonText());
+                }
                 view.invalidate();
             }
             @Override public void onDismiss() {
@@ -478,7 +490,93 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     @Override
     public void onLayoutEdited() {
         Layout l = view.getLayout();
-        if (bridge != null && l != null) bridge.saveLayout(l.toJsonText());
+        if (l == null) return;
+        commitHistory();
+        if (bridge != null) bridge.saveLayout(l.toJsonText());
+    }
+
+    // ── Layout undo/redo ────────────────────────────────────────────────────
+
+    private void resetHistory(Layout l) {
+        undoStack.clear();
+        redoStack.clear();
+        historyBaseline = l != null ? l.toJsonText() : null;
+        updateHistoryButtons();
+    }
+
+    private void commitHistory() {
+        Layout l = view == null ? null : view.getLayout();
+        if (l == null) return;
+        String cur = l.toJsonText();
+        if (historyBaseline == null) {
+            historyBaseline = cur;
+            updateHistoryButtons();
+            return;
+        }
+        if (cur.equals(historyBaseline)) return;
+        undoStack.add(historyBaseline);
+        if (undoStack.size() > HISTORY_LIMIT) undoStack.remove(0);
+        redoStack.clear();
+        historyBaseline = cur;
+        updateHistoryButtons();
+    }
+
+    private void updateHistoryButtons() {
+        if (view != null) view.setHistoryState(!undoStack.isEmpty(), !redoStack.isEmpty());
+    }
+
+    private void applyHistorySnapshot(String json) {
+        if (view == null) return;
+        Layout restored = Layout.parse(json);
+        view.setLayout(restored);
+        Loc.apply(restored.uiLanguage);
+        historyBaseline = restored.toJsonText();
+        if (bridge != null) bridge.saveLayout(historyBaseline);
+        if (restored.tabletEditLocked != reportedEditLock) setupDeviceInfo();
+        lastRotateMs = SystemClock.uptimeMillis();
+        updateLinkHint();
+        updateConnectionPill();
+        view.invalidate();
+        updateHistoryButtons();
+    }
+
+    private void undoLayout() {
+        if (optionsOpen || view == null || undoStack.isEmpty()) return;
+        Layout l = view.getLayout();
+        if (l == null) return;
+        String cur = l.toJsonText();
+        String prev = undoStack.remove(undoStack.size() - 1);
+        redoStack.add(cur);
+        applyHistorySnapshot(prev);
+    }
+
+    private void redoLayout() {
+        if (optionsOpen || view == null || redoStack.isEmpty()) return;
+        Layout l = view.getLayout();
+        if (l == null) return;
+        String cur = l.toJsonText();
+        String next = redoStack.remove(redoStack.size() - 1);
+        undoStack.add(cur);
+        applyHistorySnapshot(next);
+    }
+
+    @Override
+    public void onUndo() { undoLayout(); }
+
+    @Override
+    public void onRedo() { redoLayout(); }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN && event.isCtrlPressed() && !optionsOpen) {
+            boolean settingsOpen = (dialog != null && dialog.isShowing()) || (weatherDialog != null && weatherDialog.isShowing());
+            if (!settingsOpen) {
+                int kc = event.getKeyCode();
+                if (kc == KeyEvent.KEYCODE_Z && !event.isShiftPressed()) { undoLayout(); return true; }
+                if (kc == KeyEvent.KEYCODE_Y || (kc == KeyEvent.KEYCODE_Z && event.isShiftPressed())) { redoLayout(); return true; }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

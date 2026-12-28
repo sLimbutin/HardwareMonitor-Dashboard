@@ -615,7 +615,11 @@ public sealed class LayoutModel
         Profiles = cleanProfiles;
 
         // Main cards
-        foreach (var c in Cards) Model.ClampCard(c, Width, Height);
+        foreach (var c in Cards)
+        {
+            if (string.IsNullOrEmpty(c.PageId) || FindPage(null, c.PageId) == null) c.PageId = DefaultPageId;
+            Model.ClampCard(c, Width, Height);
+        }
         foreach (var pr in Profiles)
         {
             foreach (var c in pr.Cards) Model.ClampCard(c, Width, Height);
@@ -1143,8 +1147,10 @@ public static class Model
     {
         if (double.IsNaN(x) || double.IsNaN(y) || double.IsNaN(w) || double.IsNaN(h)) { x = y = w = h = double.NaN; return; }
         const double Min = 0.06;
-        w = Math.Clamp(w, Min, 1.0);
-        h = Math.Clamp(h, Min, 1.0);
+        w = Math.Round(Math.Clamp(w, Min, 1.0), 4, MidpointRounding.AwayFromZero);
+        h = Math.Round(Math.Clamp(h, Min, 1.0), 4, MidpointRounding.AwayFromZero);
+        x = Math.Round(Math.Clamp(x, 0.0, 1.0 - w), 4, MidpointRounding.AwayFromZero);
+        y = Math.Round(Math.Clamp(y, 0.0, 1.0 - h), 4, MidpointRounding.AwayFromZero);
         x = Math.Clamp(x, 0.0, 1.0 - w);
         y = Math.Clamp(y, 0.0, 1.0 - h);
     }
@@ -1158,9 +1164,11 @@ public static class Model
         foreach (var ch in c.Charts) { ch.HistoryMinutes = NormalizeHistoryMinutes(ch.HistoryMinutes); ClampBlock(ch); }
         foreach (var s in c.Sensors) ClampBlock(s);
         if (!c.HasRect) { c.X = c.Y = c.W = c.H = double.NaN; return; }
-        double maxW = Math.Max(80, layoutW), maxH = Math.Max(40, layoutH);
-        c.W = Math.Clamp(c.W, 160, maxW);
-        c.H = Math.Clamp(c.H, 100, maxH);
+        double maxW = Math.Max(640, layoutW), maxH = Math.Max(400, layoutH);
+        c.W = Math.Round(Math.Clamp(c.W, 160, maxW), 1, MidpointRounding.AwayFromZero);
+        c.H = Math.Round(Math.Clamp(c.H, 100, maxH), 1, MidpointRounding.AwayFromZero);
+        c.X = Math.Round(Math.Clamp(c.X, 0, maxW - c.W), 1, MidpointRounding.AwayFromZero);
+        c.Y = Math.Round(Math.Clamp(c.Y, 0, maxH - c.H), 1, MidpointRounding.AwayFromZero);
         c.X = Math.Clamp(c.X, 0, maxW - c.W);
         c.Y = Math.Clamp(c.Y, 0, maxH - c.H);
     }

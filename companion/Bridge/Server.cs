@@ -36,9 +36,17 @@ public sealed class Snapshot
     }
 }
 
+public sealed class LayoutSnapshotInfo
+{
+    public string Id = "";
+    public long Time;
+    public string Source = "";
+}
+
 public sealed class BridgeServer
 {
     public const int DiscoveryPort = 48765;
+    public const int MaxLayoutSnapshots = 10;
 
     private sealed class LayoutState
     {
@@ -70,6 +78,7 @@ public sealed class BridgeServer
     private const int MaxStreamClients = 8;
     private readonly object _layoutLock = new();
     private readonly LayoutState _layout = new();
+    private readonly object _snapshotLock = new();
     private readonly object _hiddenLock = new();
     private readonly HashSet<string> _hidden = new();
     private readonly object _catalogLock = new();
@@ -395,7 +404,7 @@ public sealed class BridgeServer
     /// <summary>Replaces the current layout state (used by the Linux companion).</summary>
     public bool ImportLayout(string layoutJson)
     {
-        var r = HandleStateUpload(layoutJson, true);
+        var r = HandleStateUpload(layoutJson, true, "import");
         return r.ok;
     }
 
@@ -1070,6 +1079,148 @@ public sealed class BridgeServer
         catch { }
     }
 
+    private string SnapshotDir() => Path.Combine(_dataDir, "layout-snapshots");
+
+    private static string[] SnapshotFilesLocked(string dir)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return Array.Empty<string>();
+            string[] files = Directory.GetFiles(dir, "snap-*.json");
+            Array.Sort(files, (a, b) => string.CompareOrdinal(Path.GetFileName(b), Path.GetFileName(a)));
+            return files;
+        }
+        catch { return Array.Empty<string>(); }
+    }
+
+    private static string SnapshotSource(string raw)
+    {
+        switch ((raw ?? "").Trim().ToLowerInvariant())
+        {
+            case "tablet": return "tablet";
+            case "restore": return "restore";
+            case "import": return "import";
+            case "editor": return "editor";
+            default: return "sync";
+        }
+    }
+
+    private static LayoutSnapshotInfo ParseSnapshotInfo(string path)
+    {
+        try
+        {
+            string id = Path.GetFileName(path);
+            if (id.Length <= 10 || !id.StartsWith("snap-", StringComparison.Ordinal) || !id.EndsWith(".json", StringComparison.Ordinal)) return null;
+            string stem = id.Substring(5, id.Length - 10);
+            int dash = stem.IndexOf('-');
+            string timePart = dash >= 0 ? stem.Substring(0, dash) : stem;
+            long.TryParse(timePart, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long ms);
+            string source = dash >= 0 ? stem.Substring(dash + 1) : "sync";
+            return new LayoutSnapshotInfo { Id = id, Time = ms, Source = SnapshotSource(source) };
+        }
+        catch { return null; }
+    }
+
+    // Caller holds _layoutLock. Writes the layout that is about to be replaced and trims to the newest snapshots.
+    private void SaveLayoutSnapshotLocked(string layoutJson, string source)
+    {
+        if (!IsJsonObject(layoutJson)) return;
+        string canon = CanonicalLayout(layoutJson);
+        if (string.IsNullOrEmpty(canon)) return;
+        string src = SnapshotSource(source);
+        string dir = SnapshotDir();
+        lock (_snapshotLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string[] files = SnapshotFilesLocked(dir);
+                if (files.Length > 0)
+                {
+                    try
+                    {
+                        if (CanonicalLayout(File.ReadAllText(files[0])) == canon) return;
+                    }
+                    catch { }
+                }
+                long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string path;
+                do
+                {
+                    path = Path.Combine(dir, "snap-" + ms.ToString("D13", System.Globalization.CultureInfo.InvariantCulture) + "-" + src + ".json");
+                    ms++;
+                } while (File.Exists(path));
+                File.WriteAllText(path, layoutJson);
+                files = SnapshotFilesLocked(dir);
+                for (int i = MaxLayoutSnapshots; i < files.Length; i++)
+                {
+                    try { File.Delete(files[i]); } catch { }
+                }
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>Lists saved layout snapshots, newest first. Called by the Windows settings view.</summary>
+    public List<LayoutSnapshotInfo> ListLayoutSnapshots()
+    {
+        var list = new List<LayoutSnapshotInfo>();
+        lock (_snapshotLock)
+        {
+            foreach (string file in SnapshotFilesLocked(SnapshotDir()))
+            {
+                LayoutSnapshotInfo info = ParseSnapshotInfo(file);
+                if (info != null && !string.IsNullOrEmpty(info.Id)) list.Add(info);
+            }
+        }
+        return list;
+    }
+
+    /// <summary>Returns the current bridge layout JSON. Used by the Windows editor after a snapshot restore.</summary>
+    public string CurrentLayoutJson()
+    {
+        lock (_layoutLock) return _layout.TabletLayoutJson ?? "";
+    }
+
+    /// <summary>Restores a saved layout snapshot. Saves the current layout first so the restore can be undone.</summary>
+    public bool RestoreLayoutSnapshot(string id, out string error)
+    {
+        error = "";
+        id = (id ?? "").Trim();
+        if (id.Length == 0 || Path.GetFileName(id) != id || !id.StartsWith("snap-", StringComparison.Ordinal) || !id.EndsWith(".json", StringComparison.Ordinal))
+        {
+            error = "Snapshot not found";
+            return false;
+        }
+        string restored = "";
+        lock (_snapshotLock)
+        {
+            try
+            {
+                string path = Path.Combine(SnapshotDir(), id);
+                if (!File.Exists(path)) { error = "Snapshot not found"; return false; }
+                restored = File.ReadAllText(path);
+            }
+            catch (Exception ex) { error = ex.Message; return false; }
+        }
+        if (!IsJsonObject(restored) || string.IsNullOrEmpty(CanonicalLayout(restored)))
+        {
+            error = "Snapshot is not a valid layout";
+            return false;
+        }
+        lock (_layoutLock)
+        {
+            if (CanonicalLayout(_layout.TabletLayoutJson) == CanonicalLayout(restored)) return true;
+            SaveLayoutSnapshotLocked(_layout.TabletLayoutJson, "restore");
+            _layout.TabletLayoutJson = restored.Trim();
+            _layout.Rev++;
+            _layout.PendingPushJson = "";
+            _layout.PendingPushId = "";
+            SaveLayoutState(_layout.TabletLayoutJson);
+        }
+        return true;
+    }
+
     private (bool ok, string id, string error) SaveLayoutPush(string bodyText)
     {
         if (!IsJsonObject(bodyText)) return (false, "", "Layout data is not a JSON object");
@@ -1100,7 +1251,10 @@ public sealed class BridgeServer
                 string text;
                 lock (_layoutLock)
                 {
-                    _layout.TabletLayoutJson = lo.ToJsonString();
+                    string incoming = lo.ToJsonString();
+                    if (CanonicalLayout(_layout.TabletLayoutJson) != CanonicalLayout(incoming))
+                        SaveLayoutSnapshotLocked(_layout.TabletLayoutJson, "editor");
+                    _layout.TabletLayoutJson = incoming;
                     _layout.Rev++;
                     text = _layout.TabletLayoutJson;
                 }
@@ -1139,7 +1293,7 @@ public sealed class BridgeServer
         }
     }
 
-    private (bool ok, string error) HandleStateUpload(string bodyText, bool allowLockChange = false)
+    private (bool ok, string error) HandleStateUpload(string bodyText, bool allowLockChange = false, string source = "editor")
     {
         if (!IsJsonObject(bodyText)) return (false, "Invalid JSON");
         string pendingLayout = PendingLayoutJson();
@@ -1158,6 +1312,7 @@ public sealed class BridgeServer
             bool samePending = !string.IsNullOrEmpty(pendingLayout) && incoming == CanonicalLayout(pendingLayout);
             if (!sameTablet && !samePending)
             {
+                SaveLayoutSnapshotLocked(_layout.TabletLayoutJson, source);
                 _layout.TabletLayoutJson = body;
                 _layout.Rev++;
                 text = _layout.TabletLayoutJson;
@@ -1215,6 +1370,20 @@ public sealed class BridgeServer
 
     // Reads ?interval=MS from the stream query. Values outside 250-60000 ms are clamped;
     // a missing or invalid value gives 250 ms.
+    private static string QueryParam(string query, string key)
+    {
+        if (string.IsNullOrEmpty(query)) return "";
+        foreach (string part in query.Split('&'))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            if (!string.Equals(part.Substring(0, eq), key, StringComparison.Ordinal)) continue;
+            string raw = part.Substring(eq + 1);
+            try { return Uri.UnescapeDataString(raw.Replace("+", " ")); } catch { return raw; }
+        }
+        return "";
+    }
+
     private static int StreamIntervalFromQuery(string query)
     {
         if (!string.IsNullOrEmpty(query))
@@ -1544,11 +1713,47 @@ public sealed class BridgeServer
                 return false;
             case "POST /api/v1/layout/state":
                 {
-                    var r = HandleStateUpload(bodyText);
+                    var r = HandleStateUpload(bodyText, false, QueryParam(query, "source"));
                     if (r.ok) Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), false);
                     else
                     {
                         string bodyOut = "{\"ok\":false,\"error\":\"" + JsonEscape(r.error) + "\"}";
+                        Send(stream, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
+                    }
+                    return false;
+                }
+            case "GET /api/v1/layout/snapshots":
+                {
+                    List<LayoutSnapshotInfo> snaps = ListLayoutSnapshots();
+                    var sb = new StringBuilder();
+                    sb.Append("{\"ok\":true,\"snapshots\":[");
+                    for (int i = 0; i < snaps.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        sb.Append("{\"id\":\"").Append(JsonEscape(snaps[i].Id))
+                          .Append("\",\"time\":").Append(snaps[i].Time.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                          .Append(",\"source\":\"").Append(JsonEscape(snaps[i].Source)).Append("\"}");
+                    }
+                    sb.Append("]}");
+                    Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(sb.ToString()), false);
+                    return false;
+                }
+            case "POST /api/v1/layout/snapshots/restore":
+                {
+                    string id = "";
+                    try
+                    {
+                        if (JsonNode.Parse(bodyText.Trim()) is JsonObject o && o["id"] is JsonValue jv && jv.TryGetValue<string>(out string sid))
+                            id = sid ?? "";
+                    }
+                    catch { }
+                    if (RestoreLayoutSnapshot(id, out string err))
+                    {
+                        Send(stream, 200, "OK", "application/json; charset=utf-8", Encoding.UTF8.GetBytes("{\"ok\":true}"), false);
+                    }
+                    else
+                    {
+                        string bodyOut = "{\"ok\":false,\"error\":\"" + JsonEscape(err ?? "Restore failed") + "\"}";
                         Send(stream, 400, "Bad Request", "application/json; charset=utf-8", Encoding.UTF8.GetBytes(bodyOut), false);
                     }
                     return false;

@@ -19,6 +19,7 @@ final class DashboardData {
         double max = 100.0;
         String text = "";
         boolean valid = false;
+        boolean hideRange = false;
     }
 
     private static final class TimedSeries {
@@ -98,6 +99,7 @@ final class DashboardData {
                 st.color = Layout.color(Layout.chartColorHex(ch, numeric, colorSensorVal), 0xFF38BDF8);
                 st.text = Layout.formatValue(val.value, val.unit, ch.convert, ch.decimals);
                 st.valid = true;
+                st.hideRange = Layout.isPercentSensor(val.unit, ch.convert);
                 widgets.put(key, st);
             } else if (ch.historyMinutes > 0) {
                 long windowMs = ch.historyMinutes * 60000L;

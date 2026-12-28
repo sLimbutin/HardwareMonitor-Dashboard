@@ -49,6 +49,21 @@ public static class Diagnostics
         catch { }
     }
 
+    private static string ReadLogFile(string path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return "";
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var sr = new StreamReader(fs))
+            return sr.ReadToEnd();
+    }
+
+    private static string TailText(string all, int maxLines)
+    {
+        string[] lines = all.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+        int count = Math.Max(1, Math.Min(maxLines, lines.Length));
+        return string.Join("\n", lines, lines.Length - count, count).TrimEnd();
+    }
+
     public static string Tail(int maxLines)
     {
         string path;
@@ -57,18 +72,48 @@ public static class Diagnostics
         try
         {
             if (!File.Exists(path)) return "(no log entries yet)";
-            string all;
-            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            using (var sr = new StreamReader(fs))
-                all = sr.ReadToEnd();
-            string[] lines = all.Replace("\r\n", "\n").Split('\n');
-            int count = Math.Max(1, Math.Min(maxLines, lines.Length));
-            return string.Join("\n", lines, lines.Length - count, count).TrimEnd();
+            return TailText(ReadLogFile(path), maxLines);
         }
         catch (Exception ex) { return "(cannot read log: " + ex.Message + ")"; }
     }
 
-    public static string BuildReport(MainForm app)
+    public static string RecentLogs(int maxLines)
+    {
+        string path;
+        lock (_lock) path = _logPath;
+        if (string.IsNullOrEmpty(path)) return "(no log file)";
+        try
+        {
+            var sb = new StringBuilder();
+            bool wrote = false;
+            string old = path + ".old";
+            if (File.Exists(old))
+            {
+                string oldTail = TailText(ReadLogFile(old), 30);
+                if (oldTail.Length > 0)
+                {
+                    sb.AppendLine("--- companion.log.old (last 30 lines) ---");
+                    sb.AppendLine(oldTail);
+                    wrote = true;
+                }
+            }
+            if (File.Exists(path))
+            {
+                string curTail = TailText(ReadLogFile(path), Math.Max(1, maxLines));
+                if (curTail.Length > 0)
+                {
+                    if (wrote) sb.AppendLine();
+                    sb.AppendLine("--- companion.log (last " + Math.Max(1, maxLines) + " lines) ---");
+                    sb.AppendLine(curTail);
+                    wrote = true;
+                }
+            }
+            return wrote ? sb.ToString().TrimEnd() : "(no log entries yet)";
+        }
+        catch (Exception ex) { return "(cannot read log: " + ex.Message + ")"; }
+    }
+
+    private static StringBuilder BuildHeader(MainForm app)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Hardware Monitor Companion v" + app.UpdateCurrentVersion);
@@ -93,10 +138,27 @@ public static class Diagnostics
         sb.AppendLine("Update: current v" + app.UpdateCurrentVersion
             + (app.UpdateAvailable ? " · available v" + app.UpdateLatestVersion : "")
             + (app.UpdateInstallError.Length > 0 ? " · error: " + app.UpdateInstallError : ""));
+        return sb;
+    }
+
+    public static string BuildReport(MainForm app)
+    {
+        var sb = BuildHeader(app);
         sb.AppendLine("Log file: " + LogPath);
         sb.AppendLine();
         sb.AppendLine("Recent log:");
         sb.AppendLine(Tail(20));
+        return sb.ToString();
+    }
+
+    public static string BuildFeedbackReport(MainForm app)
+    {
+        var sb = BuildHeader(app);
+        sb.AppendLine("Log file: " + LogPath);
+        sb.AppendLine("Previous log file: " + LogPath + ".old");
+        sb.AppendLine();
+        sb.AppendLine("Recent logs:");
+        sb.AppendLine(RecentLogs(120));
         return sb.ToString();
     }
 }

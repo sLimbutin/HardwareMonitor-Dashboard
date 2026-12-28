@@ -257,6 +257,20 @@ public sealed class SettingsView : UserControl
         return b;
     }
 
+    private LinkLabel MkLink(string text, Action click)
+    {
+        Pal p = P;
+        var l = new LinkLabel
+        {
+            Text = Loc.T(text), AutoSize = true, LinkColor = p.Accent, ActiveLinkColor = p.Accent,
+            VisitedLinkColor = p.Accent, BackColor = p.Card, Font = F(12.5f, true),
+            LinkBehavior = LinkBehavior.HoverUnderline, Cursor = Cursors.Hand,
+            Margin = new Padding(6, 9, 6, 3),
+        };
+        l.LinkClicked += (_, _) => { try { click(); } catch { } };
+        return l;
+    }
+
     private static string PresetLabel(string name)
     {
         string n = (name ?? "").Trim();
@@ -391,6 +405,13 @@ public sealed class SettingsView : UserControl
     {
         var l = MkLabel(text, color, px, false, s.Width - 8);
         l.Margin = new Padding(0, 2, 0, 2);
+        s.Stack.Controls.Add(l);
+    }
+
+    private void AddBullet(Sec s, string text, Color color, float px = 12.5f)
+    {
+        var l = MkLabel("• " + Loc.T(text), color, px, false, s.Width - 8);
+        l.Margin = new Padding(4, 1, 0, 1);
         s.Stack.Controls.Add(l);
     }
 
@@ -650,6 +671,20 @@ public sealed class SettingsView : UserControl
     private void BuildConnection(ref int y)
     {
         Pal p = P;
+        // 0. What's new in 2.0 and beta feedback
+        {
+            Sec s = NewSection("What's new in 2.0", "Beta note: this is a test build of version 2.0.1. It may still have bugs. Your feedback helps fix problems before the final release.", y);
+            AddBullet(s, "Free dashboard canvas: drag and resize cards and blocks anywhere.", p.Text);
+            AddBullet(s, "New card types: quick stats, clock, distribution, ranking, multi-line, stacked area, vertical bar and threshold zones.", p.Text);
+            AddBullet(s, "Card presets for CPU, thermals, fans, storage, gaming, processes and clock.", p.Text);
+            AddBullet(s, "Undo and Redo for layout edits, plus a Windows installer backup with a Restore previous version shortcut.", p.Text);
+            AddBullet(s, "Layout snapshots before editor and tablet syncs, with one-click restore in Settings → Import / Export.", p.Text);
+            AddFlow(s,
+                MkBtn("Copy diagnostics and recent logs", () => CopyBetaFeedback(), "primary"),
+                MkLink("Report a problem", () => _app.OpenProblemReport()));
+            AddPara(s, "Report a problem opens a new GitHub issue in your browser. Paste the copied text into the issue. The button copies the diagnostics report, the last 120 lines of companion.log and the last 30 lines of companion.log.old.", p.Muted, 11f);
+            FinishSection(s, ref y);
+        }
         // 1. Bridge status
         {
             Sec s = NewSection("Sensor bridge (built in)", "The companion app reads the PC sensors and serves this editor and the tablet on your local network.", y);
@@ -1016,6 +1051,20 @@ public sealed class SettingsView : UserControl
             if (_tbDiagnostics != null && !_tbDiagnostics.IsDisposed) _tbDiagnostics.Text = text;
             Clipboard.SetText(text);
             _app.Toast(Loc.T("Diagnostics copied"));
+        }
+        catch (Exception ex)
+        {
+            _app.Toast(Loc.T("Copy failed: ") + ex.Message);
+        }
+    }
+
+    private void CopyBetaFeedback()
+    {
+        try
+        {
+            string text = Diagnostics.BuildFeedbackReport(_app);
+            Clipboard.SetText(text);
+            _app.Toast(Loc.T("Diagnostics and recent logs copied"));
         }
         catch (Exception ex)
         {
@@ -2303,6 +2352,33 @@ public sealed class SettingsView : UserControl
 
     // ── Import / Export ──────────────────────────────────────────────────────
 
+    private static string SnapshotLabel(LayoutSnapshotInfo snap)
+    {
+        string source;
+        switch ((snap.Source ?? "").ToLowerInvariant())
+        {
+            case "tablet": source = Loc.T("Before tablet sync"); break;
+            case "restore": source = Loc.T("Before restore"); break;
+            case "import": source = Loc.T("Before import"); break;
+            case "editor": source = Loc.T("Before editor sync"); break;
+            default: source = Loc.T("Before sync"); break;
+        }
+        string when;
+        try { when = DateTimeOffset.FromUnixTimeMilliseconds(snap.Time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"); }
+        catch { when = ""; }
+        return source + " · " + when;
+    }
+
+    private void RestoreSnapshot(string id)
+    {
+        if (!_app.RestoreLayoutSnapshot(id, out string err))
+        {
+            MessageBox.Show(FindForm(), Loc.T("Snapshot restore failed: ") + err, "Hardware Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Rebuild();
+    }
+
     private void BuildImportExport(ref int y)
     {
         Pal p = P;
@@ -2383,6 +2459,29 @@ public sealed class SettingsView : UserControl
                 _app.RefreshUi(true, true);
                 _app.Toast(Loc.T("Layout imported"));
             }, "primary"));
+            FinishSection(s, ref y);
+        }
+        {
+            var snapshots = _app.Bridge?.ListLayoutSnapshots() ?? new List<LayoutSnapshotInfo>();
+            Sec s = NewSection("Layout snapshots", "The built-in bridge keeps the last 10 layouts from before an editor sync, a tablet sync or a restore. Click Restore to put one back on this PC and send it to the tablet.", y);
+            if (_app.Bridge == null)
+            {
+                AddBullet(s, "The built-in bridge is not running on this PC.", p.Muted);
+            }
+            else if (snapshots.Count == 0)
+            {
+                AddBullet(s, "No layout snapshots yet.", p.Muted);
+            }
+            else
+            {
+                foreach (LayoutSnapshotInfo snap in snapshots)
+                {
+                    string id = snap.Id;
+                    Label lbl = MkLabel(SnapshotLabel(snap), p.Text, 13f);
+                    lbl.Margin = new Padding(0, 8, 12, 3);
+                    AddFlow(s, lbl, MkBtn("Restore", () => RestoreSnapshot(id), "tonal"));
+                }
+            }
             FinishSection(s, ref y);
         }
         {

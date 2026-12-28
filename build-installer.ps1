@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
-$version = "2.0.0-beta"
+$version = "2.0.1-beta"
 
 function Get-SignTool {
     $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue

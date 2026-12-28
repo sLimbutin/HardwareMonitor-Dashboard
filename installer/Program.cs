@@ -16,25 +16,27 @@ namespace HardwareMonitorCompanionSetup
         public const string ExeName = "HardwareMonitorCompanion.exe";
         public const string TaskName = "HardwareMonitorCompanion";
         public const string OldTaskName = "HardwareMonitorBridge";
-        public const string Version = "2.0.0-beta";
+        public const string Version = "2.0.1-beta";
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HardwareMonitorCompanion";
 
         [STAThread]
         private static void Main(string[] args)
         {
             bool uninstall = false;
+            bool rollback = false;
             bool silent = false;
             string dir = null;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i];
                 if (string.Equals(a, "/uninstall", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "-uninstall", StringComparison.OrdinalIgnoreCase)) uninstall = true;
+                else if (string.Equals(a, "/rollback", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "-rollback", StringComparison.OrdinalIgnoreCase)) rollback = true;
                 else if (string.Equals(a, "/S", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase)) silent = true;
                 else if (a.StartsWith("/dir:", StringComparison.OrdinalIgnoreCase)) dir = a.Substring(5).Trim('"');
             }
             if (dir == null || dir.Length == 0)
             {
-                dir = uninstall ? Setup.InstalledDir() : null;
+                dir = (uninstall || rollback) ? Setup.InstalledDir() : null;
             }
             if (dir == null || dir.Length == 0)
             {
@@ -45,7 +47,8 @@ namespace HardwareMonitorCompanionSetup
             {
                 try
                 {
-                    if (uninstall) Setup.Uninstall(dir);
+                    if (rollback) Setup.Rollback(dir);
+                    else if (uninstall) Setup.Uninstall(dir);
                     else Setup.Install(dir, false, false, false, true);
                     Environment.Exit(0);
                 }
@@ -57,7 +60,7 @@ namespace HardwareMonitorCompanionSetup
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(uninstall, dir));
+            Application.Run(new SetupForm(uninstall && !rollback, rollback, dir));
         }
     }
 
@@ -125,10 +128,197 @@ namespace HardwareMonitorCompanionSetup
             catch { return null; }
         }
 
+        public static bool SameVersion(string a, string b)
+        {
+            return !string.IsNullOrEmpty(a) && string.Equals(a.Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string InstalledVersionAt(string dir)
+        {
+            try
+            {
+                string exe = Path.Combine(dir ?? "", Program.ExeName);
+                if (File.Exists(exe))
+                {
+                    string pv = FileVersionInfo.GetVersionInfo(exe).ProductVersion;
+                    if (!string.IsNullOrEmpty(pv))
+                    {
+                        int i = 0;
+                        while (i < pv.Length && (char.IsDigit(pv[i]) || pv[i] == '.')) i++;
+                        string num = pv.Substring(0, i).TrimEnd('.');
+                        if (num.Length > 0) return num;
+                        return pv.Trim();
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Program.UninstallKey))
+                {
+                    string v = k == null ? null : k.GetValue("DisplayVersion") as string;
+                    if (!string.IsNullOrEmpty(v)) return v.Trim();
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string BackupRoot()
+        {
+            string pd = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            return Path.Combine(Path.Combine(pd, "HardwareMonitorCompanion"), "Backup");
+        }
+
+        public static string RollbackShortcutPath()
+        {
+            string programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+            return Path.Combine(programs, "Restore Hardware Monitor previous version.lnk");
+        }
+
+        public static bool HasBackup()
+        {
+            return File.Exists(Path.Combine(Path.Combine(BackupRoot(), "app"), Program.ExeName));
+        }
+
+        public static string BackupVersion()
+        {
+            try
+            {
+                string info = Path.Combine(BackupRoot(), "info.txt");
+                if (!File.Exists(info)) return "";
+                foreach (string line in File.ReadAllLines(info))
+                {
+                    if (line.StartsWith("Version=", StringComparison.Ordinal)) return line.Substring(8).Trim();
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string RoamingDataDir()
+        {
+            string d = Environment.GetEnvironmentVariable("APPDATA");
+            if (string.IsNullOrEmpty(d)) d = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(d, "HardwareMonitorEmulator");
+        }
+
+        private static string LocalDataDir()
+        {
+            string d = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (string.IsNullOrEmpty(d)) d = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(d, "HardwareMonitorBridge");
+        }
+
+        private static void CopyDirectory(string source, string target, string skipFile = null)
+        {
+            Directory.CreateDirectory(target);
+            foreach (string file in Directory.GetFiles(source))
+            {
+                string name = Path.GetFileName(file);
+                if (skipFile != null && string.Equals(name, skipFile, StringComparison.OrdinalIgnoreCase)) continue;
+                File.Copy(file, Path.Combine(target, name), true);
+            }
+            foreach (string sub in Directory.GetDirectories(source))
+            {
+                CopyDirectory(sub, Path.Combine(target, Path.GetFileName(sub)), skipFile);
+            }
+        }
+
+        private static void BackupCurrent(string dir, string oldVersion)
+        {
+            string root = BackupRoot();
+            string temp = root + ".tmp";
+            try
+            {
+                if (Directory.Exists(temp)) Directory.Delete(temp, true);
+                Directory.CreateDirectory(temp);
+                string version = string.IsNullOrEmpty(oldVersion) ? "previous version" : oldVersion;
+                string roaming = RoamingDataDir();
+                string local = LocalDataDir();
+                bool hasRoaming = Directory.Exists(roaming);
+                bool hasLocal = Directory.Exists(local);
+                CopyDirectory(dir, Path.Combine(temp, "app"));
+                if (hasRoaming) CopyDirectory(roaming, Path.Combine(temp, "data-roaming"));
+                if (hasLocal) CopyDirectory(local, Path.Combine(temp, "data-local"));
+                string info = "Version=" + version + "\r\n" +
+                              "SourceDir=" + dir + "\r\n" +
+                              "Created=" + DateTime.Now.ToString("o") + "\r\n" +
+                              "HasRoaming=" + (hasRoaming ? "1" : "0") + "\r\n" +
+                              "HasLocal=" + (hasLocal ? "1" : "0") + "\r\n";
+                File.WriteAllText(Path.Combine(temp, "info.txt"), info);
+                TryDelete(RollbackShortcutPath());
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+                Directory.Move(temp, root);
+            }
+            catch (Exception ex)
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+                throw new InvalidOperationException("Could not save the backup of the old version. Installation stopped. " + ex.Message);
+            }
+        }
+
+        private static void ReplaceDataDir(string backupDir, string targetDir)
+        {
+            if (Directory.Exists(targetDir)) Directory.Delete(targetDir, true);
+            if (Directory.Exists(backupDir)) CopyDirectory(backupDir, targetDir);
+        }
+
+        public static void Rollback(string dir)
+        {
+            LastWarning = "";
+            if (!HasBackup()) throw new InvalidOperationException("No previous version backup was found.");
+            string oldVersion = BackupVersion();
+            KillApp();
+            Directory.CreateDirectory(dir);
+            ClearDir(dir);
+            string running = Path.Combine(dir, "uninstall.exe");
+            string parked = Path.Combine(dir, "uninstall.runner.exe");
+            try { if (File.Exists(parked)) File.Delete(parked); } catch { }
+            bool moved = false;
+            try
+            {
+                if (File.Exists(running)) { File.Move(running, parked); moved = true; }
+            }
+            catch { }
+            string appBackup = Path.Combine(BackupRoot(), "app");
+            CopyDirectory(appBackup, dir, "uninstall.exe");
+            try
+            {
+                string oldUninstaller = Path.Combine(appBackup, "uninstall.exe");
+                if (File.Exists(oldUninstaller)) File.Copy(oldUninstaller, running, true);
+            }
+            catch { }
+            if (moved)
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + parked + "\"");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                }
+                catch { }
+            }
+            ReplaceDataDir(Path.Combine(BackupRoot(), "data-roaming"), RoamingDataDir());
+            ReplaceDataDir(Path.Combine(BackupRoot(), "data-local"), LocalDataDir());
+            string version = string.IsNullOrEmpty(oldVersion) ? "previous version" : oldVersion;
+            WriteUninstallKey(dir, version);
+            TryDelete(RollbackShortcutPath());
+            try { if (Directory.Exists(BackupRoot())) Directory.Delete(BackupRoot(), true); }
+            catch { }
+        }
+
         public static void Install(string dir, bool desktop, bool autostart, bool start, bool pawnio)
         {
             LastWarning = "";
             KillApp();
+            string oldVersion = InstalledVersionAt(dir);
+            bool oldExists = File.Exists(Path.Combine(dir, Program.ExeName));
+            if (oldExists && !SameVersion(oldVersion, Program.Version))
+            {
+                BackupCurrent(dir, oldVersion);
+            }
             // The old sensor app uses the same port (8765). Stop it and remove its logon task.
             DeleteTask(Program.OldTaskName);
             Directory.CreateDirectory(dir);
@@ -146,9 +336,13 @@ namespace HardwareMonitorCompanionSetup
                 CreateShortcut(Path.Combine(pub, Program.AppName + ".lnk"), exe, dir);
             }
             if (autostart) CreateTask(exe);
-            WriteUninstallKey(dir);
+            WriteUninstallKey(dir, Program.Version);
             try { File.Copy(Application.ExecutablePath, Path.Combine(dir, "uninstall.exe"), true); }
             catch { }
+            if (HasBackup() && !SameVersion(BackupVersion(), Program.Version))
+            {
+                CreateRollbackShortcut(dir, BackupVersion());
+            }
             if (start)
             {
                 try { Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = true }); }
@@ -164,6 +358,9 @@ namespace HardwareMonitorCompanionSetup
             string pub = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Program.AppName + ".lnk");
             TryDelete(startMenu);
             TryDelete(pub);
+            TryDelete(RollbackShortcutPath());
+            try { if (Directory.Exists(BackupRoot())) Directory.Delete(BackupRoot(), true); }
+            catch { }
             try { Registry.LocalMachine.DeleteSubKeyTree(Program.UninstallKey, false); }
             catch { }
             if (!Directory.Exists(dir)) return;
@@ -224,26 +421,39 @@ namespace HardwareMonitorCompanionSetup
 
         private static void CreateShortcut(string lnkPath, string target, string workDir)
         {
+            CreateShortcut(lnkPath, target, workDir, "", Program.AppName);
+        }
+
+        private static void CreateRollbackShortcut(string dir, string version)
+        {
+            string target = Path.Combine(dir, "uninstall.exe");
+            string desc = "Restore Hardware Monitor Companion" + (string.IsNullOrEmpty(version) ? "" : " v" + version) + " and its settings";
+            CreateShortcut(RollbackShortcutPath(), target, dir, "/rollback", desc);
+        }
+
+        private static void CreateShortcut(string lnkPath, string target, string workDir, string arguments, string description)
+        {
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null) return;
             object shell = Activator.CreateInstance(shellType);
             object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
             Type st = shortcut.GetType();
             st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { target });
+            st.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { arguments ?? "" });
             st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { workDir });
-            st.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { Program.AppName });
+            st.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { description ?? Program.AppName });
             st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { target + ",0" });
             st.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
             if (Marshal.IsComObject(shortcut)) Marshal.ReleaseComObject(shortcut);
             if (Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell);
         }
 
-        private static void WriteUninstallKey(string dir)
+        private static void WriteUninstallKey(string dir, string version)
         {
             using (RegistryKey k = Registry.LocalMachine.CreateSubKey(Program.UninstallKey))
             {
                 k.SetValue("DisplayName", Program.AppName);
-                k.SetValue("DisplayVersion", Program.Version);
+                k.SetValue("DisplayVersion", version);
                 k.SetValue("Publisher", "sLimbutin");
                 k.SetValue("InstallLocation", dir);
                 k.SetValue("DisplayIcon", Path.Combine(dir, Program.ExeName));
@@ -329,6 +539,7 @@ namespace HardwareMonitorCompanionSetup
         private static readonly Color Good = Color.FromArgb(22, 163, 74);
 
         private readonly bool uninstallMode;
+        private readonly bool rollbackMode;
         private readonly TextBox dirBox = new TextBox();
         private readonly CheckBox desktopCheck = new CheckBox();
         private readonly CheckBox autostartCheck = new CheckBox();
@@ -337,25 +548,31 @@ namespace HardwareMonitorCompanionSetup
         private readonly Button actionBtn = new Button();
         private readonly Button browseBtn = new Button();
         private readonly Label status = new Label();
+        private readonly Label backupNote = new Label();
         private bool installed;
 
-        public SetupForm(bool uninstall, string dir)
+        public SetupForm(bool uninstall, bool rollback, string dir)
         {
             uninstallMode = uninstall;
-            Text = uninstall ? "Remove Hardware Monitor Companion" : "Hardware Monitor Companion Setup";
+            rollbackMode = rollback;
+            dirBox.Text = dir;
+            string backupVersion = Setup.BackupVersion();
+            string backupLabel = string.IsNullOrEmpty(backupVersion) ? "the previous version" : "v" + backupVersion;
+            string restoreText = string.IsNullOrEmpty(backupVersion) ? "Restore previous version" : "Restore v" + backupVersion;
+            Text = uninstall ? "Remove Hardware Monitor Companion" : (rollback ? "Restore Hardware Monitor Companion" : "Hardware Monitor Companion Setup");
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Bg;
             ForeColor = Ink;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = uninstall ? new Size(560, 250) : new Size(560, 440);
+            ClientSize = uninstall ? new Size(560, 250) : (rollback ? new Size(560, 280) : new Size(560, 492));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
             catch { }
 
             Label title = new Label
             {
-                Text = uninstall ? "Remove Hardware Monitor Companion" : "Install Hardware Monitor Companion",
+                Text = uninstall ? "Remove Hardware Monitor Companion" : (rollback ? "Restore Hardware Monitor Companion" : "Install Hardware Monitor Companion"),
                 Font = new Font("Segoe UI", 16f, FontStyle.Bold),
                 ForeColor = Ink,
                 AutoSize = true,
@@ -365,14 +582,27 @@ namespace HardwareMonitorCompanionSetup
 
             Label sub = new Label
             {
-                Text = uninstall
-                    ? "This removes the app, its shortcuts and the start with Windows task from this PC. PawnIO stays installed. Layouts and settings are kept."
-                    : "The companion app reads the PC sensors, edits the dashboard and serves the tablet on your local network. It stops the old sensor app so the companion can use port 8765.",
                 ForeColor = Muted,
                 AutoSize = false,
-                Location = new Point(26, 56),
-                Size = new Size(508, 44)
+                Location = new Point(26, 56)
             };
+            if (uninstall)
+            {
+                sub.Text = "This removes the app, its shortcuts and the start with Windows task from this PC. PawnIO stays installed. Layouts and settings are kept.";
+                sub.Size = new Size(508, 44);
+            }
+            else if (rollback)
+            {
+                sub.Text = Setup.HasBackup()
+                    ? "This returns Hardware Monitor Companion to " + backupLabel + ".\r\nIt restores the app, layout and settings saved before the upgrade.\r\nChanges made since the upgrade will be lost."
+                    : "No previous version backup was found. Install a newer version first, then use the Restore shortcut.";
+                sub.Size = new Size(508, 76);
+            }
+            else
+            {
+                sub.Text = "The companion app reads the PC sensors, edits the dashboard and serves the tablet on your local network. It stops the old sensor app so the companion can use port 8765.";
+                sub.Size = new Size(508, 44);
+            }
             Controls.Add(sub);
 
             if (uninstall)
@@ -389,6 +619,45 @@ namespace HardwareMonitorCompanionSetup
                     Text = "Cancel",
                     Location = new Point(188, 180),
                     Size = new Size(110, 40),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.White,
+                    ForeColor = Ink
+                };
+                cancel.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+                cancel.Click += delegate { Close(); };
+                Controls.Add(cancel);
+            }
+            else if (rollback)
+            {
+                Label backupLbl = new Label
+                {
+                    Text = "Backup folder: " + Setup.BackupRoot(),
+                    ForeColor = Muted,
+                    AutoSize = false,
+                    Location = new Point(26, 140),
+                    Size = new Size(508, 36)
+                };
+                Controls.Add(backupLbl);
+                if (!Setup.HasBackup())
+                {
+                    status.ForeColor = Bad;
+                    status.Location = new Point(26, 178);
+                    status.Size = new Size(508, 24);
+                    status.Text = "No backup is available.";
+                    Controls.Add(status);
+                }
+                actionBtn.Text = restoreText;
+                actionBtn.Location = new Point(26, 216);
+                actionBtn.Size = new Size(230, 42);
+                actionBtn.Click += delegate { DoRollback(); };
+                if (!Setup.HasBackup()) actionBtn.Enabled = false;
+                Controls.Add(actionBtn);
+
+                Button cancel = new Button
+                {
+                    Text = "Cancel",
+                    Location = new Point(268, 216),
+                    Size = new Size(110, 42),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = Color.White,
                     ForeColor = Ink
@@ -460,13 +729,21 @@ namespace HardwareMonitorCompanionSetup
                 pawnioCheck.Checked = true;
                 Controls.Add(pawnioCheck);
 
-                status.Location = new Point(26, 294);
-                status.Size = new Size(508, 44);
+                backupNote.Location = new Point(26, 290);
+                backupNote.Size = new Size(508, 40);
+                backupNote.ForeColor = Muted;
+                backupNote.AutoSize = false;
+                Controls.Add(backupNote);
+                dirBox.TextChanged += delegate { UpdateBackupNote(); };
+                UpdateBackupNote();
+
+                status.Location = new Point(26, 334);
+                status.Size = new Size(508, 50);
                 status.ForeColor = Muted;
                 Controls.Add(status);
 
                 actionBtn.Text = "Install";
-                actionBtn.Location = new Point(26, 346);
+                actionBtn.Location = new Point(26, 394);
                 actionBtn.Size = new Size(160, 42);
                 actionBtn.BackColor = Accent;
                 actionBtn.Click += delegate
@@ -479,7 +756,7 @@ namespace HardwareMonitorCompanionSetup
                 Button cancel = new Button
                 {
                     Text = "Cancel",
-                    Location = new Point(198, 346),
+                    Location = new Point(198, 394),
                     Size = new Size(110, 42),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = Color.White,
@@ -512,9 +789,15 @@ namespace HardwareMonitorCompanionSetup
                 Setup.Install(dir, desktopCheck.Checked, autostartCheck.Checked, startCheck.Checked, pawnioCheck.Checked);
                 installed = true;
                 status.ForeColor = Good;
-                status.Text = string.IsNullOrEmpty(Setup.LastWarning)
+                string done = string.IsNullOrEmpty(Setup.LastWarning)
                     ? "Installed. You can close this window."
                     : "Installed, but: " + Setup.LastWarning;
+                string bv = Setup.BackupVersion();
+                if (Setup.HasBackup() && !Setup.SameVersion(bv, Program.Version))
+                {
+                    done += " To return to " + (string.IsNullOrEmpty(bv) ? "the previous version" : "v" + bv) + ", open the Start Menu shortcut Restore Hardware Monitor previous version.";
+                }
+                status.Text = done;
                 actionBtn.Text = "Close";
                 actionBtn.BackColor = Accent;
                 actionBtn.Enabled = true;
@@ -529,6 +812,51 @@ namespace HardwareMonitorCompanionSetup
             {
                 status.ForeColor = Bad;
                 status.Text = "Install failed: " + ex.Message;
+                SetBusy(false);
+            }
+        }
+
+        private void UpdateBackupNote()
+        {
+            string target = dirBox.Text.Trim();
+            string oldVersion = Setup.InstalledVersionAt(target);
+            bool hasOld = File.Exists(Path.Combine(target, Program.ExeName));
+            if (hasOld && !Setup.SameVersion(oldVersion, Program.Version))
+            {
+                string ov = string.IsNullOrEmpty(oldVersion) ? "the previous version" : "v" + oldVersion;
+                backupNote.Text = "Upgrade from " + ov + " to v" + Program.Version + ": setup backs up the old version, layout and settings first. A Start Menu shortcut will let you restore " + ov + ".";
+            }
+            else if (hasOld && Setup.HasBackup() && !Setup.SameVersion(Setup.BackupVersion(), Program.Version))
+            {
+                string bv = Setup.BackupVersion();
+                backupNote.Text = "Setup keeps the backup of " + (string.IsNullOrEmpty(bv) ? "the previous version" : "v" + bv) + ". Use the Start Menu shortcut Restore Hardware Monitor previous version to go back.";
+            }
+            else if (hasOld)
+            {
+                backupNote.Text = "Setup replaces the existing version in this folder.";
+            }
+            else
+            {
+                backupNote.Text = "Setup installs version " + Program.Version + ".";
+            }
+        }
+
+        private void DoRollback()
+        {
+            SetBusy(true);
+            try
+            {
+                string version = Setup.BackupVersion();
+                string target = Setup.InstalledDir();
+                if (string.IsNullOrEmpty(target)) target = dirBox.Text.Trim();
+                Setup.Rollback(target);
+                string label = string.IsNullOrEmpty(version) ? "the previous version" : "v" + version;
+                MessageBox.Show(this, "Hardware Monitor Companion was restored to " + label + ".", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Close();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Restore failed: " + ex.Message, Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 SetBusy(false);
             }
         }

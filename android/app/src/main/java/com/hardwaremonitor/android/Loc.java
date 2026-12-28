@@ -119,6 +119,8 @@ final class Loc {
         // Tablet dashboard edit mode + sensor/chart options
         FI.put("Edit layout", "Muokkaa asettelua");
         FI.put("Done", "Valmis");
+        FI.put("Undo", "Kumoa");
+        FI.put("Redo", "Tee uudelleen");
         FI.put("Locked from PC", "Lukittu tietokoneelta");
         FI.put("+ Sensor", "+ Anturi");
         FI.put("+ Chart", "+ Kaavio");
@@ -168,7 +170,7 @@ final class Loc {
         FI.put("Memory (RAM)", "Muisti (RAM)");
         FI.put("Memory (VRAM)", "Muisti (VRAM)");
         FI.put("Top process font size", "Prosessilistan fonttikoko");
-        FI.put("Line width", "Viivan paksuus");
+        FI.put("Line width (1–8)", "Viivan paksuus (1–8)");
         FI.put("Fill area under line", "Täytä viivan ala");
         FI.put("Range minimum", "Alaraja");
         FI.put("Range maximum", "Yläraja");

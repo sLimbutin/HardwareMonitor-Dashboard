@@ -129,6 +129,9 @@
   .chart-name { font-size: 12px; color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chart-val { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chart-val.sm { font-size: 15px; }
+  .chart-vals { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; flex: none; min-width: 0; }
+  .chart-vals .chart-val { font-size: 16px; }
+  .chart-vals .chart-val.sm { font-size: 12px; }
   .stats-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 2px; margin-top: 4px; overflow: hidden; }
   .stat-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
   .stat-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -151,10 +154,14 @@
   .vbar-track { flex: 1 1 auto; min-height: 12px; width: clamp(14px, 18%, 34px); border-radius: 999px; background: color-mix(in srgb, var(--muted) 22%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
   .vbar-fill { width: 100%; border-radius: 999px; }
   .vbar-axis { width: 100%; display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-  .spark { width: 100%; height: 62px; display: block; margin-top: 6px; overflow: visible; flex: none; }
+  .spark-wrap { display: flex; align-items: stretch; gap: 5px; flex: 1 1 auto; min-height: 62px; margin-top: 6px; }
+  .chart-block.free .spark-wrap, .charts.auto-flow .spark-wrap { flex: 1 1 0; min-height: 10px; }
+  .spark-axis { display: flex; flex-direction: column; justify-content: space-between; flex: none; min-width: 18px; font-size: 9px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .spark-plot { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; }
+  .spark { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+  .spark .grid-line { stroke: color-mix(in srgb, var(--text) 9%, transparent); stroke-width: 1; }
   .spark .zone-warn { fill: #f59e0b; opacity: .14; }
   .spark .zone-crit { fill: #ef4444; opacity: .18; }
-  .chart-block.free .spark, .charts.auto-flow .spark { height: auto; min-height: 10px; flex: 1 1 0; }
   .procs { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 7px; display: grid; gap: 4px; flex: none; overflow: hidden; }
   .proc-row { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); line-height: 1.2; }
   .proc-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -192,6 +199,10 @@
   .msg { margin-top: 9px; font-size: 12.5px; min-height: 18px; color: var(--muted); }
   .msg.ok { color: #34d399; }
   .msg.err { color: #fb7185; }
+  .snapshot-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .snapshot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-sub); }
+  .snapshot-meta { color: var(--muted); font-size: 12.5px; }
+  .snapshot-empty { color: var(--muted); font-size: 12.5px; }
   .help-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
   .help-list code { color: var(--text); background: var(--card-sub); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
   .sensor-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -281,7 +292,7 @@
     }
     .charts.auto-flow { flex: none; grid-auto-rows: auto; }
     .charts.auto-flow .chart-box { flex: none; }
-    .charts.auto-flow .spark { flex: none; height: 62px; }
+    .charts.auto-flow .spark-wrap { flex: none; min-height: 62px; }
     .resize-handle { display: none !important; }
     main { padding: 14px 12px 36px; }
     .topbar { padding: 10px 12px; }
@@ -315,6 +326,8 @@
     </div>
     <div class="dash-toolbar" id="dashToolbar">
       <button type="button" class="btn" id="btnEditMode">Edit layout</button>
+      <button type="button" class="btn" id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button type="button" class="btn" id="btnRedo" title="Redo (Ctrl+Y)" disabled>Redo</button>
       <span class="edit-hint">Drag cards to move them, pull the corner to resize. Drag charts and sensors inside a card, or click one for all its options. Use + Sensor or + Chart on a card to add a sensor or chart.</span>
       <span class="save-state" id="saveState"></span>
     </div>
@@ -345,10 +358,18 @@
         <div class="btn-row">
           <button class="btn primary" id="btnSave">Save &amp; sync</button>
           <button class="btn" id="btnReload">Reload from PC</button>
+          <button class="btn" id="btnUndoJson" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button class="btn" id="btnRedoJson" title="Redo (Ctrl+Y)" disabled>Redo</button>
           <button class="btn" id="btnTemplate">Load Linux template</button>
           <button class="btn" id="btnDownload">Download JSON</button>
         </div>
         <div class="msg" id="layoutMsg"></div>
+      </div>
+      <div class="panel">
+        <h2>Layout snapshots</h2>
+        <p>The bridge keeps the last 10 layouts from before an editor save, a tablet sync or a restore. <strong>Restore</strong> puts one back on the PC and the Android tablet picks it up on its next poll.</p>
+        <div id="snapshotList" class="snapshot-list"><div class="snapshot-empty">No layout snapshots yet.</div></div>
+        <div class="msg" id="snapshotMsg"></div>
       </div>
       <div class="panel">
         <h2>How it works</h2>
@@ -361,6 +382,7 @@
           <li>The tablet address is shown in the terminal where the companion runs. UDP discovery answers on port 48765.</li>
           <li>If no layout was saved before, the Linux default template is used automatically.</li>
           <li>Use <code>--layout file.json</code> on the command line to import a layout at start.</li>
+          <li>The bridge keeps the last 10 layouts from before an editor save, a tablet sync or a restore. Use the <strong>Layout snapshots</strong> panel to restore one with one click.</li>
         </ul>
       </div>
     </div>
@@ -406,6 +428,17 @@ let saveTimer = null;
 let savePending = false;
 let saveInFlight = false;
 let saveAgain = false;
+
+// Layout edit history (undo/redo)
+let layoutUndoStack = [];
+let layoutRedoStack = [];
+let layoutHistoryBaseline = null;
+let popupHistoryBaseline = null;
+let historyInitialized = false;
+let pollKeepHistory = false;
+let layoutSnapshots = [];
+let snapshotListKey = "";
+const LAYOUT_HISTORY_LIMIT = 80;
 
 const CONVERTS = ["none", "mhz_to_ghz", "ghz_to_mhz", "c_to_f", "f_to_c", "auto_speed", "bytes_to_mb", "bytes_to_gb", "mb_to_gb", "rpm", "percent", "volts", "watts"];
 const CONVERT_LABELS = ["None", "MHz → GHz", "GHz → MHz", "°C → °F", "°F → °C", "Auto speed", "Bytes → MB", "Bytes → GB", "MB → GB", "RPM", "Force %", "Volts", "Watts"];
@@ -469,6 +502,25 @@ function formatValue(rawSensor, convert, decimals) {
     case "rpm": unit = "RPM"; break;
   }
   return { text: (fmtNumber(v, d) + (unit ? " " + unit : "")).trim(), missing: false };
+}
+
+function isPercentSensor(sensor, convert) {
+  return convert === "percent" || !!(sensor && String(sensor.unit || "").includes("%"));
+}
+
+function fmtTick(v) {
+  if (!(v > 0)) return "0";
+  if (v >= 10) return String(Math.round(v));
+  const r = Math.round(v * 10) / 10;
+  if (r >= 1) {
+    const i = Math.floor(r + 1e-9);
+    const d = Math.round((r - i) * 10);
+    return d === 0 ? String(i) : i + "." + d;
+  }
+  const h = Math.round(v * 100);
+  if (h === 0) return "0";
+  if (h % 10 === 0) return "0." + (h / 10);
+  return "0." + (h < 10 ? "0" + h : String(h));
 }
 
 function niceCeil(x) {
@@ -578,7 +630,12 @@ function hasRect(o) {
 function rectOf(o) { return { x: numVal(o.x), y: numVal(o.y), w: numVal(o.w), h: numVal(o.h) }; }
 function applyBlockTo(o, b) {
   const n = normalizeBlock(b);
-  o.x = round4(n.x); o.y = round4(n.y); o.w = round4(n.w); o.h = round4(n.h);
+  const w = round4(n.w), h = round4(n.h);
+  let x = round4(clampNum(n.x, 0, Math.max(0, 1 - w)));
+  let y = round4(clampNum(n.y, 0, Math.max(0, 1 - h)));
+  o.x = round4(clampNum(x, 0, Math.max(0, 1 - w)));
+  o.y = round4(clampNum(y, 0, Math.max(0, 1 - h)));
+  o.w = w; o.h = h;
 }
 function clearBlock(o) { delete o.x; delete o.y; delete o.w; delete o.h; }
 
@@ -709,6 +766,235 @@ function resolveCardRects(layout, entries) {
   }
   return rects;
 }
+// ── Canonical layout normalization (matches Windows Model.cs / Android Layout.java) ──
+function wJStr(o, k, def) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, k) || o[k] === null || o[k] === undefined) return def;
+  const v = o[k];
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return def;
+}
+function wJNum(v) {
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  if (typeof v === "string") {
+    const t = v.trim().replace(",", ".");
+    if (!t) return NaN;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return NaN;
+}
+function wJDouble(o, k, def) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, k)) return def;
+  const n = wJNum(o[k]);
+  return Number.isFinite(n) ? n : def;
+}
+function wJDoubleOpt(o, k) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, k)) return NaN;
+  return wJNum(o[k]);
+}
+function wJInt(o, k, def) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, k)) return def;
+  const n = wJNum(o[k]);
+  if (!Number.isFinite(n)) return def;
+  return n >= 0 ? Math.floor(n + 0.5) : Math.ceil(n - 0.5);
+}
+function wJBool(o, k, def) {
+  if (!o || !Object.prototype.hasOwnProperty.call(o, k) || o[k] === null || o[k] === undefined) return def;
+  const v = o[k];
+  if (typeof v === "boolean") return v;
+  if (typeof v === "string") {
+    const t = v.trim().toLowerCase();
+    if (t === "true") return true;
+    if (t === "false") return false;
+    return def;
+  }
+  const n = wJNum(v);
+  if (Number.isFinite(n)) return n !== 0;
+  return def;
+}
+function normHistoryMinutes(m) {
+  if (!Number.isFinite(m) || m <= 0) return 0;
+  let best = 0, bestDiff = Infinity;
+  for (const v of [1, 5, 15, 60, 180, 360, 1440]) {
+    const d = Math.abs(v - m);
+    if (d < bestDiff) { bestDiff = d; best = v; }
+  }
+  return best;
+}
+function normThresholds(arr) {
+  const out = [];
+  if (Array.isArray(arr)) {
+    for (const t of arr) {
+      if (!t || typeof t !== "object" || Array.isArray(t)) continue;
+      out.push({ value: wJDouble(t, "value", 0), color: wJStr(t, "color", "#f59e0b") });
+    }
+  }
+  return out;
+}
+function clampBlockFields(o) {
+  if (!o || typeof o !== "object") return;
+  const x = wJNum(o.x), y = wJNum(o.y), w = wJNum(o.w), h = wJNum(o.h);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) {
+    delete o.x; delete o.y; delete o.w; delete o.h;
+    return;
+  }
+  const n = normalizeBlock({ x, y, w, h });
+  const rw = round4(n.w), rh = round4(n.h);
+  let rx = round4(clampNum(n.x, 0, Math.max(0, 1 - rw)));
+  let ry = round4(clampNum(n.y, 0, Math.max(0, 1 - rh)));
+  rx = clampNum(rx, 0, Math.max(0, 1 - rw));
+  ry = clampNum(ry, 0, Math.max(0, 1 - rh));
+  o.x = rx; o.y = ry; o.w = rw; o.h = rh;
+}
+function clampCardFields(c, dims) {
+  if (!c || typeof c !== "object") return;
+  const x = wJNum(c.x), y = wJNum(c.y), w = wJNum(c.w), h = wJNum(c.h);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) {
+    delete c.x; delete c.y; delete c.w; delete c.h;
+    return;
+  }
+  const maxW = dims.vw, maxH = dims.vh;
+  const rw = round1(clampNum(w, 160, maxW)), rh = round1(clampNum(h, 100, maxH));
+  let rx = round1(clampNum(x, 0, Math.max(0, maxW - rw)));
+  let ry = round1(clampNum(y, 0, Math.max(0, maxH - rh)));
+  rx = clampNum(rx, 0, Math.max(0, maxW - rw));
+  ry = clampNum(ry, 0, Math.max(0, maxH - rh));
+  c.x = rx; c.y = ry; c.w = rw; c.h = rh;
+}
+function normalizeChartLayout(ch) {
+  if (!ch || typeof ch !== "object" || Array.isArray(ch)) return;
+  ch.id = wJStr(ch, "id", "c_" + Date.now());
+  ch.title = wJStr(ch, "title", "Chart") || "Chart";
+  ch.sensorId = wJStr(ch, "sensorId", "");
+  ch.source = wJStr(ch, "source", "hwinfo") === "lhm" ? "lhm" : "hwinfo";
+  ch.color = wJStr(ch, "color", "#38bdf8");
+  ch.fontSize = wJStr(ch, "fontSize", "md");
+  ch.decimals = clampNum(wJInt(ch, "decimals", 1), 0, 4);
+  ch.convert = wJStr(ch, "convert", "none");
+  ch.fill = wJBool(ch, "fill", true);
+  ch.lineWidth = clampNum(wJInt(ch, "lineWidth", 2), 1, 8);
+  let dt = wJStr(ch, "displayType", "chart");
+  if (!DISPLAY_TYPES.includes(dt)) dt = "chart";
+  if (dt === "chart") delete ch.displayType; else ch.displayType = dt;
+  const tp = wJStr(ch, "topProcesses", "");
+  if (tp) ch.topProcesses = tp; else delete ch.topProcesses;
+  const tpf = clampNum(wJInt(ch, "topProcessFontSize", 100), 50, 200);
+  if (tpf !== 100) ch.topProcessFontSize = tpf; else delete ch.topProcessFontSize;
+  for (const k of ["rangeMin", "rangeMax", "zoneWarn", "zoneCrit"]) {
+    const n = wJDoubleOpt(ch, k);
+    if (Number.isFinite(n)) ch[k] = n; else delete ch[k];
+  }
+  const sid2 = wJStr(ch, "sensorId2", "");
+  if (sid2) {
+    ch.sensorId2 = sid2;
+    ch.color2 = wJStr(ch, "color2", "#f472b6") || "#f472b6";
+  } else {
+    delete ch.sensorId2; delete ch.color2;
+  }
+  const hm = normHistoryMinutes(wJInt(ch, "historyMinutes", 0));
+  if (hm > 0) ch.historyMinutes = hm; else delete ch.historyMinutes;
+  clampBlockFields(ch);
+  if (ch.dynamicColor && typeof ch.dynamicColor === "object" && !Array.isArray(ch.dynamicColor)) {
+    const d = ch.dynamicColor;
+    d.enabled = wJBool(d, "enabled", false);
+    d.baseColor = wJStr(d, "baseColor", ch.color) || ch.color || "";
+    d.thresholds = normThresholds(d.thresholds);
+    d.colorSensorId = wJStr(d, "colorSensorId", "");
+    d.colorSensorSource = wJStr(d, "colorSensorSource", "hwinfo") === "lhm" ? "lhm" : "hwinfo";
+    d.colorSensorConvert = wJStr(d, "colorSensorConvert", "none");
+  } else if (Object.prototype.hasOwnProperty.call(ch, "dynamicColor")) {
+    delete ch.dynamicColor;
+  }
+}
+function normalizeSensorLayout(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return;
+  s.id = wJStr(s, "id", "s_" + Date.now());
+  s.label = wJStr(s, "label", "Sensor") || "Sensor";
+  s.sensorId = wJStr(s, "sensorId", "");
+  s.source = wJStr(s, "source", "hwinfo") === "lhm" ? "lhm" : "hwinfo";
+  s.fontSize = wJStr(s, "fontSize", "md");
+  s.decimals = clampNum(wJInt(s, "decimals", 1), 0, 4);
+  s.convert = wJStr(s, "convert", "none");
+  s.chartId = wJStr(s, "chartId", "");
+  let alert = wJDoubleOpt(s, "alertThreshold");
+  if (!Number.isFinite(alert)) alert = wJDoubleOpt(s, "alertAbove");
+  if (Number.isFinite(alert)) s.alertThreshold = alert; else delete s.alertThreshold;
+  delete s.alertAbove;
+  if (wJBool(s, "sparkline", false)) s.sparkline = true; else delete s.sparkline;
+  clampBlockFields(s);
+  if (s.sensorColor && typeof s.sensorColor === "object" && !Array.isArray(s.sensorColor)) {
+    const sc = s.sensorColor;
+    sc.enabled = wJBool(sc, "enabled", false);
+    sc.baseColor = wJStr(sc, "baseColor", "#ffffff");
+    sc.thresholds = normThresholds(sc.thresholds);
+  } else if (Object.prototype.hasOwnProperty.call(s, "sensorColor")) {
+    delete s.sensorColor;
+  }
+}
+function normalizeCardsLayout(cards, pageIds, defaultPageId, dims) {
+  if (!Array.isArray(cards)) return;
+  const kept = [];
+  for (const c of cards) {
+    if (!c || typeof c !== "object" || Array.isArray(c)) continue;
+    c.id = wJStr(c, "id", "card_" + Date.now());
+    c.title = wJStr(c, "title", "Card") || "Card";
+    c.colSpan = Math.max(1, wJInt(c, "colSpan", 6));
+    c.rowSpan = Math.max(1, wJInt(c, "rowSpan", 6));
+    c.sensorColumns = clampNum(wJInt(c, "sensorColumns", 1), 1, 4);
+    c.chartLayout = wJStr(c, "chartLayout", "side") === "stacked" ? "stacked" : "side";
+    const pid = wJStr(c, "pageId", "");
+    c.pageId = pid && (!pageIds.length || pageIds.includes(pid)) ? pid : defaultPageId;
+    const rm = wJDoubleOpt(c, "refreshMs");
+    if (Number.isFinite(rm) && rm >= 250) c.refreshMs = Math.trunc(rm); else delete c.refreshMs;
+    clampCardFields(c, dims);
+    if (Array.isArray(c.charts)) {
+      c.charts = c.charts.filter(x => x && typeof x === "object" && !Array.isArray(x));
+      for (const ch of c.charts) normalizeChartLayout(ch);
+    }
+    if (Array.isArray(c.sensors)) {
+      c.sensors = c.sensors.filter(x => x && typeof x === "object" && !Array.isArray(x));
+      for (const s of c.sensors) normalizeSensorLayout(s);
+    }
+    kept.push(c);
+  }
+  cards.length = 0;
+  for (const c of kept) cards.push(c);
+}
+function normalizeLayout(layout) {
+  if (!layout || typeof layout !== "object" || Array.isArray(layout)) return layout;
+  const dims = layoutDims(layout);
+  if (Object.prototype.hasOwnProperty.call(layout, "refreshMs")) layout.refreshMs = Math.max(250, wJInt(layout, "refreshMs", 250));
+  if (Object.prototype.hasOwnProperty.call(layout, "chartMaxPoints")) layout.chartMaxPoints = clampNum(wJInt(layout, "chartMaxPoints", 30), 5, 300);
+  if (Object.prototype.hasOwnProperty.call(layout, "chartTension")) layout.chartTension = clampNum(wJDouble(layout, "chartTension", 0.4), 0, 1);
+  const pages = Array.isArray(layout.pages) ? layout.pages.filter(p => p && typeof p === "object" && !Array.isArray(p)) : [];
+  const pageIds = pages.map(p => wJStr(p, "id", "")).filter(Boolean);
+  let defaultPageId = wJStr(layout, "defaultPageId", "");
+  if (!defaultPageId || (pageIds.length && !pageIds.includes(defaultPageId))) defaultPageId = pageIds.length ? pageIds[0] : (defaultPageId || "page_main");
+  const cards = cardsArray(layout);
+  if (cards) normalizeCardsLayout(cards, pageIds, defaultPageId, dims);
+  if (Array.isArray(layout.profiles)) {
+    for (const prof of layout.profiles) {
+      if (!prof || typeof prof !== "object" || Array.isArray(prof)) continue;
+      const pp = Array.isArray(prof.pages) ? prof.pages.filter(p => p && typeof p === "object" && !Array.isArray(p)) : [];
+      const pids = pp.map(p => wJStr(p, "id", "")).filter(Boolean);
+      let pd = wJStr(prof, "defaultPageId", "");
+      if (!pd || (pids.length && !pids.includes(pd))) pd = pids.length ? pids[0] : (pd || defaultPageId);
+      normalizeCardsLayout(prof.cards, pids, pd, dims);
+    }
+  }
+  if (layout.minmaxToggles && typeof layout.minmaxToggles === "object" && !Array.isArray(layout.minmaxToggles)) {
+    for (const k of Object.keys(layout.minmaxToggles)) {
+      const v = layout.minmaxToggles[k];
+      if (typeof v === "boolean") continue;
+      if (typeof v === "string" && (v.trim().toLowerCase() === "true" || v.trim().toLowerCase() === "false")) layout.minmaxToggles[k] = v.trim().toLowerCase() === "true";
+      else if (typeof v === "number" && Number.isFinite(v)) layout.minmaxToggles[k] = v !== 0;
+      else delete layout.minmaxToggles[k];
+    }
+  }
+  return layout;
+}
 // PURE-HELPERS-END
 
 function newId(prefix) {
@@ -837,6 +1123,7 @@ function addPresetCard(key) {
     colSpan: 6, rowSpan: 6, sensorColumns: 1, chartLayout: "side", pageId, charts, sensors: []
   };
   cards.push(card);
+  pushLayoutHistory();
   renderDashboard();
   scheduleAutoSave();
   msg.className = "msg ok";
@@ -1015,10 +1302,11 @@ function chartBoxHtml(ch, map) {
     const range = widgetRange(ch, sensor, v, key);
     const frac = Number.isFinite(v) ? Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0]))) : 0;
     const color = ch.color || "var(--accent)";
+    const showRange = !isPercentSensor(sensor, ch.convert);
     const fmtNum = (n) => (n === Math.round(n) ? String(Math.round(n)) : (Math.round(n * 10) / 10).toString());
     return `<div class="chart-box">
       <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
-      <div class="vbar-box"><div class="vbar-track"><div class="vbar-fill" style="height:${(frac * 100).toFixed(1)}%;background:${esc(color)}"></div></div><div class="vbar-axis"><span>${esc(fmtNum(range[0]))}</span><span>${esc(fmtNum(range[1]))}</span></div></div>
+      <div class="vbar-box"><div class="vbar-track"><div class="vbar-fill" style="height:${(frac * 100).toFixed(1)}%;background:${esc(color)}"></div></div>${showRange ? `<div class="vbar-axis"><span>${esc(fmtNum(range[0]))}</span><span>${esc(fmtNum(range[1]))}</span></div>` : ""}</div>
     </div>`;
   }
   if (display === "clock") {
@@ -1060,9 +1348,19 @@ function chartBoxHtml(ch, map) {
       return `<div class="proc-row"><span>${name}</span><span>${vt}</span></div>`;
     }).join("") + "</div>";
   }
+  const multi = (display === "multiline" || display === "stacked") && ch.sensorId2;
+  let headVals = `<span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span>`;
+  if (multi) {
+    const fmt2 = formatValue(map.get(ch.sensorId2), ch.convert, ch.decimals);
+    const c1 = ch.color || "var(--accent)";
+    const c2 = ch.color2 || "#f472b6";
+    const sm = String(fmt.text).length + String(fmt2.text).length > 14 ? " sm" : "";
+    headVals = `<span class="chart-vals"><span class="chart-val${sm}" style="color:${esc(c1)}">${esc(fmt.text)}</span><span class="chart-val${sm}" style="color:${esc(c2)}">${esc(fmt2.text)}</span></span>`;
+  }
+  const isGraph = display === "chart" || display === "multiline" || display === "stacked";
   return `<div class="chart-box">
-    <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
-    <svg class="spark" data-chart="${esc(ch.id || ch.sensorId)}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span>${headVals}</div>
+    <div class="spark-wrap">${isGraph ? '<div class="spark-axis"></div>' : ""}<div class="spark-plot"><svg class="spark" data-chart="${esc(ch.id || ch.sensorId)}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
     ${procHtml}
   </div>`;
 }
@@ -1106,16 +1404,19 @@ function recordHistory() {
 function drawSparklines() {
   const nodes = document.querySelectorAll("svg.spark");
   const allCharts = layoutCards(currentLayout).flatMap(c => c.charts || []);
+  const sensorById = sensorMap();
   for (const svg of nodes) {
     const key = svg.getAttribute("data-chart");
+    const axis = svg.closest(".spark-wrap")?.querySelector(".spark-axis");
     const arr = (history[key] || []).filter(Number.isFinite);
-    if (arr.length < 2) { svg.innerHTML = ""; continue; }
+    if (arr.length < 2) { svg.innerHTML = ""; if (axis) axis.innerHTML = ""; continue; }
     const cardData = allCharts.find(c => (c.id || c.sensorId) === key) || {};
     const display = cardData.displayType || "chart";
     const color = cardData.color || "var(--accent)";
     const color2 = cardData.color2 || "#f472b6";
     const stacked = display === "stacked";
     const multiline = display === "multiline";
+    const isGraph = display === "chart" || multiline || stacked;
     let arr2 = [];
     if ((stacked || multiline) && cardData.sensorId2) arr2 = (history[key + ":2"] || []).filter(Number.isFinite);
     let a = arr, b = [];
@@ -1125,25 +1426,38 @@ function drawSparklines() {
       b = arr2.slice(-n);
     }
     const hasB = b.length >= 2;
-    let min, max;
+    const sensor = sensorById.get(cardData.sensorId);
+    const isPct = isPercentSensor(sensor, cardData.convert);
+    let maxVal;
     if (stacked) {
-      min = 0;
       let mx = 0;
       for (let i = 0; i < a.length; i++) {
         const s = Math.max(0, a[i]) + (hasB ? Math.max(0, b[i]) : 0);
         if (s > mx) mx = s;
       }
-      max = mx > 0 ? mx * 1.08 : 1;
+      maxVal = mx > 0 ? niceCeil(mx) : 1;
+    } else if (isPct) {
+      maxVal = 100;
     } else {
-      min = Math.min(...a, ...b);
-      max = Math.max(...a, ...b);
-      if (max - min < 1e-9) { max = min + 1; min = min - 1; }
-      const pad = (max - min) * 0.12;
-      min -= pad; max += pad;
+      let mx = 0;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] > mx) mx = a[i];
+        if (hasB && b[i] > mx) mx = b[i];
+      }
+      maxVal = mx > 0 ? niceCeil(mx) : 1;
     }
-    const yOf = (v) => 30 - ((v - min) / (max - min)) * 28 - 1;
+    if (!(maxVal > 0)) maxVal = 1;
+    const yOf = (v) => 30 - Math.max(0, Math.min(1, v / maxVal)) * 28 - 1;
+    let grid = "";
+    if (isGraph) {
+      if (axis) axis.innerHTML = [4, 3, 2, 1, 0].map(k => `<span>${esc(fmtTick(maxVal * k / 4))}</span>`).join("");
+      for (let k = 0; k <= 4; k++) {
+        const yy = yOf(maxVal * k / 4).toFixed(2);
+        grid += `<line class="grid-line" x1="0" y1="${yy}" x2="100" y2="${yy}" vector-effect="non-scaling-stroke"></line>`;
+      }
+    }
     let zones = "";
-    if (display === "chart" || multiline || stacked) {
+    if (isGraph) {
       const addZone = (v, cls) => {
         if (v == null || v === "") return;
         const n = Number(v);
@@ -1186,7 +1500,7 @@ function drawSparklines() {
         body += stroke(p1, color);
       }
     }
-    svg.innerHTML = zones + body;
+    svg.innerHTML = zones + grid + body;
   }
 }
 
@@ -1307,6 +1621,94 @@ function editorBusy() {
   return !!dragState || !!popupState || saveTimer !== null || saveInFlight || savePending;
 }
 
+// ── Layout undo/redo history ───────────────────────────────────────────────
+
+function updateLayoutHistoryButtons() {
+  const canUndo = layoutUndoStack.length > 0;
+  const canRedo = layoutRedoStack.length > 0;
+  for (const id of ["btnUndo", "btnUndoJson"]) { const b = $(id); if (b) b.disabled = !canUndo; }
+  for (const id of ["btnRedo", "btnRedoJson"]) { const b = $(id); if (b) b.disabled = !canRedo; }
+}
+
+function resetLayoutHistory(snapshot) {
+  layoutUndoStack = [];
+  layoutRedoStack = [];
+  layoutHistoryBaseline = snapshot != null ? snapshot : JSON.stringify(currentLayout);
+  popupHistoryBaseline = null;
+  historyInitialized = true;
+  updateLayoutHistoryButtons();
+}
+
+function pushLayoutHistory() {
+  const snap = JSON.stringify(currentLayout);
+  if (!historyInitialized || layoutHistoryBaseline == null) { resetLayoutHistory(snap); return; }
+  if (snap === layoutHistoryBaseline) return;
+  layoutUndoStack.push(layoutHistoryBaseline);
+  if (layoutUndoStack.length > LAYOUT_HISTORY_LIMIT) layoutUndoStack.shift();
+  layoutRedoStack.length = 0;
+  layoutHistoryBaseline = snap;
+  updateLayoutHistoryButtons();
+}
+
+function commitPopupHistory() {
+  if (popupHistoryBaseline == null) return;
+  const snap = JSON.stringify(currentLayout);
+  const before = layoutHistoryBaseline != null ? layoutHistoryBaseline : popupHistoryBaseline;
+  if (snap !== before) {
+    layoutUndoStack.push(before);
+    if (layoutUndoStack.length > LAYOUT_HISTORY_LIMIT) layoutUndoStack.shift();
+    layoutRedoStack.length = 0;
+    layoutHistoryBaseline = snap;
+  }
+  popupHistoryBaseline = null;
+  updateLayoutHistoryButtons();
+}
+
+function applyLayoutHistorySnapshot(snap) {
+  currentLayout = normalizeLayout(JSON.parse(snap));
+  layoutHistoryBaseline = JSON.stringify(currentLayout);
+  popupHistoryBaseline = null;
+  layoutDirty = true;
+  const ta = $("layoutText");
+  if (ta) ta.value = JSON.stringify(currentLayout, null, 2);
+  applyTheme(currentLayout);
+  renderDashboard();
+  scheduleAutoSave();
+  updateLayoutHistoryButtons();
+}
+
+function undoLayout() {
+  if (dragState) return;
+  if (popupState) closePopup();
+  if (!layoutUndoStack.length) return;
+  const prev = layoutUndoStack.pop();
+  const cur = JSON.stringify(currentLayout);
+  layoutRedoStack.push(cur);
+  applyLayoutHistorySnapshot(prev);
+}
+
+function redoLayout() {
+  if (dragState) return;
+  if (popupState) closePopup();
+  if (!layoutRedoStack.length) return;
+  const next = layoutRedoStack.pop();
+  const cur = JSON.stringify(currentLayout);
+  layoutUndoStack.push(cur);
+  applyLayoutHistorySnapshot(next);
+}
+
+function isTextEditTarget(e) {
+  const t = e && e.target;
+  if (!t) return false;
+  if (t.isContentEditable) return true;
+  if (t.tagName === "TEXTAREA") return true;
+  if (t.tagName === "INPUT") {
+    const type = String(t.type || "text").toLowerCase();
+    return !["checkbox", "radio", "button", "submit", "reset", "color", "range", "file"].includes(type);
+  }
+  return false;
+}
+
 async function pollEditor(forceTextarea = false) {
   try {
     if (editorBusy() && !forceTextarea) return;
@@ -1317,19 +1719,26 @@ async function pollEditor(forceTextarea = false) {
     if (editorBusy() && !forceTextarea) return;
     if (typeof data.rev === "number") knownRev = data.rev;
     if (data.layout) {
-      currentLayout = data.layout;
+      const incoming = normalizeLayout(data.layout);
+      const incomingSnap = JSON.stringify(incoming);
+      const prevSnap = JSON.stringify(currentLayout);
+      const remoteChanged = historyInitialized && incomingSnap !== prevSnap && incomingSnap !== layoutHistoryBaseline && !pollKeepHistory;
+      currentLayout = incoming;
       layoutLoaded = true;
       applyTheme(currentLayout);
       renderDashboard();
       if (!layoutDirty) {
         $("layoutText").value = JSON.stringify(currentLayout, null, 2);
       }
+      if (!historyInitialized || remoteChanged) resetLayoutHistory(incomingSnap);
+      else if (pollKeepHistory) { layoutHistoryBaseline = incomingSnap; updateLayoutHistoryButtons(); }
     } else if (!layoutLoaded && data.rev >= 0) {
       layoutLoaded = true;
-      currentLayout = DEFAULT_LAYOUT;
+      currentLayout = normalizeLayout(DEFAULT_LAYOUT);
       applyTheme(currentLayout);
       renderDashboard();
       if ($("layoutText").value.trim() === "") $("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);
+      resetLayoutHistory(JSON.stringify(currentLayout));
     }
   } catch (e) { /* keep trying */ }
 }
@@ -1342,10 +1751,12 @@ async function saveLayout() {
   if (!obj || Array.isArray(obj) || (!Array.isArray(obj.config) && !Array.isArray(obj.cards) && !obj.theme)) {
     msg.className = "msg err"; msg.textContent = "Layout must be a JSON object with config and theme."; return;
   }
+  normalizeLayout(obj);
+  $("layoutText").value = JSON.stringify(obj, null, 2);
   const btn = $("btnSave");
   btn.disabled = true;
   try {
-    const res = await fetch("/api/v1/layout/state", {
+    const res = await fetch("/api/v1/layout/state?source=editor", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj, null, 2)
     });
     const data = await res.json().catch(() => ({}));
@@ -1354,13 +1765,16 @@ async function saveLayout() {
     savePending = false;
     layoutDirty = false;
     currentLayout = obj;
+    pushLayoutHistory();
     applyTheme(currentLayout);
     renderDashboard();
     knownRev = -1;
-    await pollEditor(true);
+    pollKeepHistory = true;
+    try { await pollEditor(true); } finally { pollKeepHistory = false; }
     msg.className = "msg ok";
     msg.textContent = "Saved. The tablet picks up the new layout automatically.";
     setSaveState("Saved", "ok");
+    await pollLayoutSnapshots();
   } catch (e) {
     msg.className = "msg err";
     msg.textContent = "Save failed: " + e.message;
@@ -1378,6 +1792,7 @@ function activateTab(tab) {
   document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
   if (tab !== "dashboard") closePopup();
   if (tab === "sensors") renderSensorsTable();
+  if (tab === "layout") pollLayoutSnapshots();
   if (tab === "dashboard") { renderDashboard(); renderHeroWeather(); }
 }
 
@@ -1404,7 +1819,7 @@ async function persistCurrentLayout() {
   savePending = false;
   setSaveState("Saving…", "");
   try {
-    const res = await fetch("/api/v1/layout/state", {
+    const res = await fetch("/api/v1/layout/state?source=editor", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(currentLayout, null, 2)
     });
     const data = await res.json().catch(() => ({}));
@@ -1414,6 +1829,7 @@ async function persistCurrentLayout() {
     knownRev = -1;
     setMsg("Layout saved. The tablet picks up the new layout automatically.", "ok");
     setSaveState("Saved", "ok");
+    await pollLayoutSnapshots();
   } catch (e) {
     savePending = true;
     setMsg("Save failed: " + e.message, "err");
@@ -1421,6 +1837,69 @@ async function persistCurrentLayout() {
   } finally {
     saveInFlight = false;
     if (saveAgain) { saveAgain = false; scheduleAutoSave(50); }
+  }
+}
+
+function snapshotSourceLabel(source) {
+  if (source === "tablet") return "Before tablet sync";
+  if (source === "restore") return "Before restore";
+  if (source === "import") return "Before import";
+  if (source === "editor") return "Before editor sync";
+  return "Before sync";
+}
+
+function renderLayoutSnapshots() {
+  const box = $("snapshotList");
+  if (!box) return;
+  if (!layoutSnapshots.length) {
+    box.innerHTML = '<div class="snapshot-empty">No layout snapshots yet. Snapshots appear after the next layout save or tablet sync.</div>';
+    return;
+  }
+  box.innerHTML = layoutSnapshots.map(s => {
+    const when = new Date(Number(s.time)).toLocaleString();
+    return '<div class="snapshot-row"><span class="snapshot-meta">' + esc(snapshotSourceLabel(s.source)) + ' · ' + esc(when) + '</span><button type="button" class="btn" data-restore-snapshot="' + esc(s.id) + '">Restore</button></div>';
+  }).join("");
+}
+
+async function pollLayoutSnapshots() {
+  try {
+    const res = await fetch("/api/v1/layout/snapshots", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.ok || !Array.isArray(data.snapshots)) return;
+    const key = JSON.stringify(data.snapshots);
+    if (key === snapshotListKey) return;
+    snapshotListKey = key;
+    layoutSnapshots = data.snapshots;
+    renderLayoutSnapshots();
+  } catch (e) { /* keep trying */ }
+}
+
+async function restoreLayoutSnapshot(id) {
+  const msg = $("snapshotMsg");
+  if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+  savePending = false;
+  saveAgain = false;
+  for (let i = 0; i < 50 && saveInFlight; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  try {
+    const res = await fetch("/api/v1/layout/snapshots/restore", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || "HTTP " + res.status);
+    closePopup();
+    layoutDirty = false;
+    knownRev = -1;
+    await pollEditor(true);
+    resetLayoutHistory(JSON.stringify(currentLayout));
+    $("layoutText").value = JSON.stringify(currentLayout, null, 2);
+    msg.className = "msg ok";
+    msg.textContent = "Snapshot restored. The tablet picks up the new layout automatically.";
+    setMsg("Layout snapshot restored.", "ok");
+    await pollLayoutSnapshots();
+  } catch (e) {
+    msg.className = "msg err";
+    msg.textContent = "Restore failed: " + e.message;
   }
 }
 
@@ -1691,20 +2170,21 @@ function finishDrag(e, cancelled) {
   try { canvasEl.releasePointerCapture(e.pointerId); } catch (err) { }
   if (cancelled) {
     renderDashboard();
-    if (st.froze) scheduleAutoSave();
+    if (st.froze) { pushLayoutHistory(); scheduleAutoSave(); }
     return;
   }
   if (st.moved) {
     renderDashboard();
+    pushLayoutHistory();
     scheduleAutoSave();
     return;
   }
   if (st.click) {
-    if (st.froze) scheduleAutoSave();
+    if (st.froze) { pushLayoutHistory(); scheduleAutoSave(); }
     openPopupFor(st.click);
     return;
   }
-  if (st.froze) { renderDashboard(); scheduleAutoSave(); }
+  if (st.froze) { renderDashboard(); pushLayoutHistory(); scheduleAutoSave(); }
 }
 
 $("dashCanvas").addEventListener("pointerup", (e) => finishDrag(e, false));
@@ -1920,6 +2400,7 @@ function hidePopupOnly() {
 
 function closePopup() {
   if (!popupState) return;
+  commitPopupHistory();
   const dirty = popupState.dirty;
   hidePopupOnly();
   renderDashboard();
@@ -1957,6 +2438,7 @@ function openPopupFor(click) {
     froze = freezeSensorBlocks(card, cardEl) || froze;
   }
   renderDashboard();
+  if (froze) pushLayoutHistory();
   if (kind === "sensor") openSensorPopup(card, obj, froze);
   else openChartPopup(card, obj, froze);
 }
@@ -1964,7 +2446,7 @@ function openPopupFor(click) {
 // ── Sensor options popup ──────────────────────────────────────────────────
 
 function sensorObjectDefaults(s) {
-  if (!s.sensorColor || typeof s.sensorColor !== "object") s.sensorColor = { enabled: false, baseColor: "#f0fdfa", thresholds: [] };
+  if (!s.sensorColor || typeof s.sensorColor !== "object") s.sensorColor = { enabled: false, baseColor: "#ffffff", thresholds: [] };
   if (!Array.isArray(s.sensorColor.thresholds)) s.sensorColor.thresholds = [];
   return s.sensorColor;
 }
@@ -2034,6 +2516,7 @@ function addSensorToCard(card) {
   const sensor = { id: newId("s_"), label: "Sensor", sensorId: "", source: "hwinfo", fontSize: "md", decimals: 1, convert: "none", chartId: "" };
   applyBlockTo(sensor, placeNewSensorBlock(card));
   card.sensors.push(sensor);
+  pushLayoutHistory();
   renderDashboard();
   openSensorPopup(card, sensor, true);
   scheduleAutoSave();
@@ -2048,16 +2531,19 @@ function addChartToCard(card) {
   if (!Array.isArray(card.charts)) card.charts = [];
   const chart = {
     id: newId("c_"), title: "Chart", sensorId: "", source: "hwinfo", color: "#38bdf8",
-    fontSize: "md", decimals: 1, convert: "none", fill: true, lineWidth: 2, displayType: "chart"
+    fontSize: "md", decimals: 1, convert: "none", fill: true, lineWidth: 2
   };
   applyBlockTo(chart, placeNewBlock(card, 0.48, 0.34));
+  normalizeChartLayout(chart);
   card.charts.push(chart);
+  pushLayoutHistory();
   renderDashboard();
   openChartPopup(card, chart, true);
   scheduleAutoSave();
 }
 
 function duplicateSensor(card, sensor) {
+  if (popupState) commitPopupHistory();
   const copy = JSON.parse(JSON.stringify(sensor));
   copy.id = newId("s_");
   copy.label = (copy.label || "Sensor") + " copy";
@@ -2065,15 +2551,18 @@ function duplicateSensor(card, sensor) {
   if (!Array.isArray(card.sensors)) card.sensors = [];
   const i = card.sensors.indexOf(sensor);
   card.sensors.splice(i >= 0 ? i + 1 : card.sensors.length, 0, copy);
+  pushLayoutHistory();
   renderDashboard();
   openSensorPopup(card, copy, true);
   scheduleAutoSave();
 }
 
 function deleteSensor(card, sensor) {
+  if (popupState) commitPopupHistory();
   const arr = Array.isArray(card.sensors) ? card.sensors : [];
   const i = arr.indexOf(sensor);
   if (i >= 0) arr.splice(i, 1);
+  pushLayoutHistory();
   hidePopupOnly();
   renderDashboard();
   scheduleAutoSave();
@@ -2135,6 +2624,9 @@ function openSensorPopup(card, sensor, dirty) {
   if (!card || !sensor) return;
   popupState = { kind: "sensor", card, obj: sensor, dirty: !!dirty };
   showPopup();
+  const snap = JSON.stringify(currentLayout);
+  popupHistoryBaseline = snap;
+  if (historyInitialized) layoutHistoryBaseline = snap;
 }
 
 function bindSensorPopup() {
@@ -2157,8 +2649,7 @@ function bindSensorPopup() {
   $("sp-link").addEventListener("change", (e) => {
     const newId = e.target.value || "";
     s.chartId = newId;
-    if (newId) clearBlock(s);
-    else if (!hasRect(s)) {
+    if (!newId && !hasRect(s)) {
       const cardEl = findCardEl(card);
       if (cardEl) { freezeChartBlocks(card, cardEl); freezeSensorBlocks(card, cardEl); }
       applyBlockTo(s, placeNewSensorBlock(card));
@@ -2177,7 +2668,7 @@ function bindSensorPopup() {
   $("sp-spark").addEventListener("change", (e) => { s.sparkline = e.target.checked; changed(); });
   $("sp-minmax").addEventListener("change", (e) => {
     if (!currentLayout.minmaxToggles || typeof currentLayout.minmaxToggles !== "object") currentLayout.minmaxToggles = {};
-    if (e.target.checked) currentLayout.minmaxToggles[s.id] = true; else delete currentLayout.minmaxToggles[s.id];
+    currentLayout.minmaxToggles[s.id] = !!e.target.checked;
     changed();
   });
   $("sp-color-enabled").addEventListener("change", (e) => { sc.enabled = e.target.checked; changed(); });
@@ -2207,11 +2698,11 @@ function normProc(v) {
 }
 
 function historyValue(v) {
-  const n = Number(v) || 0;
-  return HISTORY_MINUTES.includes(n) ? n : 0;
+  return normHistoryMinutes(wJInt({ v }, "v", 0));
 }
 
 function duplicateChart(card, chart) {
+  if (popupState) commitPopupHistory();
   const copy = JSON.parse(JSON.stringify(chart));
   copy.id = newId("c_");
   copy.title = (copy.title || "Chart") + " copy";
@@ -2219,16 +2710,19 @@ function duplicateChart(card, chart) {
   if (!Array.isArray(card.charts)) card.charts = [];
   const i = card.charts.indexOf(chart);
   card.charts.splice(i >= 0 ? i + 1 : card.charts.length, 0, copy);
+  pushLayoutHistory();
   renderDashboard();
   openChartPopup(card, copy, true);
   scheduleAutoSave();
 }
 
 function deleteChart(card, chart) {
+  if (popupState) commitPopupHistory();
   const arr = Array.isArray(card.charts) ? card.charts : [];
   const i = arr.indexOf(chart);
   if (i >= 0) arr.splice(i, 1);
   for (const s of (card.sensors || [])) if (s.chartId === chart.id) s.chartId = "";
+  pushLayoutHistory();
   hidePopupOnly();
   renderDashboard();
   scheduleAutoSave();
@@ -2252,7 +2746,7 @@ function chartPopupHtml() {
     pfRow("Font size", `<select id="cp-font">${optList(FONT_SIZES, FONT_LABELS, ch.fontSize || "md")}</select>`) +
     pfRow("Decimals", `<input type="number" id="cp-dec" class="pf-num-s" min="0" max="4" step="1" value="${clampInt(ch.decimals, 0, 4, 1)}">`) +
     pfRow("Convert", `<select id="cp-convert">${optList(CONVERTS, CONVERT_LABELS, selectedConvert)}</select>`) +
-    pfRow("Line width (1–6)", `<input type="number" id="cp-line" class="pf-num-s" min="1" max="6" step="1" value="${clampInt(ch.lineWidth, 1, 6, 2)}">`) +
+    pfRow("Line width (1–8)", `<input type="number" id="cp-line" class="pf-num-s" min="1" max="8" step="1" value="${clampInt(ch.lineWidth, 1, 8, 2)}">`) +
     checkboxRow("Fill area under line", "cp-fill", ch.fill !== false)
   )}
   ${pfSection("Top processes",
@@ -2296,6 +2790,9 @@ function openChartPopup(card, chart, dirty) {
   if (!card || !chart) return;
   popupState = { kind: "chart", card, obj: chart, dirty: !!dirty };
   showPopup();
+  const snap = JSON.stringify(currentLayout);
+  popupHistoryBaseline = snap;
+  if (historyInitialized) layoutHistoryBaseline = snap;
 }
 
 function bindChartPopup() {
@@ -2309,12 +2806,16 @@ function bindChartPopup() {
   fillSensorSelect(picker, "", ch.sensorId || "", "— No sensor —");
   search.addEventListener("input", () => fillSensorSelect(picker, search.value, ch.sensorId || "", "— No sensor —"));
   picker.addEventListener("change", () => { ch.sensorId = picker.value; changed(); });
-  $("cp-display").addEventListener("change", (e) => { ch.displayType = e.target.value; changed(); });
+  $("cp-display").addEventListener("change", (e) => {
+    if (e.target.value === "chart") delete ch.displayType; else ch.displayType = e.target.value;
+    changed();
+  });
   const search2 = $("cp-sensor2-search"), picker2 = $("cp-sensor2");
   fillSensorSelect(picker2, "", ch.sensorId2 || "", "— None —");
   search2.addEventListener("input", () => fillSensorSelect(picker2, search2.value, ch.sensorId2 || "", "— None —"));
   picker2.addEventListener("change", () => {
-    if (picker2.value) ch.sensorId2 = picker2.value; else delete ch.sensorId2;
+    if (picker2.value) ch.sensorId2 = picker2.value;
+    else { delete ch.sensorId2; delete ch.color2; }
     changed();
   });
   bindColorPair("cp-color2-picker", "cp-color2-hex", (v) => { ch.color2 = v; }, changed);
@@ -2327,7 +2828,7 @@ function bindChartPopup() {
   $("cp-convert").addEventListener("change", (e) => { ch.convert = e.target.value; changed(); });
   $("cp-line").addEventListener("change", (e) => {
     const n = parseInt(e.target.value, 10);
-    if (Number.isFinite(n)) { ch.lineWidth = Math.max(1, Math.min(6, n)); e.target.value = String(ch.lineWidth); changed(); }
+    if (Number.isFinite(n)) { ch.lineWidth = Math.max(1, Math.min(8, n)); e.target.value = String(ch.lineWidth); changed(); }
   });
   $("cp-fill").addEventListener("change", (e) => { ch.fill = e.target.checked; changed(); });
   $("cp-proc").addEventListener("change", (e) => {
@@ -2337,7 +2838,11 @@ function bindChartPopup() {
   });
   $("cp-procsize").addEventListener("change", (e) => {
     const n = parseInt(e.target.value, 10);
-    if (Number.isFinite(n)) { ch.topProcessFontSize = Math.max(50, Math.min(200, n)); e.target.value = String(ch.topProcessFontSize); changed(); }
+    if (Number.isFinite(n)) {
+      const sz = Math.max(50, Math.min(200, n));
+      if (sz === 100) delete ch.topProcessFontSize; else ch.topProcessFontSize = sz;
+      e.target.value = String(sz); changed();
+    }
   });
   $("cp-rmin").addEventListener("input", (e) => {
     const raw = e.target.value.trim();
@@ -2364,8 +2869,8 @@ function bindChartPopup() {
     changed();
   });
   $("cp-history").addEventListener("change", (e) => {
-    const n = parseInt(e.target.value, 10);
-    if (Number.isFinite(n) && n > 0) ch.historyMinutes = n; else delete ch.historyMinutes;
+    const n = normHistoryMinutes(parseInt(e.target.value, 10));
+    if (n > 0) ch.historyMinutes = n; else delete ch.historyMinutes;
     changed();
   });
   $("cp-dyn-enabled").addEventListener("change", (e) => { dc.enabled = e.target.checked; changed(); });
@@ -2394,6 +2899,10 @@ $("presetButtons").addEventListener("click", (e) => {
   if (b) addPresetCard(b.dataset.preset);
 });
 $("btnSave").addEventListener("click", saveLayout);
+$("snapshotList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-restore-snapshot]");
+  if (b) restoreLayoutSnapshot(b.getAttribute("data-restore-snapshot"));
+});
 $("btnReload").addEventListener("click", async () => {
   closePopup();
   if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
@@ -2401,6 +2910,7 @@ $("btnReload").addEventListener("click", async () => {
   layoutDirty = false;
   knownRev = -1;
   await pollEditor(true);
+  resetLayoutHistory(JSON.stringify(currentLayout));
   setMsg("Loaded the current layout from the PC.", "ok");
 });
 $("btnTemplate").addEventListener("click", () => {
@@ -2435,9 +2945,22 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
 $("btnEditMode").addEventListener("click", () => setEditMode(!editMode));
+for (const [id, fn] of [["btnUndo", undoLayout], ["btnUndoJson", undoLayout], ["btnRedo", redoLayout], ["btnRedoJson", redoLayout]]) {
+  const b = $(id);
+  if (b) b.addEventListener("click", fn);
+}
 $("popupOverlay").addEventListener("click", (e) => { if (e.target === $("popupOverlay")) closePopup(); });
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && popupState) closePopup(); });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && popupState) { closePopup(); return; }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (isTextEditTarget(e)) return;
+  const k = String(e.key || "").toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); undoLayout(); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redoLayout(); }
+});
 
+normalizeLayout(currentLayout);
+resetLayoutHistory(JSON.stringify(currentLayout));
 applyTheme(currentLayout);
 $("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);
 renderDashboard();
@@ -2445,6 +2968,8 @@ updateClock();
 setInterval(updateClock, 1000);
 pollSensors();
 pollEditor(true);
+pollLayoutSnapshots();
+setInterval(pollLayoutSnapshots, 5000);
 startSensorStream();
 setInterval(() => { if (!sensorStreamOpen) pollSensors(); }, 1000);
 setInterval(() => pollEditor(false), 2500);

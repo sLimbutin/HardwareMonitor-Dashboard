@@ -452,11 +452,12 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             AddRow(s, "Page", cbPage);
         }
         var fl = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
-        int maxW = Math.Max(160, _app.Layout.Width), maxH = Math.Max(100, _app.Layout.Height);
-        fl.Controls.Add(FieldBox("X (pixels)", MkNum((decimal)Math.Round(rect.X), 0, maxW, 10, v => { MaterializeForEdit(card); card.X = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
-        fl.Controls.Add(FieldBox("Y (pixels)", MkNum((decimal)Math.Round(rect.Y), 0, maxH, 10, v => { MaterializeForEdit(card); card.Y = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
-        fl.Controls.Add(FieldBox("Width (pixels)", MkNum((decimal)Math.Round(rect.W), 160, maxW, 10, v => { MaterializeForEdit(card); card.W = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
-        fl.Controls.Add(FieldBox("Height (pixels)", MkNum((decimal)Math.Round(rect.H), 100, maxH, 10, v => { MaterializeForEdit(card); card.H = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
+        int maxW = Math.Max(640, _app.Layout.Width), maxH = Math.Max(400, _app.Layout.Height);
+        void CommitCard() { Model.ClampCard(card, _app.Layout.Width, _app.Layout.Height); _app.MarkEdited(); UpdateSubtitle(); }
+        fl.Controls.Add(FieldBox("X (pixels)", MkNum((decimal)Math.Round(rect.X), 0, maxW, 10, v => { MaterializeForEdit(card); card.X = (double)v; CommitCard(); })));
+        fl.Controls.Add(FieldBox("Y (pixels)", MkNum((decimal)Math.Round(rect.Y), 0, maxH, 10, v => { MaterializeForEdit(card); card.Y = (double)v; CommitCard(); })));
+        fl.Controls.Add(FieldBox("Width (pixels)", MkNum((decimal)Math.Round(rect.W), 160, maxW, 10, v => { MaterializeForEdit(card); card.W = (double)v; CommitCard(); })));
+        fl.Controls.Add(FieldBox("Height (pixels)", MkNum((decimal)Math.Round(rect.H), 100, maxH, 10, v => { MaterializeForEdit(card); card.H = (double)v; CommitCard(); })));
         fl.Controls.Add(FieldBox("Sensor columns (auto layout)", MkNum(card.SensorColumns, 1, 16, 1, v => { card.SensorColumns = (int)v; _app.MarkEdited(); })));
         int li = Array.IndexOf(Model.LAYOUTS, card.ChartLayout); if (li < 0) li = 0;
         fl.Controls.Add(FieldBox("Chart layout (auto layout)", MkCombo(Model.LAYOUT_LABELS, li, i => { card.ChartLayout = Model.LAYOUTS[i]; _app.MarkEdited(); }, 150)));
@@ -598,6 +599,12 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
                     if (_selChart < 0 || _selChart >= card.Charts.Count) return;
                     ChartSpec copy = CloneChart(card.Charts[_selChart]);
                     copy.Id = Model.NewId("c_");
+                    copy.Title = (string.IsNullOrEmpty(copy.Title) ? "Chart" : copy.Title) + " copy";
+                    if (copy.HasBlock)
+                    {
+                        copy.SetBlock(copy.BlockX + 0.03, copy.BlockY + 0.03, copy.BlockW, copy.BlockH);
+                        Model.ClampBlock(copy);
+                    }
                     card.Charts.Insert(_selChart + 1, copy);
                     _selChart++;
                     _app.MarkEdited();
@@ -655,7 +662,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             AddRow(s, "Decimals", MkNum(chart.Decimals, 0, 4, 1, v => { chart.Decimals = (int)v; _app.MarkEdited(); }));
             int ci = Array.IndexOf(Model.CONVERTS, chart.Convert); if (ci < 0) ci = 0;
             AddRow(s, "Convert", MkCombo(Model.CONVERT_LABELS, ci, i => { chart.Convert = Model.CONVERTS[i]; _app.MarkEdited(); Rebuild(); }, 220));
-            AddRow(s, "Line width (1–6)", MkNum(chart.LineWidth, 1, 6, 1, v => { chart.LineWidth = (int)v; _app.MarkEdited(); }));
+            AddRow(s, "Line width (1–8)", MkNum(chart.LineWidth, 1, 8, 1, v => { chart.LineWidth = (int)v; _app.MarkEdited(); }));
             AddFlow(s, MkCheck("Fill area under line", chart.Fill, v => { chart.Fill = v; _app.MarkEdited(); }));
             AddPara(s, Model.DropdownPreview(0, "") is string ? "Range: leave empty for automatic scaling (percent sensors scale to 100%)." : "", p.Muted, 11f);
             var fl = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
@@ -821,6 +828,12 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
                     if (_selSensor < 0 || _selSensor >= card.Sensors.Count) return;
                     SensorSpec copy = CloneSensor(card.Sensors[_selSensor]);
                     copy.Id = Model.NewId("s_");
+                    copy.Label = (string.IsNullOrEmpty(copy.Label) ? "Sensor" : copy.Label) + " copy";
+                    if (copy.HasBlock)
+                    {
+                        copy.SetBlock(copy.BlockX + 0.03, copy.BlockY + 0.03, copy.BlockW, copy.BlockH);
+                        Model.ClampBlock(copy);
+                    }
                     card.Sensors.Insert(_selSensor + 1, copy);
                     _selSensor++;
                     _app.MarkEdited();
@@ -891,10 +904,10 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         }
         {
             Sec s = NewSection("Sensor color rules", "Optional: change the value color above threshold values, or use a fixed base color.");
-            if (sensor.SensorColor == null) sensor.SensorColor = new SensorColor { Enabled = false, BaseColor = "#f0fdfa", Thresholds = new List<Threshold>() };
+            if (sensor.SensorColor == null) sensor.SensorColor = new SensorColor { Enabled = false, BaseColor = "#ffffff", Thresholds = new List<Threshold>() };
             SensorColor sc = sensor.SensorColor;
             AddFlow(s, MkCheck("Enable sensor color", sc.Enabled, v => { sc.Enabled = v; _app.MarkEdited(); }));
-            AddRow(s, "Base color", MkColorBtn(string.IsNullOrEmpty(sc.BaseColor) ? "#f0fdfa" : sc.BaseColor, hx => { sc.BaseColor = hx; _app.MarkEdited(); }));
+            AddRow(s, "Base color", MkColorBtn(string.IsNullOrEmpty(sc.BaseColor) ? "#ffffff" : sc.BaseColor, hx => { sc.BaseColor = hx; _app.MarkEdited(); }));
             BuildThresholds(s, sc.Thresholds);
             FinishSection(s);
         }

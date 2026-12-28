@@ -110,7 +110,11 @@ public static class CardGrid
             CardSpec c = cards[i];
             if (c == null || c.HasRect) continue;
             CardRect r = rects[i];
-            c.SetRect(r.X, r.Y, r.W, r.H);
+            c.SetRect(
+                Math.Round((double)r.X, 1, MidpointRounding.AwayFromZero),
+                Math.Round((double)r.Y, 1, MidpointRounding.AwayFromZero),
+                Math.Round((double)r.W, 1, MidpointRounding.AwayFromZero),
+                Math.Round((double)r.H, 1, MidpointRounding.AwayFromZero));
         }
     }
 }
