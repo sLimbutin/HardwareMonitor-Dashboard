@@ -395,7 +395,7 @@ public sealed class BridgeServer
     /// <summary>Replaces the current layout state (used by the Linux companion).</summary>
     public bool ImportLayout(string layoutJson)
     {
-        var r = HandleStateUpload(layoutJson);
+        var r = HandleStateUpload(layoutJson, true);
         return r.ok;
     }
 
@@ -1019,6 +1019,32 @@ public sealed class BridgeServer
         try { return JsonNode.Parse(t) is JsonObject; } catch { return false; }
     }
 
+    private static bool LayoutEditLocked(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            if (JsonNode.Parse(json) is JsonObject o && o["tabletEditLocked"] is JsonValue v && v.TryGetValue<bool>(out bool b))
+                return b;
+        }
+        catch { }
+        return false;
+    }
+
+    private static string WithEditLocked(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is JsonObject o)
+            {
+                o["tabletEditLocked"] = true;
+                return o.ToJsonString();
+            }
+        }
+        catch { }
+        return json;
+    }
+
     private string PendingLayoutJson()
     {
         lock (_layoutLock)
@@ -1113,21 +1139,26 @@ public sealed class BridgeServer
         }
     }
 
-    private (bool ok, string error) HandleStateUpload(string bodyText)
+    private (bool ok, string error) HandleStateUpload(string bodyText, bool allowLockChange = false)
     {
         if (!IsJsonObject(bodyText)) return (false, "Invalid JSON");
-        string incoming = CanonicalLayout(bodyText);
-        if (string.IsNullOrEmpty(incoming)) return (false, "Invalid layout");
         string pendingLayout = PendingLayoutJson();
         bool save = false;
         string text = "";
         lock (_layoutLock)
         {
+            // The PC owns the tablet edit lock. A state upload can change the layout, but it cannot unlock the tablet.
+            string body = bodyText;
+            if (!allowLockChange && !LayoutEditLocked(body) &&
+                (LayoutEditLocked(_layout.TabletLayoutJson) || LayoutEditLocked(pendingLayout)))
+                body = WithEditLocked(body);
+            string incoming = CanonicalLayout(body);
+            if (string.IsNullOrEmpty(incoming)) return (false, "Invalid layout");
             bool sameTablet = incoming == CanonicalLayout(_layout.TabletLayoutJson);
             bool samePending = !string.IsNullOrEmpty(pendingLayout) && incoming == CanonicalLayout(pendingLayout);
             if (!sameTablet && !samePending)
             {
-                _layout.TabletLayoutJson = bodyText;
+                _layout.TabletLayoutJson = body;
                 _layout.Rev++;
                 text = _layout.TabletLayoutJson;
                 save = true;

@@ -12,6 +12,7 @@ public sealed class DeviceInfo
     public string Manufacturer = "", Model = "", Device = "", Android = "";
     public int Sdk, Width, Height, DensityDpi;
     public double Density;
+    public bool EditLocked, HasEditLock;
 
     public string DisplayName()
     {
@@ -54,9 +55,18 @@ public sealed class DeviceInfo
         return def;
     }
 
+    private static bool B(JsonNode o, string k, out bool val)
+    {
+        val = false;
+        if (o is JsonObject obj && obj[k] is JsonValue jv && jv.TryGetValue<bool>(out val)) return true;
+        val = false;
+        return false;
+    }
+
     public static DeviceInfo FromValue(JsonNode v)
     {
         if (v is not JsonObject o) return null;
+        bool hasEditLock = B(o, "editLocked", out bool editLocked);
         var d = new DeviceInfo
         {
             Manufacturer = S(o, "manufacturer"),
@@ -68,6 +78,8 @@ public sealed class DeviceInfo
             Height = (int)D(o, "height"),
             DensityDpi = (int)D(o, "densityDpi"),
             Density = D(o, "density"),
+            EditLocked = editLocked,
+            HasEditLock = hasEditLock,
         };
         if (d.Width <= 0 || d.Height <= 0) return null;
         return d;
@@ -293,13 +305,15 @@ public sealed partial class MainForm : Form
             MarkEdited();
         };
         _dash.LayoutEdited += () => MarkEdited();
+        _dash.SensorOptionsRequested += (card, sensor, block) => OpenSensorPopup(card, sensor, block);
+        _dash.ChartOptionsRequested += (card, chart) => OpenChartPopup(card, chart);
         _dash.ReorderCard += (pageId, from, to) => { ReorderCard(ProfileIndexOpt(), pageId, from, to); StructureChanged(); };
         _dash.RemoveCard += cardId =>
         {
             Layout.CardsOf(ProfileIndexOpt()).RemoveAll(c => c.Id == cardId);
             StructureChanged();
         };
-        _dash.PreviewChanged += () => { RefreshUi(); };
+        _dash.PreviewChanged += () => RefreshUi();
         Controls.Add(_dash);
         _dash.BringToFront();
 
@@ -597,6 +611,75 @@ public sealed partial class MainForm : Form
     {
         if (EditorFromSettings) ShowSettings(2);
         else ShowDashboard();
+    }
+
+    // ── Dashboard block popups ───────────────────────────────────────────────
+
+    public int? ShownPalettePid()
+    {
+        if (PreviewPid == "") return null;
+        if (PreviewPid == "auto")
+        {
+            Profile m = Layout.MatchProfile(Sensors != null ? Sensors.Game : "");
+            return m == null ? null : Layout.ProfileIndex(m.Id);
+        }
+        int? pi = Layout.ProfileIndex(PreviewPid);
+        return pi >= 0 ? pi : null;
+    }
+
+    public void OpenSensorPopup(CardSpec card, SensorSpec sensor, BlockHit block)
+    {
+        if (card == null || sensor == null) return;
+        if (!sensor.HasBlock && block != null) { sensor.SetBlock(block.Fx, block.Fy, block.Fw, block.Fh); Model.ClampBlock(sensor); }
+        try
+        {
+            using var dlg = new SensorPopupForm(this, ShownPalettePid(), card, sensor);
+            dlg.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Write("Sensor popup error: " + ex);
+            Toast(Loc.T("Could not open sensor options: ") + ex.Message);
+        }
+        MarkEdited();
+        _dash.Invalidate();
+    }
+
+    public void OpenChartPopup(CardSpec card, ChartSpec chart)
+    {
+        if (card == null || chart == null) return;
+        try
+        {
+            using var dlg = new ChartPopupForm(this, ShownPalettePid(), card, chart);
+            dlg.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Write("Chart popup error: " + ex);
+            Toast(Loc.T("Could not open chart options: ") + ex.Message);
+        }
+        MarkEdited();
+        _dash.Invalidate();
+    }
+
+    // ── Card splitting ───────────────────────────────────────────────────────
+
+    private List<CardSpec> CardsForProfile(string profileId)
+    {
+        if (string.IsNullOrEmpty(profileId)) return Layout.Cards;
+        int pi = Layout.ProfileIndex(profileId) ?? -1;
+        return pi >= 0 && pi < Layout.Profiles.Count ? Layout.Profiles[pi].Cards : null;
+    }
+
+    private string ShownProfileId()
+    {
+        if (ViewKind == "dashboard")
+        {
+            if (PreviewPid == "") return "";
+            if (PreviewPid == "auto") return Layout.MatchProfile(Sensors != null ? Sensors.Game : "")?.Id ?? "";
+            return PreviewPid;
+        }
+        return EditPid ?? "";
     }
 
     // ── Update check ─────────────────────────────────────────────────────────
@@ -1237,7 +1320,10 @@ public sealed partial class MainForm : Form
                 }
                 if (A.ExitAfterMs.HasValue && elapsedMs >= A.ExitAfterMs.Value && _exitDeadline < 0) _exitDeadline = now;
                 if (_exitDeadline >= 0 && now >= _exitDeadline) QuitNow();
-                if (_toast.Visible && now >= _toastUntil) _toast.Visible = false;
+                if (_toast.Visible && now >= _toastUntil)
+                {
+                    _toast.Visible = false;
+                }
             }
         }
         finally { _tickBusy = false; }
@@ -1292,6 +1378,7 @@ public sealed partial class MainForm : Form
     {
         _toastText = text ?? "";
         _toastUntil = Now + 2.8;
+        _toast.Cursor = Cursors.Default;
         Pal pal = Theme.BuildPalette(Layout, null, MaterialDark);
         _toast.Text = _toastText;
         _toast.BackColor = Theme.Over(pal.SoftChip(), pal.Bg);

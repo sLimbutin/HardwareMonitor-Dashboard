@@ -123,6 +123,13 @@ final class DashboardData {
                     while (list.size() > maxPoints) list.remove(0);
                 }
             }
+            if (ch.sensorId2 != null && !ch.sensorId2.isEmpty() && !ch.sensorId2.equals(ch.sensorId) && !ch.isWidget()) {
+                SensorVal v2 = snap.get(ch.sensorId2);
+                if (v2 != null) {
+                    double n2 = Layout.convertNumeric(v2.value, v2.unit, ch.convert);
+                    sampleSeries(ch, key + ":2", n2, maxPoints, nowMs);
+                }
+            }
         }
         for (Layout.SensorSpec s : card.sensors) {
             SensorVal val = snap.get(s.sensorId);
@@ -151,8 +158,33 @@ final class DashboardData {
         }
     }
 
-    List<Double> lineData(String cardId, Layout.Chart ch) {
-        String key = widgetKey(cardId, ch.id);
+    private void sampleSeries(Layout.Chart ch, String key, double numeric, int maxPoints, long nowMs) {
+        if (ch.historyMinutes > 0) {
+            long windowMs = ch.historyMinutes * 60000L;
+            long bucketMs = Math.max(1000L, windowMs / MAX_BUCKETS);
+            long bucket = nowMs / bucketMs;
+            TimedSeries ts = timed.get(key);
+            if (ts == null) {
+                ts = new TimedSeries();
+                timed.put(key, ts);
+            }
+            ts.add(bucket, numeric);
+        } else {
+            ArrayList<Double> list = histories.get(key);
+            if (list == null) {
+                list = new ArrayList<>();
+                histories.put(key, list);
+            }
+            Long last = histTick.get(key);
+            if (last == null || nowMs - last >= 900 || nowMs < last) {
+                histTick.put(key, nowMs);
+                list.add(numeric);
+                while (list.size() > maxPoints) list.remove(0);
+            }
+        }
+    }
+
+    private List<Double> lineDataKey(String key, Layout.Chart ch) {
         List<Double> out = new ArrayList<>();
         if (ch.historyMinutes > 0) {
             TimedSeries ts = timed.get(key);
@@ -162,6 +194,14 @@ final class DashboardData {
             if (h != null) out.addAll(h);
         }
         return out;
+    }
+
+    List<Double> lineData(String cardId, Layout.Chart ch) {
+        return lineDataKey(widgetKey(cardId, ch.id), ch);
+    }
+
+    List<Double> lineData2(String cardId, Layout.Chart ch) {
+        return lineDataKey(widgetKey(cardId, ch.id) + ":2", ch);
     }
 
     List<Double> spark(String sensorId) {

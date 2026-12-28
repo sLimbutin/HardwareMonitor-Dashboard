@@ -26,6 +26,9 @@ final class DashboardView extends View {
     interface Listener {
         void onConnectionTap();
         void onWeatherTap();
+        void onEditSensor(Layout.Card card, Layout.SensorSpec sensor);
+        void onEditChart(Layout.Card card, Layout.Chart chart);
+        void onLayoutEdited();
     }
 
     static final int PILL_SEARCHING = 0;
@@ -39,6 +42,30 @@ final class DashboardView extends View {
         boolean hud, glass, liquid, outline, material, light;
         float radius;
         double fontScale;
+    }
+
+    /** Hit box of one chart or sensor block inside a card (virtual canvas coordinates). */
+    private static final class BlockHit {
+        final boolean isChart;
+        final Layout.Chart chart;
+        final Layout.SensorSpec sensor;
+        final boolean linked;
+        final RectF rect = new RectF();
+        final RectF handle = new RectF();
+        BlockHit(Layout.Chart ch) { isChart = true; chart = ch; sensor = null; linked = false; }
+        BlockHit(Layout.SensorSpec s, boolean linked) { isChart = false; chart = null; sensor = s; this.linked = linked; }
+    }
+
+    /** Hit boxes of one card drawn in the last frame (virtual canvas coordinates). */
+    private static final class CardHit {
+        final Layout.Card card;
+        final RectF rect = new RectF();
+        final RectF content = new RectF();
+        final RectF addRect = new RectF();
+        final RectF addChartRect = new RectF();
+        final RectF resizeRect = new RectF();
+        final List<BlockHit> blocks = new ArrayList<>();
+        CardHit(Layout.Card c) { card = c; }
     }
 
     private Layout layout = new Layout();
@@ -58,6 +85,28 @@ final class DashboardView extends View {
     private final RectF pillHitRect = new RectF();
     private final RectF weatherHitRect = new RectF();
     private final List<Object[]> pageHits = new ArrayList<>();
+
+    // ── Edit mode (drag / resize cards and blocks, + button) ──
+    private boolean editMode = false;
+    private final List<CardHit> cardHits = new ArrayList<>();
+    private final List<Layout.Card> legacyCardsBuf = new ArrayList<>();
+    private final RectF editToggleRect = new RectF();
+    private Layout pendingLayout = null;
+    private static final int PEND_NONE = 0, PEND_TOGGLE = 1, PEND_ADD = 2, PEND_CARD_MOVE = 3, PEND_CARD_RESIZE = 4,
+            PEND_BLOCK_MOVE = 5, PEND_BLOCK_RESIZE = 6, PEND_SENSOR_TAP = 7, PEND_CHART_TAP = 8, PEND_ADD_CHART = 9;
+    private int pendKind = PEND_NONE;
+    private Layout.Card pendCard;
+    private Layout.Chart pendChart;
+    private Layout.SensorSpec pendSensor;
+    private boolean pendLinked = false;
+    private float downX, downY, dragStartVx, dragStartVy;
+    private boolean dragging = false;
+    private int dragKind = PEND_NONE;
+    private Layout.Card dragCard;
+    private Layout.Chart dragChart;
+    private Layout.SensorSpec dragSensor;
+    private float dragOrigX, dragOrigY, dragOrigW, dragOrigH;
+    private float dragContentW = 1f, dragContentH = 1f;
 
     private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -82,7 +131,6 @@ final class DashboardView extends View {
     private final List<Layout.Card> pageCardsBuf = new ArrayList<>();
     private final List<Layout.SensorSpec> unassignedBuf = new ArrayList<>();
     private int[] slotR = new int[8], slotC = new int[8], slotCS = new int[8], slotRS = new int[8];
-    private int[] occRows;
     private float[] fxBuf, fyBuf, qxBuf, qyBuf;
     private final Path fillPath = new Path();
     private final Path linePath = new Path();
@@ -121,7 +169,21 @@ final class DashboardView extends View {
 
     void setLayout(Layout l) {
         if (l == null) return;
+        if (dragging) { pendingLayout = l; return; }
+        applyIncomingLayout(l);
+    }
+
+    private void applyIncomingLayout(Layout l) {
         this.layout = l;
+        if (l.tabletEditLocked) {
+            editMode = false;
+            editToggleRect.setEmpty();
+            pendKind = PEND_NONE;
+            pendCard = null;
+            pendChart = null;
+            pendSensor = null;
+            pendLinked = false;
+        }
         Loc.apply(l.uiLanguage);
         Layout.Profile prof = layout.matchProfile(snapshot.game);
         List<Layout.Page> pages = layout.pagesFor(prof);
@@ -945,61 +1007,83 @@ final class DashboardView extends View {
         List<Layout.Card> pageCards = pageCardsBuf;
         pageCards.clear();
         for (Layout.Card c : all) if (pageId.equals(c.pageId)) pageCards.add(c);
+        cardHits.clear();
         if (pageCards.isEmpty()) {
             drawEmpty(canvas, pal, vw, cardsAreaH, multiPage);
+            drawEditToggle(canvas, pal, vw);
             return;
         }
-        final int COLS = 12;
+        final float pad = 12f, gap = 10f;
         final int MAX_ROWS = 1024;
         final int nCards = pageCards.size();
-        if (slotR.length < nCards) {
-            int cap = Math.max(nCards, slotR.length * 2);
+
+        // Legacy grid placement only for cards without a free pixel rect.
+        // There is no 12-column limit: the column count grows to the widest card.
+        List<Layout.Card> legacy = legacyCardsBuf;
+        legacy.clear();
+        int cols = 12;
+        for (int k = 0; k < nCards; k++) {
+            Layout.Card card = pageCards.get(k);
+            if (card.hasRect()) continue;
+            legacy.add(card);
+            int sp = Math.max(1, card.colSpan);
+            if (sp > cols) cols = sp;
+        }
+        int nLegacy = legacy.size();
+        if (slotR.length < nLegacy) {
+            int cap = Math.max(8, nLegacy);
             slotR = new int[cap];
             slotC = new int[cap];
             slotCS = new int[cap];
             slotRS = new int[cap];
         }
-        // One 12-bit mask per grid row instead of a 1024x12 int array on every frame.
-        if (occRows == null) occRows = new int[MAX_ROWS];
-        Arrays.fill(occRows, 0);
         int maxUsedRow = 0;
-        for (int k = 0; k < nCards; k++) {
-            Layout.Card card = pageCards.get(k);
-            int cs = Layout.clamp(card.colSpan, 1, COLS);
-            int rs = Layout.clamp(card.rowSpan, 1, MAX_ROWS);
-            // Search from the top-left so a card can move up into free space above it.
+        for (int k = 0; k < nLegacy; k++) {
+            Layout.Card card = legacy.get(k);
+            int cs = Math.min(Math.max(1, card.colSpan), cols);
+            int rs = Math.min(Math.max(1, card.rowSpan), MAX_ROWS);
             int r = -1, cc = 0;
             int scanMax = Math.min(maxUsedRow, Math.max(0, MAX_ROWS - rs));
             for (int rr = 0; rr <= scanMax && r < 0; rr++) {
-                for (int c = 0; c <= COLS - cs; c++) {
-                    int mask = ((1 << cs) - 1) << c;
+                for (int c = 0; c <= cols - cs; c++) {
                     boolean fits = true;
-                    for (int y = rr; y < rr + rs; y++) {
-                        if ((occRows[y] & mask) != 0) { fits = false; break; }
+                    for (int i = 0; i < k && fits; i++) {
+                        if (c < slotC[i] + slotCS[i] && c + cs > slotC[i]
+                                && rr < slotR[i] + slotRS[i] && rr + rs > slotR[i]) fits = false;
                     }
                     if (fits) { r = rr; cc = c; break; }
                 }
             }
             if (r < 0) { r = Math.max(0, MAX_ROWS - rs); cc = 0; }
-            int placed = ((1 << cs) - 1) << cc;
-            for (int rr = r; rr < Math.min(r + rs, MAX_ROWS); rr++) occRows[rr] |= placed;
             slotR[k] = r; slotC[k] = cc; slotCS[k] = cs; slotRS[k] = rs;
             maxUsedRow = Math.max(maxUsedRow, r + rs);
         }
         int totalRows = 1;
-        for (int k = 0; k < nCards; k++) totalRows = Math.max(totalRows, slotR[k] + slotRS[k]);
-        float pad = 12f, gap = 10f;
+        for (int k = 0; k < nLegacy; k++) totalRows = Math.max(totalRows, slotR[k] + slotRS[k]);
         float usableW = Math.max(20f, vw - pad * 2f);
         float usableH = Math.max(20f, cardsAreaH - pad * 2f);
-        float colW = Math.max(1f, (usableW - gap * (COLS - 1)) / COLS);
+        float colW = Math.max(1f, (usableW - gap * (cols - 1)) / cols);
         float rowH = Math.max(1f, (usableH - gap * (totalRows - 1)) / totalRows);
-        for (int k = 0; k < pageCards.size(); k++) {
-            float x = pad + slotC[k] * (colW + gap);
-            float y = layout.topBarHeight + pad + slotR[k] * (rowH + gap);
-            float w = slotCS[k] * colW + (slotCS[k] - 1) * gap;
-            float h = slotRS[k] * rowH + (slotRS[k] - 1) * gap;
-            drawCard(canvas, pal, pageCards.get(k), x, y, w, h);
+        int li = 0;
+        for (int k = 0; k < nCards; k++) {
+            Layout.Card card = pageCards.get(k);
+            float x, y, w, h;
+            if (card.hasRect()) {
+                x = (float) card.x;
+                y = (float) card.y;
+                w = (float) card.w;
+                h = (float) card.h;
+            } else {
+                int si = Math.min(li++, Math.max(0, nLegacy - 1));
+                x = pad + slotC[si] * (colW + gap);
+                y = layout.topBarHeight + pad + slotR[si] * (rowH + gap);
+                w = slotCS[si] * colW + (slotCS[si] - 1) * gap;
+                h = slotRS[si] * rowH + (slotRS[si] - 1) * gap;
+            }
+            drawCard(canvas, pal, card, x, y, w, h);
         }
+        if (editMode) drawEditChrome(canvas, pal);
+        drawEditToggle(canvas, pal, vw);
     }
 
     private void drawEmpty(Canvas canvas, Pal pal, float vw, float cardsAreaH, boolean multiPage) {
@@ -1066,6 +1150,10 @@ final class DashboardView extends View {
     }
 
     private void drawCard(Canvas canvas, Pal pal, Layout.Card card, float x, float y, float w, float h) {
+        CardHit hit = new CardHit(card);
+        hit.rect.set(x, y, x + w, y + h);
+        cardHits.add(hit);
+
         fillRound(canvas, x, y, x + w, y + h, pal.radius, pal.cardFill);
         strokeRound(canvas, x, y, x + w, y + h, pal.radius, pal.cardBorder, 1f);
 
@@ -1102,12 +1190,15 @@ final class DashboardView extends View {
 
         float contentY = cy;
         float contentH = Math.max(4f, y + h - padB - contentY);
+        hit.content.set(contentX, contentY, contentX + contentW, contentY + contentH);
 
         List<Layout.Chart> charts = card.charts;
         List<Layout.SensorSpec> unassigned = unassignedBuf;
         unassigned.clear();
         for (Layout.SensorSpec s : card.sensors) {
-            if (s.chartId == null || s.chartId.isEmpty() || !card.hasChart(s.chartId)) unassigned.add(s);
+            if (s.chartId != null && !s.chartId.isEmpty() && card.hasChart(s.chartId)) continue;
+            if (s.hasBlock()) continue; // free block, drawn separately below
+            unassigned.add(s);
         }
         float uRowH = 0f;
         if (!unassigned.isEmpty()) {
@@ -1139,19 +1230,50 @@ final class DashboardView extends View {
             }
             for (int i = 0; i < n; i++) {
                 Layout.Chart ch = charts.get(i);
-                float bx = stacked ? contentX : contentX + i * (cellW + gap);
-                float by = stacked ? contentY + i * (cellH + gap) : contentY;
+                float bx, by, bw, bh;
+                if (ch.hasBlock()) {
+                    // Free block: fractions of the card content box.
+                    bx = contentX + (float) ch.blockX * contentW;
+                    by = contentY + (float) ch.blockY * contentH;
+                    bw = Math.max(2f, (float) ch.blockW * contentW);
+                    bh = Math.max(2f, (float) ch.blockH * contentH);
+                } else if (stacked) {
+                    bx = contentX; by = contentY + i * (cellH + gap); bw = cellW; bh = cellH;
+                } else {
+                    bx = contentX + i * (cellW + gap); by = contentY; bw = cellW; bh = cellH;
+                }
                 float linkedH = linkedHeight(pal, card, ch);
-                float boxH = Math.max(18f, cellH - linkedH);
-                drawChartBox(canvas, pal, card, ch, bx, by, cellW, boxH);
+                float boxH = Math.max(18f, bh - linkedH);
+                BlockHit chartHit = new BlockHit(ch);
+                chartHit.rect.set(bx, by, bx + bw, by + bh);
+                hit.blocks.add(chartHit);
+                drawChartBox(canvas, pal, card, ch, bx, by, bw, boxH);
                 float ly = by + boxH + 4f;
                 for (Layout.SensorSpec s : card.sensors) {
-                    if (!ch.id.equals(s.chartId)) continue;
+                    if (ch.id == null || !ch.id.equals(s.chartId)) continue;
                     float lh = metricHeight(pal, s);
-                    drawMetric(canvas, pal, s, bx, ly, cellW, lh);
+                    BlockHit linkedHit = new BlockHit(s, true);
+                    linkedHit.rect.set(bx, ly, bx + bw, ly + lh);
+                    hit.blocks.add(linkedHit);
+                    drawMetric(canvas, pal, s, bx, ly, bw, lh);
                     ly += lh + 4f;
                 }
             }
+        }
+
+        // Unassigned sensors with a free block rect.
+        for (int i = 0; i < card.sensors.size(); i++) {
+            Layout.SensorSpec s = card.sensors.get(i);
+            if (s.chartId != null && !s.chartId.isEmpty() && card.hasChart(s.chartId)) continue;
+            if (!s.hasBlock()) continue;
+            float sx = contentX + (float) s.blockX * contentW;
+            float sy = contentY + (float) s.blockY * contentH;
+            float sw = Math.max(8f, (float) s.blockW * contentW);
+            float sh = Math.max(8f, (float) s.blockH * contentH);
+            BlockHit sensorHit = new BlockHit(s, false);
+            sensorHit.rect.set(sx, sy, sx + sw, sy + sh);
+            hit.blocks.add(sensorHit);
+            drawMetric(canvas, pal, s, sx, sy, sw, sh);
         }
 
         if (!unassigned.isEmpty()) {
@@ -1168,11 +1290,281 @@ final class DashboardView extends View {
                     if (k < unassigned.size()) rh = Math.max(rh, metricHeight(pal, unassigned.get(k)));
                 }
                 for (int c = 0; c < cols && idx < unassigned.size(); c++, idx++) {
-                    drawMetric(canvas, pal, unassigned.get(idx), contentX + c * (colW + gapH), sy, colW, rh);
+                    Layout.SensorSpec s = unassigned.get(idx);
+                    float mx = contentX + c * (colW + gapH);
+                    BlockHit sensorHit = new BlockHit(s, false);
+                    sensorHit.rect.set(mx, sy, mx + colW, sy + rh);
+                    hit.blocks.add(sensorHit);
+                    drawMetric(canvas, pal, s, mx, sy, colW, rh);
                 }
                 sy += rh + gapV;
             }
         }
+    }
+
+    // ── Edit mode chrome + helpers ────────────────────────────────
+
+    private void drawEditChrome(Canvas canvas, Pal pal) {
+        for (CardHit h : cardHits) {
+            RectF r = h.rect;
+            strokeRound(canvas, r.left, r.top, r.right, r.bottom, pal.radius, pal.accent, 2.5f);
+            h.resizeRect.set(r.right - 38f, r.bottom - 38f, r.right - 8f, r.bottom - 8f);
+            fillRound(canvas, h.resizeRect.left, h.resizeRect.top, h.resizeRect.right, h.resizeRect.bottom, 7f, pal.accent);
+            drawText(canvas, "⤡", h.resizeRect.left, h.resizeRect.top, h.resizeRect.right, h.resizeRect.bottom,
+                    15f, pal.onAccent, true, Paint.Align.CENTER, false);
+            float bh = 44f, gap = 8f;
+            String sLabel = Loc.t("+ Sensor"), cLabel = Loc.t("+ Chart");
+            float ts = 16f;
+            float sw = textW(sLabel, true, ts) + 22f, cw = textW(cLabel, true, ts) + 22f;
+            float avail = Math.max(20f, r.width() - 20f);
+            if (sw + gap + cw > avail) {
+                float k = avail / (sw + gap + cw);
+                ts = Math.max(9f, ts * k);
+                sw = textW(sLabel, true, ts) + 16f;
+                cw = textW(cLabel, true, ts) + 16f;
+            }
+            h.addChartRect.set(r.right - 10f - cw, r.top + 10f, r.right - 10f, r.top + 10f + bh);
+            h.addRect.set(h.addChartRect.left - gap - sw, r.top + 10f, h.addChartRect.left - gap, r.top + 10f + bh);
+            if (h.addRect.left < r.left + 6f) {
+                float dx = r.left + 6f - h.addRect.left;
+                h.addRect.offset(dx, 0f);
+                h.addChartRect.offset(dx, 0f);
+            }
+            fillRound(canvas, h.addRect.left, h.addRect.top, h.addRect.right, h.addRect.bottom, 10f, pal.accent);
+            drawText(canvas, sLabel, h.addRect.left, h.addRect.top, h.addRect.right, h.addRect.bottom,
+                    ts, pal.onAccent, true, Paint.Align.CENTER, false);
+            fillRound(canvas, h.addChartRect.left, h.addChartRect.top, h.addChartRect.right, h.addChartRect.bottom, 10f, pal.accent);
+            drawText(canvas, cLabel, h.addChartRect.left, h.addChartRect.top, h.addChartRect.right, h.addChartRect.bottom,
+                    ts, pal.onAccent, true, Paint.Align.CENTER, false);
+            for (BlockHit b : h.blocks) {
+                RectF br = b.rect;
+                strokeRound(canvas, br.left, br.top, br.right, br.bottom, 8f, Layout.alpha(pal.accent, 0.95), 1.75f);
+                if (!b.linked) {
+                    float hs = Math.max(16f, Math.min(26f, Math.min(br.width(), br.height()) * 0.35f));
+                    b.handle.set(br.right - hs - 3f, br.bottom - hs - 3f, br.right - 3f, br.bottom - 3f);
+                    fillRound(canvas, b.handle.left, b.handle.top, b.handle.right, b.handle.bottom, 5f, pal.accent);
+                }
+            }
+        }
+    }
+
+    private void drawEditToggle(Canvas canvas, Pal pal, float vw) {
+        if (layout.tabletEditLocked) {
+            editToggleRect.setEmpty();
+            String note = Loc.t("Locked from PC");
+            float nts = 12.5f * (float) Math.max(1.0, pal.fontScale * 0.9);
+            float nw = textW(note, true, nts) + 26f;
+            float nh = 30f;
+            float nx = vw - 14f - nw, ny = layout.topBarHeight + 12f;
+            if (nx < 12f) nx = 12f;
+            fillRound(canvas, nx, ny, nx + nw, ny + nh, nh / 2f, Layout.alpha(pal.card, 0.9));
+            strokeRound(canvas, nx, ny, nx + nw, ny + nh, nh / 2f, Layout.alpha(pal.muted, 0.6), 1f);
+            drawText(canvas, note, nx, ny, nx + nw, ny + nh, nts, pal.muted, true, Paint.Align.CENTER, false);
+            return;
+        }
+        String label = Loc.t(editMode ? "Done" : "Edit layout");
+        float ts = 15f * (float) Math.max(1.0, pal.fontScale * 0.9);
+        float tw = textW(label, true, ts);
+        float w = tw + 34f, h = 42f;
+        float x = vw - 14f - w, y = layout.topBarHeight + 12f;
+        if (x < 12f) x = 12f;
+        editToggleRect.set(x, y, x + w, y + h);
+        int bg = editMode ? pal.accent : Layout.alpha(Layout.mix(pal.card, pal.accent, 0.35), 0.95);
+        int fg = editMode ? pal.onAccent : pal.text;
+        fillRound(canvas, x, y, x + w, y + h, h / 2f, bg);
+        strokeRound(canvas, x, y, x + w, y + h, h / 2f, Layout.alpha(pal.accent, 0.85), 1.25f);
+        drawText(canvas, label, x, y, x + w, y + h, ts, fg, true, Paint.Align.CENTER, false);
+    }
+
+    private CardHit findCardHit(Layout.Card card) {
+        for (CardHit h : cardHits) if (h.card == card) return h;
+        return null;
+    }
+
+    private boolean virtualUiHit(float vx, float vy) {
+        if (weatherHitRect.width() > 0f && weatherHitRect.contains(vx, vy)) return true;
+        for (Object[] hit : pageHits) {
+            RectF r = (RectF) hit[0];
+            if (r.contains(vx, vy)) return true;
+        }
+        return false;
+    }
+
+    /** Fixes legacy grid card positions into pixel rects so cards can move freely. */
+    private void materializeCards() {
+        Layout.Profile prof = layout.matchProfile(snapshot.game);
+        List<Layout.Card> all = layout.cardsFor(prof);
+        for (Layout.Card c : all) {
+            if (!pageId.equals(c.pageId) || c.hasRect()) continue;
+            CardHit h = findCardHit(c);
+            if (h != null) c.setRect(h.rect.left, h.rect.top, h.rect.width(), h.rect.height());
+        }
+    }
+
+    /** Fixes auto chart/sensor positions into free block fractions so they can move/resize. */
+    private void materializeBlocks(CardHit hit) {
+        if (hit == null) return;
+        float cw = hit.content.width(), chh = hit.content.height();
+        if (cw < 2f || chh < 2f) return;
+        for (BlockHit b : hit.blocks) {
+            if (b.isChart && b.chart != null && !b.chart.hasBlock()) {
+                b.chart.setBlock((b.rect.left - hit.content.left) / cw, (b.rect.top - hit.content.top) / chh,
+                        b.rect.width() / cw, b.rect.height() / chh);
+            } else if (!b.isChart && b.sensor != null && !b.linked && !b.sensor.hasBlock()) {
+                b.sensor.setBlock((b.rect.left - hit.content.left) / cw, (b.rect.top - hit.content.top) / chh,
+                        b.rect.width() / cw, b.rect.height() / chh);
+            }
+        }
+    }
+
+    private static final double NEW_BLOCK_W = 0.48, NEW_BLOCK_H = 0.14;
+    private static final double NEW_CHART_W = 0.48, NEW_CHART_H = 0.34;
+
+    private boolean isLinkedSensor(Layout.Card card, Layout.SensorSpec s) {
+        if (card == null || s == null || s.chartId == null || s.chartId.isEmpty()) return false;
+        for (Layout.Chart c : card.charts) if (s.chartId.equals(c.id)) return true;
+        return false;
+    }
+
+    /** First free spot for a new block, scanning from the top-left in 1 % steps. */
+    private double[] findFreeBlock(Layout.Card card, double w, double h) {
+        List<double[]> blocks = new ArrayList<>();
+        for (Layout.Chart c : card.charts) if (c.hasBlock()) blocks.add(new double[]{c.blockX, c.blockY, c.blockW, c.blockH});
+        for (Layout.SensorSpec s : card.sensors) if (!isLinkedSensor(card, s) && s.hasBlock()) blocks.add(new double[]{s.blockX, s.blockY, s.blockW, s.blockH});
+        double eps = 0.004;
+        int maxX = (int) Math.round((1.0 - w) * 100.0), maxY = (int) Math.round((1.0 - h) * 100.0);
+        for (int yi = 0; yi <= maxY; yi++) {
+            double y = yi / 100.0;
+            for (int xi = 0; xi <= maxX; xi++) {
+                double x = xi / 100.0;
+                boolean hit = false;
+                for (double[] b : blocks) {
+                    if (x < b[0] + b[2] + eps && x + w > b[0] - eps && y < b[1] + b[3] + eps && y + h > b[1] - eps) { hit = true; break; }
+                }
+                if (!hit) return new double[]{Math.round(x * 100.0) / 100.0, Math.round(y * 100.0) / 100.0};
+            }
+        }
+        return null;
+    }
+
+    private void rescaleBlocksY(Layout.Card card, double k) {
+        for (Layout.Chart c : card.charts) if (c.hasBlock()) { c.blockY /= k; c.blockH /= k; }
+        for (Layout.SensorSpec s : card.sensors) if (!isLinkedSensor(card, s) && s.hasBlock()) { s.blockY /= k; s.blockH /= k; }
+    }
+
+    /** Finds a free spot for a new block. If the card is full, grows the card and rescales
+     *  existing blocks so they keep their pixel size. */
+    private double[] placeNewBlock(Layout.Card card, double w, double h) {
+        double[] free = findFreeBlock(card, w, h);
+        if (free != null) return new double[]{free[0], free[1], w, h};
+        double maxBottom = 0;
+        for (Layout.Chart c : card.charts) if (c.hasBlock()) maxBottom = Math.max(maxBottom, c.blockY + c.blockH);
+        for (Layout.SensorSpec s : card.sensors) if (!isLinkedSensor(card, s) && s.hasBlock()) maxBottom = Math.max(maxBottom, s.blockY + s.blockH);
+        double target = 1.0 - h - 0.002;
+        double k = Math.max(1.0, maxBottom > 0 ? maxBottom / target : 1.0);
+        rescaleBlocksY(card, k);
+        CardHit hit = findCardHit(card);
+        double contentH = hit != null ? hit.content.height() : 0;
+        double limitH = hit != null ? layout.height - hit.rect.top : 0;
+        if (hit != null) {
+            // Do not grow over another card: stop 10 px above the nearest card below.
+            for (CardHit o : cardHits) {
+                if (o.card == card) continue;
+                if (o.rect.top >= hit.rect.bottom - 1f && o.rect.left < hit.rect.right - 1f && o.rect.right > hit.rect.left + 1f)
+                    limitH = Math.min(limitH, o.rect.top - hit.rect.top - 10f);
+            }
+        }
+        materializeCards();
+        hit = findCardHit(card);
+        if (hit != null) {
+            double grown = hit.rect.height() + (k - 1.0) * contentH;
+            double newH = Math.max(hit.rect.height(), Math.min(grown, Math.max(100.0, limitH)));
+            card.setRect(hit.rect.left, hit.rect.top, hit.rect.width(), newH);
+        }
+        return new double[]{0.02, 1.0 - h, w, h};
+    }
+
+    private void startDrag() {
+        dragKind = pendKind;
+        dragCard = pendCard;
+        dragChart = null;
+        dragSensor = null;
+        dragging = true;
+        if (dragKind == PEND_CARD_MOVE || dragKind == PEND_CARD_RESIZE) {
+            materializeCards();
+            dragCard = pendCard;
+            if (dragCard != null && dragCard.hasRect()) {
+                dragOrigX = (float) dragCard.x;
+                dragOrigY = (float) dragCard.y;
+                dragOrigW = (float) dragCard.w;
+                dragOrigH = (float) dragCard.h;
+            }
+        } else {
+            CardHit hit = findCardHit(pendCard);
+            materializeBlocks(hit);
+            dragContentW = hit != null ? Math.max(2f, hit.content.width()) : 1f;
+            dragContentH = hit != null ? Math.max(2f, hit.content.height()) : 1f;
+            dragChart = pendChart;
+            dragSensor = pendSensor;
+            if (dragChart != null && dragChart.hasBlock()) {
+                dragOrigX = (float) dragChart.blockX;
+                dragOrigY = (float) dragChart.blockY;
+                dragOrigW = (float) dragChart.blockW;
+                dragOrigH = (float) dragChart.blockH;
+            } else if (dragSensor != null && dragSensor.hasBlock()) {
+                dragOrigX = (float) dragSensor.blockX;
+                dragOrigY = (float) dragSensor.blockY;
+                dragOrigW = (float) dragSensor.blockW;
+                dragOrigH = (float) dragSensor.blockH;
+            }
+        }
+        pendKind = PEND_NONE;
+        pendCard = null;
+        pendChart = null;
+        pendSensor = null;
+        pendLinked = false;
+    }
+
+    private void applyDrag(float vx, float vy) {
+        float dx = vx - dragStartVx, dy = vy - dragStartVy;
+        float lw = layout.width, lh = layout.height;
+        if (dragKind == PEND_CARD_MOVE) {
+            if (dragCard == null) return;
+            float nx = clampF(dragOrigX + dx, 0f, Math.max(0f, lw - dragOrigW));
+            float ny = clampF(dragOrigY + dy, 0f, Math.max(0f, lh - dragOrigH));
+            dragCard.setRect(nx, ny, dragOrigW, dragOrigH);
+        } else if (dragKind == PEND_CARD_RESIZE) {
+            if (dragCard == null) return;
+            float nw = clampF(dragOrigW + dx, 160f, Math.max(160f, lw - dragOrigX));
+            float nh = clampF(dragOrigH + dy, 100f, Math.max(100f, lh - dragOrigY));
+            dragCard.setRect(dragOrigX, dragOrigY, nw, nh);
+        } else if (dragKind == PEND_BLOCK_MOVE) {
+            float nx = clampF(dragOrigX + dx / dragContentW, 0f, Math.max(0f, 1f - dragOrigW));
+            float ny = clampF(dragOrigY + dy / dragContentH, 0f, Math.max(0f, 1f - dragOrigH));
+            if (dragChart != null) dragChart.setBlock(nx, ny, dragOrigW, dragOrigH);
+            else if (dragSensor != null) dragSensor.setBlock(nx, ny, dragOrigW, dragOrigH);
+        } else if (dragKind == PEND_BLOCK_RESIZE) {
+            float nw = clampF(dragOrigW + dx / dragContentW, 0.06f, Math.max(0.06f, 1f - dragOrigX));
+            float nh = clampF(dragOrigH + dy / dragContentH, 0.06f, Math.max(0.06f, 1f - dragOrigY));
+            if (dragChart != null) dragChart.setBlock(dragOrigX, dragOrigY, nw, nh);
+            else if (dragSensor != null) dragSensor.setBlock(dragOrigX, dragOrigY, nw, nh);
+        }
+    }
+
+    private void finishDrag() {
+        dragging = false;
+        dragKind = PEND_NONE;
+        dragCard = null;
+        dragChart = null;
+        dragSensor = null;
+        if (pendingLayout != null) {
+            // A newer layout arrived from the PC during the drag. Use it and drop the drag edit.
+            Layout pl = pendingLayout;
+            pendingLayout = null;
+            applyIncomingLayout(pl);
+            return;
+        }
+        if (listener != null) listener.onLayoutEdited();
     }
 
     // ── Chart box ───────────────────────────────────────────────────────────
@@ -1182,6 +1574,13 @@ final class DashboardView extends View {
         float[] sizes = Layout.chartFontSizes(ch.fontSize);
         boolean gauge = "gauge".equals(ch.displayType);
         boolean bar = "bar".equals(ch.displayType);
+        boolean stats = "stats".equals(ch.displayType);
+        boolean clock = "clock".equals(ch.displayType);
+        boolean distribution = "distribution".equals(ch.displayType);
+        boolean ranking = "ranking".equals(ch.displayType);
+        boolean multiline = "multiline".equals(ch.displayType);
+        boolean stacked = "stacked".equals(ch.displayType);
+        boolean vbar = "vbar".equals(ch.displayType);
         boolean rectInside = !pal.hud;
 
         int baseColor = Layout.color((ch.color == null || ch.color.isEmpty()) ? "#38bdf8" : ch.color, pal.accent);
@@ -1220,6 +1619,22 @@ final class DashboardView extends View {
                 rangeMin = ws.min;
                 rangeMax = ws.max;
             }
+        }
+        String clockTime = null, clockDate = null;
+        if (clock) {
+            String[] cp = layout.clockParts();
+            clockTime = cp[0];
+            clockDate = cp[1];
+            text = "";
+            color = baseColor;
+            alpha = 1.0;
+            dim = false;
+        }
+        if (ranking && val == null) {
+            text = "";
+            color = baseColor;
+            alpha = 1.0;
+            dim = false;
         }
         if (ch.isWidget()) {
             minTxt = Layout.fmtRangeNum(rangeMin);
@@ -1264,25 +1679,45 @@ final class DashboardView extends View {
         if (bh < 6f) return;
         if (gauge) {
             drawGauge(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, text, color, alpha, dim);
-        } else if (bar) {
-            drawBar(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, color, alpha);
+        } else if (bar || vbar) {
+            drawBar(canvas, pal, ix, by, iw, bh, frac, minTxt, maxTxt, color, alpha, vbar);
+        } else if (stats) {
+            drawStats(canvas, pal, ix, by, iw, bh, data.lineData(card.id, ch), val == null ? "" : val.unit, ch, color, alpha);
+        } else if (clock) {
+            drawClock(canvas, pal, ix, by, iw, bh, clockTime, clockDate, color, alpha);
+        } else if (distribution) {
+            drawDistribution(canvas, pal, ix, by, iw, bh, data.lineData(card.id, ch), val == null ? "" : val.unit, ch, color, alpha);
+        } else if (ranking) {
+            String rk = Layout.topProcessKind(ch);
+            String rawKind = ch.topProcesses == null ? "" : ch.topProcesses.trim().toLowerCase(Locale.ROOT);
+            if (rk.isEmpty() && !"none".equals(rawKind) && !"off".equals(rawKind)) rk = "cpu";
+            List<ProcItem> rp = rk.isEmpty() || snapshot == null ? null : snapshot.procsFor(rk);
+            drawRanking(canvas, pal, ix, by, iw, bh, rk, rp, color, alpha, ch);
         } else {
-            String procKind = Layout.topProcessKind(ch);
-            List<ProcItem> procs = procKind.isEmpty() || snapshot == null ? null : snapshot.procsFor(procKind);
-            int procRows = procs == null ? 0 : Math.min(5, procs.size());
-            float procText = 10.5f * f * (Math.max(50, Math.min(200, ch.topProcessFontSize)) / 100f);
-            float procRowH = Math.max(8.0f, rowH(false, procText) + 1f);
-            float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
-            if (procRows > 0 && bh < procListH + 24f) procRows = 0;
             boolean percent = Layout.isPercentSensor(val == null ? "" : val.unit, ch.convert);
-            if (procRows > 0) {
-                float chartBottom = by + Math.max(8f, bh - procListH - 2f);
-                drawLineChart(canvas, pal, ix, by, ix + iw, chartBottom, data.lineData(card.id, ch), color, ch.fill,
-                        ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha);
-                drawTopProcesses(canvas, pal, ix, by + bh - procListH, iw, procKind, procs, color, alpha, procText, procRowH, procRows);
+            List<Double> series = data.lineData(card.id, ch);
+            if (multiline || stacked) {
+                List<Double> series2 = ch.sensorId2 != null && !ch.sensorId2.isEmpty() ? data.lineData2(card.id, ch) : null;
+                int color2 = Layout.color(ch.color2 == null || ch.color2.isEmpty() ? "#f472b6" : ch.color2, 0xFFF472B6);
+                drawCompareChart(canvas, pal, ix, by, ix + iw, by + bh, series, series2, color, color2, ch.fill,
+                        ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha, ch, stacked);
             } else {
-                drawLineChart(canvas, pal, ix, by, ix + iw, by + bh, data.lineData(card.id, ch), color, ch.fill,
-                        ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha);
+                String procKind = Layout.topProcessKind(ch);
+                List<ProcItem> procs = procKind.isEmpty() || snapshot == null ? null : snapshot.procsFor(procKind);
+                int procRows = procs == null ? 0 : Math.min(5, procs.size());
+                float procText = 10.5f * f * (Math.max(50, Math.min(200, ch.topProcessFontSize)) / 100f);
+                float procRowH = Math.max(8.0f, rowH(false, procText) + 1f);
+                float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
+                if (procRows > 0 && bh < procListH + 24f) procRows = 0;
+                if (procRows > 0) {
+                    float chartBottom = by + Math.max(8f, bh - procListH - 2f);
+                    drawLineChart(canvas, pal, ix, by, ix + iw, chartBottom, series, color, ch.fill,
+                            ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha, ch);
+                    drawTopProcesses(canvas, pal, ix, by + bh - procListH, iw, procKind, procs, color, alpha, procText, procRowH, procRows);
+                } else {
+                    drawLineChart(canvas, pal, ix, by, ix + iw, by + bh, series, color, ch.fill,
+                            ch.lineWidth, layout.chartTension, percent ? 100.0 : 0.0, pal.hud, alpha, ch);
+                }
             }
         }
     }
@@ -1328,6 +1763,149 @@ final class DashboardView extends View {
         }
     }
 
+    private void drawClock(Canvas canvas, Pal pal, float l, float t, float w, float h, String time, String date,
+                           int color, double alpha) {
+        if (w < 8f || h < 8f) return;
+        float f = (float) pal.fontScale;
+        boolean hasDate = date != null && !date.isEmpty();
+        float baseDp = Math.max(10f, Math.min(h * (hasDate ? 0.46f : 0.62f), 46f));
+        float ts = baseDp * f;
+        float tw = textW(time, true, ts);
+        float maxW = w * 0.94f;
+        if (tw > maxW && tw > 0f) { ts = Math.max(8f, ts * maxW / tw); tw = textW(time, true, ts); }
+        float th = rowH(true, ts);
+        float ds = Math.max(8.5f, Math.min(14f, h * 0.2f)) * f;
+        float dh = hasDate ? rowH(false, ds) : 0f;
+        float gap = hasDate ? Math.max(2f, h * 0.04f) : 0f;
+        float total = th + gap + dh;
+        float y = t + Math.max(0f, (h - total) / 2f);
+        drawText(canvas, time, l, y, l + w, y + th, ts, Layout.alpha(color, alpha), true, Paint.Align.CENTER, false);
+        if (hasDate)
+            drawText(canvas, date, l, y + th + gap, l + w, y + th + gap + dh, ds, Layout.alpha(pal.muted, alpha), false, Paint.Align.CENTER, false);
+    }
+
+    private void drawStats(Canvas canvas, Pal pal, float l, float t, float w, float h, List<Double> series,
+                           String unit, Layout.Chart ch, int color, double alpha) {
+        if (w < 8f || h < 8f) return;
+        double sum = 0, mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        int n = 0;
+        if (series != null) {
+            for (double v : series) {
+                if (Double.isNaN(v) || Double.isInfinite(v)) continue;
+                sum += v; mn = Math.min(mn, v); mx = Math.max(mx, v); n++;
+            }
+        }
+        String[] labels = { Loc.t("Average"), Loc.t("Minimum"), Loc.t("Maximum") };
+        String[] vals = n > 0
+                ? new String[]{ Layout.formatConverted(sum / n, unit, ch.convert, ch.decimals),
+                        Layout.formatConverted(mn, unit, ch.convert, ch.decimals),
+                        Layout.formatConverted(mx, unit, ch.convert, ch.decimals) }
+                : new String[]{ "--", "--", "--" };
+        float f = (float) pal.fontScale;
+        float rowH = h / 3f;
+        float fs = Math.max(7.5f * f, Math.min(13.5f * f, rowH * 0.5f));
+        float th = rowH(true, fs);
+        for (int i = 0; i < 3; i++) {
+            float y = t + i * rowH + Math.max(0f, (rowH - th) / 2f);
+            drawText(canvas, labels[i], l, y, l + w * 0.5f, y + th, fs, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
+            drawText(canvas, vals[i], l + w * 0.45f, y, l + w, y + th, fs, Layout.alpha(color, alpha), true, Paint.Align.RIGHT, false);
+        }
+    }
+
+    private void drawDistribution(Canvas canvas, Pal pal, float l, float t, float w, float h, List<Double> series,
+                                  String unit, Layout.Chart ch, int color, double alpha) {
+        if (w <= 2f || h <= 2f) return;
+        List<Double> vals = new ArrayList<>();
+        double dataMin = Double.MAX_VALUE, dataMax = -Double.MAX_VALUE;
+        if (series != null) {
+            for (double v : series) {
+                if (Double.isNaN(v) || Double.isInfinite(v)) continue;
+                vals.add(v);
+                if (v < dataMin) dataMin = v;
+                if (v > dataMax) dataMax = v;
+            }
+        }
+        float f = (float) pal.fontScale;
+        if (vals.isEmpty()) {
+            drawText(canvas, Loc.t("No data"), l, t, l + w, t + h, 10f * f, Layout.alpha(pal.muted, alpha), false, Paint.Align.CENTER, false);
+            return;
+        }
+        double lo = dataMin, hi = dataMax;
+        if (hi - lo < 1e-9) { lo = dataMin - 0.5; hi = dataMax + 0.5; }
+        final int bins = 10;
+        int[] counts = new int[bins];
+        for (double v : vals) {
+            int idx = (int) ((v - lo) / (hi - lo) * bins);
+            if (idx < 0) idx = 0;
+            if (idx >= bins) idx = bins - 1;
+            counts[idx]++;
+        }
+        int maxCount = 1;
+        for (int c : counts) if (c > maxCount) maxCount = c;
+        float labelDp = 8.5f * f;
+        float labelH = rowH(false, labelDp);
+        float plotTop = t + 2f;
+        float plotBottom = t + h - labelH - 3f;
+        float plotH = plotBottom - plotTop;
+        if (plotH < 6f) return;
+        float gap = Math.max(1.5f, w * 0.008f);
+        float barW = (w - gap * (bins - 1)) / bins;
+        if (barW <= 0f) return;
+        for (int i = 0; i < bins; i++) {
+            if (counts[i] <= 0) continue;
+            float bh = Math.max(2f, plotH * counts[i] / (float) maxCount);
+            fillRound(canvas, l + i * (barW + gap), plotBottom - bh, l + i * (barW + gap) + barW, plotBottom,
+                    Math.min(3f, barW * 0.3f), Layout.alpha(color, alpha));
+        }
+        pLine.setColor(Layout.alpha(Layout.mix(pal.card, pal.text, 0.16), 0.6 * alpha));
+        pLine.setStrokeWidth(1f);
+        pLine.setStyle(Paint.Style.STROKE);
+        canvas.drawLine(l, plotBottom, l + w, plotBottom, pLine);
+        String minL = Layout.formatConverted(dataMin, unit, ch.convert, ch.decimals);
+        String maxL = Layout.formatConverted(dataMax, unit, ch.convert, ch.decimals);
+        float ly = t + h - labelH;
+        int muted = Layout.alpha(pal.muted, alpha);
+        drawText(canvas, minL, l, ly, l + w * 0.55f, ly + labelH, labelDp, muted, false, Paint.Align.LEFT, false);
+        drawText(canvas, maxL, l + w * 0.45f, ly, l + w, ly + labelH, labelDp, muted, false, Paint.Align.RIGHT, false);
+    }
+
+    private void drawRanking(Canvas canvas, Pal pal, float l, float t, float w, float h, String kind,
+                             List<ProcItem> procs, int color, double alpha, Layout.Chart ch) {
+        if (w <= 2f || h <= 2f) return;
+        float f = (float) pal.fontScale;
+        if (procs == null || procs.isEmpty()) {
+            drawText(canvas, Loc.t("No data"), l, t, l + w, t + h, 10f * f, Layout.alpha(pal.muted, alpha), false, Paint.Align.CENTER, false);
+            return;
+        }
+        int rows = Math.min(5, procs.size());
+        double maxVal = 0;
+        for (int i = 0; i < rows; i++) if (procs.get(i).value > maxVal) maxVal = procs.get(i).value;
+        if (maxVal <= 0) maxVal = 1;
+        float rowGap = Math.min(4f, h * 0.03f);
+        float rowH = (h - rowGap * (rows - 1)) / rows;
+        float procText = 10.5f * f * (Math.max(50, Math.min(200, ch.topProcessFontSize)) / 100f);
+        float fs = Math.max(7f * f, Math.min(procText, rowH * 0.42f));
+        float th = rowH(true, fs);
+        int nameColor = Layout.alpha(pal.text, 0.92 * alpha);
+        int valColor = Layout.alpha(color, alpha);
+        for (int i = 0; i < rows; i++) {
+            ProcItem item = procs.get(i);
+            float y = t + i * (rowH + rowGap);
+            String val = formatProcValue(kind, item.value);
+            float valW = Math.min(textW(val, true, fs) + 4f, w * 0.4f);
+            float nameW = Math.max(8f, w - valW - 6f);
+            String name = fitProcName(item.name, fs, nameW);
+            drawText(canvas, name, l, y, l + nameW, y + th, fs, nameColor, false, Paint.Align.LEFT, false);
+            drawText(canvas, val, l + w - valW, y, l + w, y + th, fs, valColor, true, Paint.Align.RIGHT, false);
+            float barY = y + th + Math.max(1.5f, rowH * 0.05f);
+            float barH = Math.min(7f, rowH - th - 3f);
+            if (barH < 2f) continue;
+            fillRound(canvas, l, barY, l + w, barY + barH, barH * 0.5f, Layout.alpha(pal.muted, 0.18 * alpha));
+            float frac = (float) Layout.clampD(item.value / maxVal, 0.0, 1.0);
+            if (frac > 0.001f) fillRound(canvas, l, barY, l + Math.max(barH, w * frac), barY + barH, barH * 0.5f, valColor);
+        }
+    }
+
     private void drawGauge(Canvas canvas, Pal pal, float l, float t, float w, float h, double frac,
                            String minTxt, String maxTxt, String text, int color, double alpha, boolean dim) {
         float sg = Math.min(w / 200f, h / 172f);
@@ -1368,10 +1946,29 @@ final class DashboardView extends View {
     }
 
     private void drawBar(Canvas canvas, Pal pal, float l, float t, float w, float h, double frac,
-                         String minTxt, String maxTxt, int color, double alpha) {
+                         String minTxt, String maxTxt, int color, double alpha, boolean vertical) {
         float f = (float) pal.fontScale;
         float labDp = Math.max(7.5f, 9f * f);
         float labH = rowH(false, labDp);
+        if (vertical) {
+            if (w <= 4f || h <= 4f) return;
+            float trackW = Math.min(14f * f, Math.max(7f, w - 6f));
+            float top = t + 3f;
+            float bottom = t + h - labH - 4f;
+            float trackH = Math.max(2f, bottom - top);
+            float left = l + (w - trackW) / 2f;
+            fillRound(canvas, left, top, left + trackW, top + trackH, trackW / 2f, Layout.alpha(pal.muted, 0.16 * alpha));
+            double fac = Layout.clampD(frac, 0.0, 1.0);
+            if (fac > 0.001) {
+                float fh = Math.max(0.5f, trackH * (float) fac);
+                float y0 = top + trackH - fh;
+                fillRound(canvas, left, y0, left + trackW, top + trackH, trackW / 2f, Layout.alpha(color, alpha));
+            }
+            float ly = t + h - labH;
+            drawText(canvas, minTxt, l + 3f, ly, l + w / 2f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.LEFT, false);
+            drawText(canvas, maxTxt, l + w / 2f, ly, l + w - 3f, ly + labH, labDp, Layout.alpha(pal.muted, alpha), false, Paint.Align.RIGHT, false);
+            return;
+        }
         float trackH = Math.min(14f * f, Math.max(7f, h - labH - 7f));
         float top = t + Math.max(0f, (h - trackH - 6f - labH) / 2f);
         float left = l + 3f, right = l + w - 3f;
@@ -1389,7 +1986,7 @@ final class DashboardView extends View {
 
     private void drawLineChart(Canvas canvas, Pal pal, float l, float t, float r, float b, List<Double> data,
                                int color, boolean fill, int lineWidth, double tension, double percentMax,
-                               boolean minimal, double alpha) {
+                               boolean minimal, double alpha, Layout.Chart ch) {
         float w = r - l, h = b - t;
         if (w < 4f || h < 4f) return;
         float f = (float) pal.fontScale;
@@ -1411,6 +2008,10 @@ final class DashboardView extends View {
             maxVal = mx > 0 ? Layout.niceCeil(mx) : 1.0;
         }
         if (!(maxVal > 0)) maxVal = 1.0;
+        if (ch != null) {
+            drawZoneBand(canvas, pl, pt, pw, ph, maxVal, ch.zoneWarn, Layout.alpha(0xFFF59E0B, 0.14 * alpha));
+            drawZoneBand(canvas, pl, pt, pw, ph, maxVal, ch.zoneCrit, Layout.alpha(0xFFEF4444, 0.18 * alpha));
+        }
 
         if (!minimal) {
             int gridColor = Layout.withAlpha(Layout.mix(pal.card, pal.text, 0.09), 0.75 * alpha);
@@ -1508,6 +2109,198 @@ final class DashboardView extends View {
         pLine.setStrokeCap(Paint.Cap.ROUND);
         pLine.setStrokeJoin(Paint.Join.ROUND);
         canvas.drawPath(lp, pLine);
+    }
+
+    private static final class Curve {
+        float[] x;
+        float[] y;
+        int n;
+    }
+
+    private static float curveY(double[] a, double[] b, int i, boolean cumulative, float pb, float ph, double maxVal) {
+        double v = a[i] + (cumulative && b != null ? b[i] : 0.0);
+        return pb - ph * (float) Layout.clampD(v / maxVal, 0.0, 1.0);
+    }
+
+    private Curve buildCurve(double[] a, double[] b, int n, boolean cumulative, float pl, float pb, float pw, float ph, double maxVal, double tension) {
+        int maxPts = n * 5 + 2;
+        Curve c = new Curve();
+        c.x = new float[maxPts];
+        c.y = new float[maxPts];
+        int m = 0;
+        c.x[m] = pl;
+        c.y[m] = curveY(a, b, 0, cumulative, pb, ph, maxVal);
+        m++;
+        float prevX = pl, prevY = c.y[0], prevPrevY = prevY;
+        boolean smooth = tension > 0.01 && n >= 3;
+        for (int i = 1; i < n; i++) {
+            float x = pl + pw * ((float) i / (n - 1));
+            float yy = curveY(a, b, i, cumulative, pb, ph, maxVal);
+            if (smooth) {
+                float dx = (x - prevX) / 3f;
+                float nextY = curveY(a, b, Math.min(n - 1, i + 1), cumulative, pb, ph, maxVal);
+                float c1y = prevY + (yy - prevPrevY) * (float) tension / 6f;
+                float c2y = yy - (nextY - prevY) * (float) tension / 6f;
+                float p1x = prevX + dx, p2x = x - dx;
+                for (int step = 1; step <= 5; step++) {
+                    float u = step / 5f, mu = 1f - u;
+                    if (m < maxPts) {
+                        c.x[m] = mu * mu * mu * prevX + 3f * mu * mu * u * p1x + 3f * mu * u * u * p2x + u * u * u * x;
+                        c.y[m] = mu * mu * mu * prevY + 3f * mu * mu * u * c1y + 3f * mu * u * u * c2y + u * u * u * yy;
+                        m++;
+                    }
+                }
+            } else if (m < maxPts) {
+                c.x[m] = x;
+                c.y[m] = yy;
+                m++;
+            }
+            prevPrevY = prevY;
+            prevY = yy;
+            prevX = x;
+        }
+        c.n = m;
+        return c;
+    }
+
+    private void drawZoneBand(Canvas canvas, float pl, float pt, float pw, float ph, double maxVal, double thr, int color) {
+        if (Double.isNaN(thr) || Double.isInfinite(thr)) return;
+        float frac = (float) Layout.clampD(thr / maxVal, 0.0, 1.0);
+        if (frac >= 1f) return;
+        float y = pt + ph * (1f - frac);
+        pFill.setStyle(Paint.Style.FILL);
+        pFill.setShader(null);
+        pFill.setColor(color);
+        canvas.drawRect(pl, pt, pl + pw, y, pFill);
+    }
+
+    private void fillCurve(Canvas canvas, Curve c, float bottom, int color) {
+        if (c == null || c.n < 2) return;
+        Path p = new Path();
+        p.moveTo(c.x[0], bottom);
+        p.lineTo(c.x[0], c.y[0]);
+        for (int i = 1; i < c.n; i++) p.lineTo(c.x[i], c.y[i]);
+        p.lineTo(c.x[c.n - 1], bottom);
+        p.close();
+        pFill.setStyle(Paint.Style.FILL);
+        pFill.setShader(null);
+        pFill.setColor(color);
+        canvas.drawPath(p, pFill);
+    }
+
+    private void strokeCurve(Canvas canvas, Curve c, int color, float width, double alpha) {
+        if (c == null || c.n < 2) return;
+        Path p = new Path();
+        p.moveTo(c.x[0], c.y[0]);
+        for (int i = 1; i < c.n; i++) p.lineTo(c.x[i], c.y[i]);
+        pLine.setStyle(Paint.Style.STROKE);
+        pLine.setColor(Layout.alpha(color, alpha));
+        pLine.setStrokeWidth(Math.max(1f, width));
+        pLine.setStrokeCap(Paint.Cap.ROUND);
+        pLine.setStrokeJoin(Paint.Join.ROUND);
+        canvas.drawPath(p, pLine);
+    }
+
+    private void drawCompareChart(Canvas canvas, Pal pal, float l, float t, float r, float b,
+                                  List<Double> data, List<Double> data2, int color, int color2,
+                                  boolean fill, int lineWidth, double tension, double percentMax,
+                                  boolean minimal, double alpha, Layout.Chart ch, boolean stacked) {
+        float w = r - l, h = b - t;
+        if (w < 4f || h < 4f) return;
+        float f = (float) pal.fontScale;
+        float padL = minimal ? 2f : Math.min(w * 0.24f, 26f);
+        float padR = minimal ? 2f : 4f;
+        float padT = minimal ? 3f : 4f;
+        float padB = minimal ? 3f : 4f;
+        float pl = l + padL, pr = r - padR, pt = t + padT, pb = b - padB;
+        float pw = pr - pl, ph = pb - pt;
+        if (pw < 4f || ph < 4f) return;
+        if (ph < (minimal ? 8f : 26f)) return;
+        int n1 = data == null ? 0 : data.size();
+        int n2 = data2 == null ? 0 : data2.size();
+        boolean has2 = n2 > 0;
+        int n = has2 ? Math.min(n1, n2) : n1;
+        if (n < 2) return;
+        double[] a = new double[n], bv = new double[n];
+        for (int i = 0; i < n; i++) {
+            double va = data.get(n1 - n + i);
+            if (Double.isNaN(va) || Double.isInfinite(va)) va = 0;
+            if (stacked) va = Math.max(0, va);
+            a[i] = va;
+            if (has2) {
+                double vb = data2.get(n2 - n + i);
+                if (Double.isNaN(vb) || Double.isInfinite(vb)) vb = 0;
+                if (stacked) vb = Math.max(0, vb);
+                bv[i] = vb;
+            }
+        }
+        double maxVal;
+        if (stacked) {
+            double mx = 0;
+            for (int i = 0; i < n; i++) if (a[i] + bv[i] > mx) mx = a[i] + bv[i];
+            maxVal = mx > 0 ? Layout.niceCeil(mx) : 1.0;
+        } else if (percentMax > 0) {
+            maxVal = percentMax;
+        } else {
+            double mx = 0;
+            for (int i = 0; i < n; i++) {
+                if (a[i] > mx) mx = a[i];
+                if (bv[i] > mx) mx = bv[i];
+            }
+            maxVal = mx > 0 ? Layout.niceCeil(mx) : 1.0;
+        }
+        if (!(maxVal > 0)) maxVal = 1.0;
+        if (ch != null) {
+            drawZoneBand(canvas, pl, pt, pw, ph, maxVal, ch.zoneWarn, Layout.alpha(0xFFF59E0B, 0.14 * alpha));
+            drawZoneBand(canvas, pl, pt, pw, ph, maxVal, ch.zoneCrit, Layout.alpha(0xFFEF4444, 0.18 * alpha));
+        }
+        if (!minimal) {
+            int gridColor = Layout.withAlpha(Layout.mix(pal.card, pal.text, 0.09), 0.75 * alpha);
+            int tickColor = Layout.alpha(pal.muted, alpha);
+            float tickPx = Math.max(8f, 8f * f);
+            float tickSize = tickPx * f;
+            pLine.setColor(gridColor);
+            pLine.setStrokeWidth(1f);
+            pLine.setStyle(Paint.Style.STROKE);
+            for (int k = 0; k <= 4; k++) {
+                float yy = pt + ph * (1f - k / 4f);
+                canvas.drawLine(pl, yy, pr, yy, pLine);
+                String lab = Layout.fmtTick(maxVal * k / 4.0);
+                float lrT = yy - tickPx * 0.55f;
+                drawText(canvas, lab, l, lrT, pl - 4f, lrT + tickPx * 1.6f, tickSize, tickColor, false, Paint.Align.RIGHT, false);
+            }
+        }
+        Curve c1 = buildCurve(a, bv, n, false, pl, pb, pw, ph, maxVal, tension);
+        float lwV = Math.max(1f, lineWidth * 0.75f);
+        float lw = minimal ? Math.min(lwV, 2.2f) : lwV;
+        if (stacked) {
+            if (has2) {
+                Curve cs = buildCurve(a, bv, n, true, pl, pb, pw, ph, maxVal, tension);
+                Path band = new Path();
+                band.moveTo(cs.x[0], cs.y[0]);
+                for (int i = 1; i < cs.n; i++) band.lineTo(cs.x[i], cs.y[i]);
+                for (int i = c1.n - 1; i >= 0; i--) band.lineTo(c1.x[i], c1.y[i]);
+                band.close();
+                pFill.setStyle(Paint.Style.FILL);
+                pFill.setShader(null);
+                pFill.setColor(Layout.alpha(color2, 0.30 * alpha));
+                canvas.drawPath(band, pFill);
+                fillCurve(canvas, c1, pb, Layout.alpha(color, 0.30 * alpha));
+                strokeCurve(canvas, cs, color2, lw, alpha);
+                strokeCurve(canvas, c1, color, Math.max(1f, lw * 0.8f), alpha);
+            } else {
+                fillCurve(canvas, c1, pb, Layout.alpha(color, 0.28 * alpha));
+                strokeCurve(canvas, c1, color, lw, alpha);
+            }
+            return;
+        }
+        Curve c2 = has2 ? buildCurve(bv, null, n, false, pl, pb, pw, ph, maxVal, tension) : null;
+        if (fill) {
+            if (c2 != null) fillCurve(canvas, c2, pb, Layout.alpha(color2, 18.0 / 255.0 * alpha));
+            fillCurve(canvas, c1, pb, Layout.alpha(color, 22.0 / 255.0 * alpha));
+        }
+        if (c2 != null) strokeCurve(canvas, c2, color2, lw, alpha);
+        strokeCurve(canvas, c1, color, lw, alpha);
     }
 
     // ── Metric row ──────────────────────────────────────────────────────────
@@ -1683,9 +2476,133 @@ final class DashboardView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) return true;
-        if (action == MotionEvent.ACTION_UP) {
-            float x = e.getX(), y = e.getY();
+        float x = e.getX(), y = e.getY();
+        float vx = scale > 0f ? (x - offX) / scale : 0f;
+        float vy = scale > 0f ? (y - offY) / scale : 0f;
+        int slop = Math.max(12, (int) (10f * getResources().getDisplayMetrics().density));
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = x; downY = y; dragStartVx = vx; dragStartVy = vy;
+            pendKind = PEND_NONE; pendCard = null; pendChart = null; pendSensor = null; pendLinked = false;
+            boolean pillHit = pillHitRect.contains(x, y);
+            if (scale > 0f && !pillHit) {
+                if (editToggleRect.contains(vx, vy)) {
+                    pendKind = PEND_TOGGLE;
+                } else if (editMode && !virtualUiHit(vx, vy)) {
+                    for (int i = cardHits.size() - 1; i >= 0 && pendKind == PEND_NONE; i--) {
+                        CardHit h = cardHits.get(i);
+                        if (!h.rect.contains(vx, vy)) continue;
+                        if (h.addChartRect.contains(vx, vy)) {
+                            pendKind = PEND_ADD_CHART;
+                            pendCard = h.card;
+                        } else if (h.addRect.contains(vx, vy)) {
+                            pendKind = PEND_ADD;
+                            pendCard = h.card;
+                        } else if (h.resizeRect.contains(vx, vy)) {
+                            pendKind = PEND_CARD_RESIZE;
+                            pendCard = h.card;
+                        } else {
+                            boolean found = false;
+                            for (int bi = h.blocks.size() - 1; bi >= 0 && !found; bi--) {
+                                BlockHit b = h.blocks.get(bi);
+                                if (!b.rect.contains(vx, vy)) continue;
+                                found = true;
+                                pendCard = h.card;
+                                if (b.isChart) {
+                                    pendChart = b.chart;
+                                    pendKind = b.handle.contains(vx, vy) ? PEND_BLOCK_RESIZE : PEND_BLOCK_MOVE;
+                                } else {
+                                    pendSensor = b.sensor;
+                                    pendLinked = b.linked;
+                                    if (b.linked) pendKind = PEND_SENSOR_TAP;
+                                    else pendKind = b.handle.contains(vx, vy) ? PEND_BLOCK_RESIZE : PEND_BLOCK_MOVE;
+                                }
+                            }
+                            if (!found) {
+                                pendKind = PEND_CARD_MOVE;
+                                pendCard = h.card;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!dragging && pendKind != PEND_NONE && scale > 0f) {
+                if (Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) {
+                    boolean canDrag = pendKind == PEND_CARD_MOVE || pendKind == PEND_CARD_RESIZE
+                            || ((pendKind == PEND_BLOCK_MOVE || pendKind == PEND_BLOCK_RESIZE) && !pendLinked);
+                    if (canDrag) startDrag();
+                    else pendKind = PEND_NONE;
+                }
+            }
+            if (dragging) {
+                applyDrag(vx, vy);
+                invalidate();
+                return true;
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (dragging) {
+                finishDrag();
+                invalidate();
+                return true;
+            }
+            int kind = pendKind;
+            Layout.Card pCard = pendCard;
+            Layout.Chart pChart = pendChart;
+            Layout.SensorSpec pSensor = pendSensor;
+            pendKind = PEND_NONE; pendCard = null; pendChart = null; pendSensor = null; pendLinked = false;
+            if (action == MotionEvent.ACTION_CANCEL) return true;
+            if (kind == PEND_TOGGLE) {
+                if (!layout.tabletEditLocked) editMode = !editMode;
+                invalidate();
+                return true;
+            }
+            if (kind == PEND_ADD && pCard != null) {
+                materializeBlocks(findCardHit(pCard));
+                double[] blk = placeNewBlock(pCard, NEW_BLOCK_W, NEW_BLOCK_H);
+                Layout.SensorSpec s = layout.addSensor(pCard);
+                s.setBlock(blk[0], blk[1], blk[2], blk[3]);
+                invalidate();
+                if (listener != null) {
+                    listener.onLayoutEdited();
+                    listener.onEditSensor(pCard, s);
+                }
+                return true;
+            }
+            if (kind == PEND_ADD_CHART && pCard != null) {
+                materializeBlocks(findCardHit(pCard));
+                double[] blk = placeNewBlock(pCard, NEW_CHART_W, NEW_CHART_H);
+                Layout.Chart c = layout.addChart(pCard);
+                c.setBlock(blk[0], blk[1], blk[2], blk[3]);
+                invalidate();
+                if (listener != null) {
+                    listener.onLayoutEdited();
+                    listener.onEditChart(pCard, c);
+                }
+                return true;
+            }
+            if (pSensor != null && pCard != null) {
+                materializeBlocks(findCardHit(pCard));
+                invalidate();
+                if (listener != null) listener.onEditSensor(pCard, pSensor);
+                return true;
+            }
+            if (pChart != null && pCard != null) {
+                materializeBlocks(findCardHit(pCard));
+                invalidate();
+                if (listener != null) listener.onEditChart(pCard, pChart);
+                return true;
+            }
+            if (kind != PEND_NONE) return true;
+            if (layout.kioskMode) return true;
+
+            // Normal taps: connection pill, weather, page chips
             RectF pillHit = pillHitRect;
             if (pillHit.width() <= 0f) {
                 float d = getResources().getDisplayMetrics().density;
@@ -1698,7 +2615,6 @@ final class DashboardView extends View {
                 return true;
             }
             if (scale > 0f) {
-                float vx = (x - offX) / scale, vy = (y - offY) / scale;
                 if (weatherHitRect.width() > 0f && weatherHitRect.contains(vx, vy)) {
                     performClick();
                     if (listener != null) listener.onWeatherTap();
@@ -1716,6 +2632,7 @@ final class DashboardView extends View {
                     }
                 }
             }
+            return true;
         }
         return super.onTouchEvent(e);
     }

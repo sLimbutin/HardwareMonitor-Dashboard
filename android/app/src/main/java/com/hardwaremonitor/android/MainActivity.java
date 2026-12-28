@@ -99,11 +99,18 @@ public final class MainActivity extends Activity implements DashboardView.Listen
     private String localNote = "";
     private long lastRotateMs = 0;
     private boolean tutorialShown = false;
+    private boolean optionsOpen = false;
+    private boolean pendingRefresh = false;
+    private AlertDialog optionsDialog;
+    private boolean discardOptionsSave = false;
+    private boolean reportedEditLock = false;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             long now = SystemClock.uptimeMillis();
             view.invalidate();
+            Layout curL = view == null ? null : view.getLayout();
+            if (curL != null && curL.tabletEditLocked != reportedEditLock) setupDeviceInfo();
             updateConnectionPill();
             if (dialog != null && dialog.isShowing()) updateSettingsStatus();
             maybeRotatePage();
@@ -366,6 +373,9 @@ public final class MainActivity extends Activity implements DashboardView.Listen
         }
         int width = dm.widthPixels, height = dm.heightPixels;
         int dpi = dm.densityDpi;
+        Layout curLayout = view == null ? null : view.getLayout();
+        boolean editLocked = curLayout != null && curLayout.tabletEditLocked;
+        reportedEditLock = editLocked;
         String manufacturer = safe(Build.MANUFACTURER);
         String model = safe(Build.MODEL);
         String device = safe(Build.DEVICE);
@@ -381,6 +391,7 @@ public final class MainActivity extends Activity implements DashboardView.Listen
             d.put("height", height);
             d.put("densityDpi", dpi);
             d.put("density", Math.round(dm.density * 100.0) / 100.0);
+            d.put("editLocked", editLocked);
             String shown;
             String mn = manufacturer.toLowerCase(Locale.ROOT);
             if (manufacturer.isEmpty() || mn.equals("unknown")) shown = model;
@@ -408,12 +419,66 @@ public final class MainActivity extends Activity implements DashboardView.Listen
 
     @Override
     public void onLayout(Layout layout, long rev, boolean fromPush, String note) {
+        // Do not swap the layout under an open options dialog. A lock from the PC closes the dialog at once.
+        // While dragging, DashboardView keeps the newest layout and applies it when the drag ends.
+        if (optionsOpen) {
+            if (layout.tabletEditLocked && optionsDialog != null) {
+                discardOptionsSave = true;
+                try { optionsDialog.dismiss(); } finally { discardOptionsSave = false; }
+            }
+            if (optionsOpen) { pendingRefresh = true; return; }
+        }
         Loc.apply(layout.uiLanguage);
         view.setLayout(layout);
+        if (layout.tabletEditLocked != reportedEditLock) setupDeviceInfo();
         lastRotateMs = SystemClock.uptimeMillis();
         updateLinkHint();
         updateConnectionPill();
         if (dialog != null && dialog.isShowing()) updateSettingsStatus();
+    }
+
+    // ── Dashboard edit mode callbacks ───────────────────────────────────────
+
+    @Override
+    public void onEditSensor(final Layout.Card card, final Layout.SensorSpec sensor) {
+        openOptionsDialog(true, card, sensor, null);
+    }
+
+    @Override
+    public void onEditChart(final Layout.Card card, final Layout.Chart chart) {
+        openOptionsDialog(false, card, null, chart);
+    }
+
+    private void openOptionsDialog(boolean sensor, final Layout.Card card, final Layout.SensorSpec sensorSpec, final Layout.Chart chartSpec) {
+        final Layout layout = view.getLayout();
+        if (layout == null || card == null) return;
+        Snapshot snap = view.getSnapshot();
+        java.util.ArrayList<SensorVal> catalog = new java.util.ArrayList<>();
+        if (snap != null) catalog.addAll(snap.catalog);
+        optionsOpen = true;
+        CardOptionsDialog.Callback cb = new CardOptionsDialog.Callback() {
+            @Override public void onChanged() {
+                if (bridge != null && !discardOptionsSave) bridge.saveLayout(layout.toJsonText());
+                view.invalidate();
+            }
+            @Override public void onDismiss() {
+                optionsOpen = false;
+                optionsDialog = null;
+                if (pendingRefresh) {
+                    pendingRefresh = false;
+                    if (bridge != null) bridge.refreshNow();
+                }
+                applyImmersive();
+            }
+        };
+        if (sensor) optionsDialog = CardOptionsDialog.showSensor(this, layout, card, sensorSpec, catalog, cb);
+        else optionsDialog = CardOptionsDialog.showChart(this, layout, card, chartSpec, catalog, cb);
+    }
+
+    @Override
+    public void onLayoutEdited() {
+        Layout l = view.getLayout();
+        if (bridge != null && l != null) bridge.saveLayout(l.toJsonText());
     }
 
     @Override

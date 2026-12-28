@@ -13,6 +13,17 @@ public sealed class MetricHit
     public RectangleF Rect;
 }
 
+/// <summary>One free block inside a card: a chart, a linked sensor or an unassigned sensor.
+/// Rect is in control pixels. Fx..Fh are fractions of the card content box (0..1).</summary>
+public sealed class BlockHit
+{
+    public string Kind = "";
+    public string Id = "";
+    public RectangleF Rect;
+    public bool Linked;
+    public float Fx, Fy, Fw, Fh;
+}
+
 /// Canvas: maps dashboard virtual coordinates (0..width, 0..height) to screen pixels.
 public sealed class DashCanvas : IDisposable
 {
@@ -394,6 +405,9 @@ public sealed class CardRenderer
     private readonly bool IgnoreHistory;
     private readonly RectangleF _cardClip;
 
+    public List<BlockHit> Blocks { get; } = new();
+    public RectangleF ContentRectPx { get; private set; }
+
     public CardRenderer(DashCanvas canvas, Pal pal, LayoutModel layout, DashSnapshot snap, DataCache data, bool ignoreHistory, RectangleF cardClip)
     {
         C = canvas;
@@ -452,6 +466,8 @@ public sealed class CardRenderer
 
     public void DrawCard(RectangleF rect, CardSpec card, bool standalone, List<MetricHit> hits)
     {
+        Blocks.Clear();
+        ContentRectPx = RectangleF.Empty;
         if (rect.Width < 20 * S || rect.Height < 20 * S) return;
         float s = S;
         bool hud = Pal.Hud;
@@ -521,32 +537,39 @@ public sealed class CardRenderer
         float bottomLocal = rect.Height / s;
         float contentH = MathF.Max(bottomLocal - padB - y, 4f);
         float contentY = y;
+        ContentRectPx = VR(contentX, contentY, contentW, contentH);
 
         var unassigned = new List<SensorSpec>();
         foreach (SensorSpec ss in card.Sensors)
         {
             if (string.IsNullOrEmpty(ss.ChartId) || !card.Charts.Any(c => c.Id == ss.ChartId)) unassigned.Add(ss);
         }
+        var freeSensors = new List<SensorSpec>();
+        var autoSensors = new List<SensorSpec>();
+        foreach (SensorSpec ss in unassigned)
+        {
+            if (ss.HasBlock) freeSensors.Add(ss); else autoSensors.Add(ss);
+        }
         int uCols = Math.Clamp(card.SensorColumns, 1, 4);
         float uGapH = 5f, uGapV = 4f;
         float uRowH = 0f;
-        if (unassigned.Count > 0)
+        if (autoSensors.Count > 0)
         {
-            int rows = (unassigned.Count + uCols - 1) / uCols;
+            int rows = (autoSensors.Count + uCols - 1) / uCols;
             for (int ri = 0; ri < rows; ri++)
             {
                 float rh = 0f;
                 for (int j = 0; j < uCols; j++)
                 {
                     int idx = ri * uCols + j;
-                    if (idx >= unassigned.Count) continue;
-                    rh = MathF.Max(rh, MetricHeight(unassigned[idx], hud));
+                    if (idx >= autoSensors.Count) continue;
+                    rh = MathF.Max(rh, MetricHeight(autoSensors[idx], hud));
                 }
                 uRowH += rh + (ri > 0 ? uGapV : 0f);
             }
         }
         float chartsAreaH = card.Charts.Count > 0
-            ? MathF.Max(contentH - (unassigned.Count > 0 ? uRowH + 8f : 0f), 12f)
+            ? MathF.Max(contentH - (autoSensors.Count > 0 ? uRowH + 8f : 0f), 12f)
             : 0f;
 
         if (card.Charts.Count > 0)
@@ -568,44 +591,76 @@ public sealed class CardRenderer
             for (int i = 0; i < card.Charts.Count; i++)
             {
                 ChartSpec ch = card.Charts[i];
-                float cx, cy;
-                if (stacked) { cx = contentX; cy = contentY + i * (cellH + gap); }
-                else { cx = contentX + i * (cellW + gap); cy = contentY; }
+                float cx, cy, cw, chh;
+                if (ch.HasBlock)
+                {
+                    cx = contentX + (float)ch.BlockX * contentW;
+                    cy = contentY + (float)ch.BlockY * contentH;
+                    cw = MathF.Max((float)ch.BlockW * contentW, 4f);
+                    chh = MathF.Max((float)ch.BlockH * contentH, 4f);
+                }
+                else if (stacked) { cx = contentX; cy = contentY + i * (cellH + gap); cw = cellW; chh = cellH; }
+                else { cx = contentX + i * (cellW + gap); cy = contentY; cw = cellW; chh = cellH; }
                 var linked = card.Sensors.Where(ss => !string.IsNullOrEmpty(ss.ChartId) && ss.ChartId == ch.Id).ToList();
                 float linkedH = 0f;
                 foreach (SensorSpec ss in linked) linkedH += MetricHeight(ss, hud) + 4f;
-                float boxH = MathF.Max(cellH - linkedH, 18f);
-                var cbox = VR(cx, cy, cellW, boxH);
+                float boxH = MathF.Max(chh - linkedH, 18f);
+                var cbox = VR(cx, cy, cw, boxH);
+                if (!standalone) AddBlock("chart", ch.Id, cx, cy, cw, chh, contentX, contentY, contentW, contentH, false);
                 DrawChartBox(cbox, card, ch, standalone);
                 float ly = cy + boxH + 4f;
                 foreach (SensorSpec ss in linked)
                 {
                     float mh = MetricHeight(ss, hud);
-                    DrawMetric(VR(cx, ly, cellW, mh), ss, card, standalone, hits);
+                    var mr = VR(cx, ly, cw, mh);
+                    DrawMetric(mr, ss, card, standalone, hits);
+                    if (!standalone) AddBlock("sensor", ss.Id, cx, ly, cw, mh, contentX, contentY, contentW, contentH, true);
                     ly += mh + 4f;
                 }
             }
         }
 
-        if (unassigned.Count > 0)
+        foreach (SensorSpec ss in freeSensors)
+        {
+            float sx = contentX + (float)ss.BlockX * contentW;
+            float sy = contentY + (float)ss.BlockY * contentH;
+            float sw = MathF.Max((float)ss.BlockW * contentW, 4f);
+            float sh = MathF.Max((float)ss.BlockH * contentH, 4f);
+            DrawMetric(VR(sx, sy, sw, sh), ss, card, standalone, hits);
+            if (!standalone) AddBlock("sensor", ss.Id, sx, sy, sw, sh, contentX, contentY, contentW, contentH, false);
+        }
+
+        if (autoSensors.Count > 0)
         {
             float colW = (contentW - uGapH * (uCols - 1f)) / uCols;
             float sy = card.Charts.Count > 0 ? contentY + contentH - uRowH : contentY;
-            int rows = (unassigned.Count + uCols - 1) / uCols;
+            int rows = (autoSensors.Count + uCols - 1) / uCols;
             int idx = 0;
             for (int ri = 0; ri < rows; ri++)
             {
                 float rh = 0f;
                 for (int j = 0; j < uCols; j++)
-                    if (idx + j < unassigned.Count) rh = MathF.Max(rh, MetricHeight(unassigned[idx + j], hud));
-                for (int j = 0; j < uCols && idx < unassigned.Count; j++)
+                    if (idx + j < autoSensors.Count) rh = MathF.Max(rh, MetricHeight(autoSensors[idx + j], hud));
+                for (int j = 0; j < uCols && idx < autoSensors.Count; j++)
                 {
-                    DrawMetric(VR(contentX + j * (colW + uGapH), sy, colW, rh), unassigned[idx], card, standalone, hits);
+                    float sx = contentX + j * (colW + uGapH);
+                    DrawMetric(VR(sx, sy, colW, rh), autoSensors[idx], card, standalone, hits);
+                    if (!standalone) AddBlock("sensor", autoSensors[idx].Id, sx, sy, colW, rh, contentX, contentY, contentW, contentH, false);
                     idx++;
                 }
                 sy += rh + uGapV;
             }
         }
+    }
+
+    private void AddBlock(string kind, string id, float x, float y, float w, float h, float contentX, float contentY, float contentW, float contentH, bool linked)
+    {
+        float cw = MathF.Max(contentW, 1f), chh = MathF.Max(contentH, 1f);
+        float fx = Math.Clamp((x - contentX) / cw, 0f, 1f);
+        float fy = Math.Clamp((y - contentY) / chh, 0f, 1f);
+        float fw = Math.Clamp(w / cw, 0f, 1f);
+        float fh = Math.Clamp(h / chh, 0f, 1f);
+        Blocks.Add(new BlockHit { Kind = kind, Id = id ?? "", Rect = VR(x, y, w, h), Linked = linked, Fx = fx, Fy = fy, Fw = fw, Fh = fh });
     }
 
     private void DrawChartBox(RectangleF cbox, CardSpec card, ChartSpec ch, bool standalone)
@@ -630,6 +685,13 @@ public sealed class CardRenderer
         float[] sizes = ChartFontSizes(ch.FontSize);
         bool isGauge = ch.DisplayType == "gauge";
         bool isBar = ch.DisplayType == "bar";
+        bool isVBar = ch.DisplayType == "vbar";
+        bool isStats = ch.DisplayType == "stats";
+        bool isClock = ch.DisplayType == "clock";
+        bool isDistribution = ch.DisplayType == "distribution";
+        bool isRanking = ch.DisplayType == "ranking";
+        bool isMulti = ch.DisplayType == "multiline";
+        bool isStacked = ch.DisplayType == "stacked";
         Color baseColor = Theme.ParseHex(ch.Color, Pal.Accent);
         Color color = baseColor;
         double frac = 0;
@@ -696,6 +758,21 @@ public sealed class CardRenderer
             if (ch.IsWidget() && wl != null) { minTxt = wl.Min; maxTxt = wl.Max; }
             alphaF = 0.45f;
         }
+        var clockParts = isClock ? ThemeExtra.ClockParts(Layout) : default;
+        if (isClock)
+        {
+            dim = false;
+            color = baseColor;
+            text = "";
+            alphaF = 1f;
+        }
+        if (isRanking && val == null)
+        {
+            dim = false;
+            color = baseColor;
+            text = "";
+            alphaF = 1f;
+        }
 
         float titleDp = hud ? sizes[0] + 0.5f : sizes[0];
         float valDp = hud ? sizes[1] + 2.5f : sizes[1];
@@ -726,33 +803,63 @@ public sealed class CardRenderer
         {
             DrawGauge(body, text, frac, color, minTxt, maxTxt, ch.FontSize, hud, alphaF);
         }
-        else if (isBar)
+        else if (isBar || isVBar)
         {
-            DrawBar(body, frac, color, minTxt, maxTxt, hud, alphaF);
+            DrawBar(body, frac, color, minTxt, maxTxt, hud, alphaF, isVBar);
+        }
+        else if (isStats)
+        {
+            List<double> data = Data.LineData(card, ch, IgnoreHistory);
+            DrawStatsBlock(body, data, val != null ? val.Unit : "", ch, color, alphaF);
+        }
+        else if (isClock)
+        {
+            DrawClockBlock(body, clockParts.time, clockParts.date, color, alphaF);
+        }
+        else if (isDistribution)
+        {
+            DrawDistribution(body, Data.LineData(card, ch, IgnoreHistory), val != null ? val.Unit : "", ch, color, alphaF);
+        }
+        else if (isRanking)
+        {
+            string rk = Model.TopProcessKind(ch);
+            string rawKind = (ch.TopProcesses ?? "").Trim().ToLowerInvariant();
+            if (rk.Length == 0 && rawKind != "none" && rawKind != "off") rk = "cpu";
+            List<TopProcessItem> rp = rk.Length > 0 ? Snap.TopProcesses?.ForKind(rk) : null;
+            DrawRanking(body, rk, rp, color, alphaF, ch);
         }
         else
         {
-            string procKind = Model.TopProcessKind(ch);
-            List<TopProcessItem> procs = procKind.Length > 0 ? Snap.TopProcesses?.ForKind(procKind) : null;
-            int procRows = procs != null ? Math.Min(5, procs.Count) : 0;
-            float procText = 10.5f * Math.Clamp(ch.TopProcessFontSize, 50, 200) / 100f;
-            float procRowH = MathF.Max(8.0f, C.VRow(false, procText) + 1f);
-            float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
-            if (procRows > 0 && bodyH < procListH + 24f) procRows = 0;
             string unit = val != null ? val.Unit : "";
             bool percent = Model.IsPercentSensor(unit, ch.Convert);
-            if (procRows > 0)
+            List<double> series = Data.LineData(card, ch, IgnoreHistory);
+            if (isMulti || isStacked)
             {
-                float chartBodyH = MathF.Max(bodyH - procListH - 2f, 8f);
-                var chartBody = new RectangleF(body.X, body.Y, body.Width, chartBodyH * s);
-                DrawLineChart(chartBody, Data.LineData(card, ch, IgnoreHistory), color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF);
-                var listArea = new RectangleF(body.X, body.Y + (chartBodyH + 2f) * s, body.Width, procListH * s);
-                DrawTopProcesses(listArea, procKind, procs, color, alphaF, procText, procRowH, procRows);
+                List<double> series2 = !string.IsNullOrEmpty(ch.SensorId2) ? Data.LineData2(card, ch, IgnoreHistory) : null;
+                Color color2 = Theme.ParseHex(string.IsNullOrEmpty(ch.Color2) ? "#f472b6" : ch.Color2, Color.FromArgb(244, 114, 182));
+                DrawMultiChart(body, series, series2, color, color2, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF, ch, isStacked);
             }
             else
             {
-                List<double> data = Data.LineData(card, ch, IgnoreHistory);
-                DrawLineChart(body, data, color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF);
+                string procKind = Model.TopProcessKind(ch);
+                List<TopProcessItem> procs = procKind.Length > 0 ? Snap.TopProcesses?.ForKind(procKind) : null;
+                int procRows = procs != null ? Math.Min(5, procs.Count) : 0;
+                float procText = 10.5f * Math.Clamp(ch.TopProcessFontSize, 50, 200) / 100f;
+                float procRowH = MathF.Max(8.0f, C.VRow(false, procText) + 1f);
+                float procListH = procRows > 0 ? procRows * procRowH + 4f : 0f;
+                if (procRows > 0 && bodyH < procListH + 24f) procRows = 0;
+                if (procRows > 0)
+                {
+                    float chartBodyH = MathF.Max(bodyH - procListH - 2f, 8f);
+                    var chartBody = new RectangleF(body.X, body.Y, body.Width, chartBodyH * s);
+                    DrawLineChart(chartBody, series, color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF, ch);
+                    var listArea = new RectangleF(body.X, body.Y + (chartBodyH + 2f) * s, body.Width, procListH * s);
+                    DrawTopProcesses(listArea, procKind, procs, color, alphaF, procText, procRowH, procRows);
+                }
+                else
+                {
+                    DrawLineChart(body, series, color, ch.Fill, ch.LineWidth, Layout.ChartTension, percent ? 100f : 0f, hud, alphaF, ch);
+                }
             }
         }
     }
@@ -806,7 +913,7 @@ public sealed class CardRenderer
         return "0." + (h < 10 ? "0" + h : h.ToString());
     }
 
-    private void DrawLineChart(RectangleF body, List<double> data, Color color, bool fill, int lineWidth, double tension, float percentMax, bool minimal, float alphaF)
+    private void DrawLineChart(RectangleF body, List<double> data, Color color, bool fill, int lineWidth, double tension, float percentMax, bool minimal, float alphaF, ChartSpec ch = null)
     {
         float s = S;
         float w = body.Width / s, h = body.Height / s;
@@ -827,6 +934,7 @@ public sealed class CardRenderer
             maxVal = mx > 0 ? Model.NiceCeil(mx) : 1.0;
         }
         if (maxVal <= 0) maxVal = 1.0;
+        if (ch != null) DrawZoneBands(plot, ch, maxVal, alphaF);
         if (!minimal)
         {
             Color grid = Theme.Alpha(Theme.Mix(Pal.Card, Pal.Text, 0.09f), 0.75f * alphaF);
@@ -909,6 +1017,282 @@ public sealed class CardRenderer
         finally { C.G.Restore(clipState); }
     }
 
+    private void DrawZoneBands(RectangleF plot, ChartSpec ch, double maxVal, float alphaF)
+    {
+        if (maxVal <= 0 || plot.Width <= 0 || plot.Height <= 0) return;
+        void Band(double? thr, Color zc, float fa)
+        {
+            if (!thr.HasValue || !double.IsFinite(thr.Value)) return;
+            float f = (float)Math.Clamp(thr.Value / maxVal, 0.0, 1.0);
+            if (f >= 1f) return;
+            float top = plot.Bottom - plot.Height * f;
+            if (top <= plot.Top + 0.5f) return;
+            using var br = new SolidBrush(Theme.Alpha(zc, fa * alphaF));
+            C.G.FillRectangle(br, plot.Left, plot.Top, plot.Width, top - plot.Top);
+        }
+        Band(ch.ZoneWarn, Color.FromArgb(245, 158, 11), 0.14f);
+        Band(ch.ZoneCrit, Color.FromArgb(239, 68, 68), 0.18f);
+    }
+
+    private void DrawMultiChart(RectangleF body, List<double> data, List<double> data2, Color color, Color color2, bool fill, int lineWidth, double tension, float percentMax, bool minimal, float alphaF, ChartSpec ch, bool stacked)
+    {
+        float s = S;
+        float w = body.Width / s, h = body.Height / s;
+        if (w <= 2f || h <= 2f) return;
+        float padL = minimal ? 2f : MathF.Min(w * 0.24f, 26f);
+        float padR = minimal ? 2f : 4f;
+        float padT = minimal ? 3f : 4f;
+        float padB = minimal ? 3f : 4f;
+        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        var plot = VR(bx + padL, by + padT, w - padL - padR, h - padT - padB);
+        if (plot.Width < 4 * s || plot.Height < 4 * s) return;
+        if (plot.Height < (minimal ? 8f : 26f) * s) return;
+        data ??= new List<double>();
+        data2 ??= new List<double>();
+        bool has2 = data2.Count > 0;
+        int n1 = data.Count, n2 = data2.Count;
+        int n = has2 ? Math.Min(n1, n2) : n1;
+        if (n < 2) return;
+        double[] a = new double[n], b = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            double va = data[n1 - n + i];
+            if (!double.IsFinite(va)) va = 0;
+            if (stacked) va = Math.Max(0, va);
+            a[i] = va;
+            if (has2)
+            {
+                double vb = data2[n2 - n + i];
+                if (!double.IsFinite(vb)) vb = 0;
+                if (stacked) vb = Math.Max(0, vb);
+                b[i] = vb;
+            }
+        }
+        double maxVal;
+        if (stacked)
+        {
+            double mx = 0;
+            for (int i = 0; i < n; i++) if (a[i] + b[i] > mx) mx = a[i] + b[i];
+            maxVal = mx > 0 ? Model.NiceCeil(mx) : 1.0;
+        }
+        else if (percentMax > 0) maxVal = percentMax;
+        else
+        {
+            double mx = 0;
+            for (int i = 0; i < n; i++) { if (a[i] > mx) mx = a[i]; if (b[i] > mx) mx = b[i]; }
+            maxVal = mx > 0 ? Model.NiceCeil(mx) : 1.0;
+        }
+        if (maxVal <= 0) maxVal = 1.0;
+        DrawZoneBands(plot, ch, maxVal, alphaF);
+        if (!minimal)
+        {
+            Color grid = Theme.Alpha(Theme.Mix(Pal.Card, Pal.Text, 0.09f), 0.75f * alphaF);
+            Color muted = Theme.Alpha(Pal.Muted, alphaF);
+            float tickPx = MathF.Max(8f, 8f * C.FontScale);
+            for (int k = 0; k <= 4; k++)
+            {
+                float yy = plot.Top + plot.Height * (1f - k / 4f);
+                C.HLine(plot.Left, plot.Right, yy, grid, 1f);
+                string lbl = FmtTick((float)(maxVal * k / 4.0));
+                var lr = new RectangleF(body.Left, yy - tickPx * 0.55f * s, MathF.Max(padL - 4f, 1f) * s, tickPx * 1.6f * s);
+                C.Text(lr, "right", lbl, tickPx, false, muted);
+            }
+        }
+        float X(int i) => plot.Left + plot.Width * i / (n - 1f);
+        float Y(double v) => plot.Bottom - plot.Height * (float)Math.Clamp(v / maxVal, 0.0, 1.0);
+        List<PointF> CurveValues(double[] vals, bool cumulative)
+        {
+            var pts = new List<PointF>(n * 4);
+            double VAt(int i) => cumulative ? a[i] + (has2 ? b[i] : 0.0) : vals[i];
+            pts.Add(new PointF(X(0), Y(VAt(0))));
+            float prevX = X(0), prevY = Y(VAt(0)), prevPrevY = prevY;
+            for (int i = 1; i < n; i++)
+            {
+                float x = X(i), yy = Y(VAt(i));
+                if (tension > 0.01 && n >= 3)
+                {
+                    float dx = (x - prevX) / 3f;
+                    float nextY = Y(VAt(Math.Min(i + 1, n - 1)));
+                    float c1y = prevY + (yy - prevPrevY) * (float)tension / 6f;
+                    float c2y = yy - (nextY - prevY) * (float)tension / 6f;
+                    float x0 = prevX, y0 = prevY, x1 = prevX + dx, y1 = c1y, x2 = x - dx, y2 = c2y, x3 = x, y3 = yy;
+                    for (int step = 1; step <= 5; step++)
+                    {
+                        float t = step / 5f, mt = 1f - t;
+                        float qx = mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3;
+                        float qy = mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3;
+                        pts.Add(new PointF(qx, qy));
+                    }
+                }
+                else pts.Add(new PointF(x, yy));
+                prevPrevY = prevY;
+                prevY = yy;
+                prevX = x;
+            }
+            return pts;
+        }
+        float lwV = MathF.Max(MathF.Max(lineWidth, 1) * 0.75f, 1f);
+        float lw = (minimal ? MathF.Min(lwV, 2.2f) : lwV) * s;
+        void FillPoly(List<PointF> poly, Color col, float alpha)
+        {
+            if (poly.Count < 3) return;
+            using var br = new SolidBrush(Theme.Alpha(col, alpha * alphaF));
+            var st = C.G.Save();
+            try
+            {
+                C.G.SetClip(RectangleF.Intersect(C.G.ClipBounds, plot), CombineMode.Intersect);
+                C.G.FillPolygon(br, poly.ToArray());
+            }
+            finally { C.G.Restore(st); }
+        }
+        void StrokeLine(List<PointF> pts, Color col, float width)
+        {
+            if (pts.Count < 2) return;
+            using var pen = new Pen(Theme.Alpha(col, alphaF), MathF.Max(width, 1f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+            var st = C.G.Save();
+            try
+            {
+                C.G.SetClip(RectangleF.Intersect(C.G.ClipBounds, plot), CombineMode.Intersect);
+                C.G.DrawLines(pen, pts.ToArray());
+            }
+            finally { C.G.Restore(st); }
+        }
+        var c1 = CurveValues(a, false);
+        if (stacked)
+        {
+            var area1 = new List<PointF>(c1) { new PointF(c1[^1].X, plot.Bottom), new PointF(c1[0].X, plot.Bottom) };
+            if (has2)
+            {
+                var cs = CurveValues(a, true);
+                if (cs.Count >= 2 && c1.Count >= 2)
+                {
+                    var band = new List<PointF>(cs);
+                    for (int i = c1.Count - 1; i >= 0; i--) band.Add(c1[i]);
+                    FillPoly(band, color2, 0.30f);
+                }
+                FillPoly(area1, color, 0.30f);
+                StrokeLine(cs, color2, lw);
+                StrokeLine(c1, color, MathF.Max(lw * 0.8f, 1f));
+            }
+            else
+            {
+                FillPoly(area1, color, 0.28f);
+                StrokeLine(c1, color, lw);
+            }
+        }
+        else
+        {
+            List<PointF> c2 = null;
+            if (has2) c2 = CurveValues(b, false);
+            if (fill)
+            {
+                if (c2 != null)
+                {
+                    var area2 = new List<PointF>(c2) { new PointF(c2[^1].X, plot.Bottom), new PointF(c2[0].X, plot.Bottom) };
+                    FillPoly(area2, color2, 18f / 255f);
+                }
+                var area1 = new List<PointF>(c1) { new PointF(c1[^1].X, plot.Bottom), new PointF(c1[0].X, plot.Bottom) };
+                FillPoly(area1, color, 22f / 255f);
+            }
+            if (c2 != null) StrokeLine(c2, color2, lw);
+            StrokeLine(c1, color, lw);
+        }
+    }
+
+    private void DrawDistribution(RectangleF body, List<double> data, string unit, ChartSpec ch, Color color, float alphaF)
+    {
+        float s = S;
+        float w = body.Width / s, h = body.Height / s;
+        if (w <= 2f || h <= 2f) return;
+        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        var vals = new List<double>();
+        if (data != null) foreach (double d in data) if (double.IsFinite(d)) vals.Add(d);
+        if (vals.Count == 0)
+        {
+            C.Text(VR(bx, by, w, h), "center", Loc.T("No data"), 10f, false, Theme.Alpha(Pal.Muted, alphaF));
+            return;
+        }
+        double dataMin = vals[0], dataMax = vals[0];
+        foreach (double d in vals) { if (d < dataMin) dataMin = d; if (d > dataMax) dataMax = d; }
+        double lo = dataMin, hi = dataMax;
+        if (hi - lo < 1e-9) { lo = dataMin - 0.5; hi = dataMax + 0.5; }
+        const int bins = 10;
+        int[] counts = new int[bins];
+        foreach (double d in vals)
+        {
+            int idx = (int)((d - lo) / (hi - lo) * bins);
+            idx = Math.Clamp(idx, 0, bins - 1);
+            counts[idx]++;
+        }
+        int maxCount = 1;
+        foreach (int c in counts) if (c > maxCount) maxCount = c;
+        float labelDp = 8.5f;
+        float labelH = C.VRow(false, labelDp);
+        float plotTop = by + 2f;
+        float plotBottom = by + h - labelH - 3f;
+        float plotH = plotBottom - plotTop;
+        if (plotH < 6f) return;
+        float gap = MathF.Max(1.5f, w * 0.008f);
+        float barW = (w - gap * (bins - 1)) / bins;
+        if (barW <= 0f) return;
+        for (int i = 0; i < bins; i++)
+        {
+            if (counts[i] <= 0) continue;
+            float bh = MathF.Max(2f, plotH * counts[i] / (float)maxCount);
+            var r = VR(bx + i * (barW + gap), plotBottom - bh, barW, bh);
+            C.FillRound(r, MathF.Min(3f, barW * 0.3f) * s, Theme.Alpha(color, alphaF));
+        }
+        C.HLine(body.X, body.Right, C.O.Y + plotBottom * s, Theme.Alpha(Pal.CardBorder(), 0.6f * alphaF), MathF.Max(1f, s));
+        Color muted = Theme.Alpha(Pal.Muted, alphaF);
+        string minL = Model.FormatConverted(dataMin, unit, ch.Convert, ch.Decimals);
+        string maxL = Model.FormatConverted(dataMax, unit, ch.Convert, ch.Decimals);
+        float ly = by + h - labelH;
+        C.Text(VR(bx, ly, w * 0.55f, labelH), "left", minL, labelDp, false, muted);
+        C.Text(VR(bx + w * 0.45f, ly, w * 0.55f, labelH), "right", maxL, labelDp, false, muted);
+    }
+
+    private void DrawRanking(RectangleF body, string kind, List<TopProcessItem> procs, Color color, float alphaF, ChartSpec ch)
+    {
+        float s = S;
+        float w = body.Width / s, h = body.Height / s;
+        if (w <= 2f || h <= 2f) return;
+        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        if (procs == null || procs.Count == 0)
+        {
+            C.Text(VR(bx, by, w, h), "center", Loc.T("No data"), 10f, false, Theme.Alpha(Pal.Muted, alphaF));
+            return;
+        }
+        int rows = Math.Min(5, procs.Count);
+        double maxVal = 0;
+        for (int i = 0; i < rows; i++) if (procs[i].Value > maxVal) maxVal = procs[i].Value;
+        if (maxVal <= 0) maxVal = 1;
+        float rowGap = MathF.Min(4f, h * 0.03f);
+        float rowH = (h - rowGap * (rows - 1)) / rows;
+        float procText = 10.5f * Math.Clamp(ch != null && ch.TopProcessFontSize > 0 ? ch.TopProcessFontSize : 100, 50, 200) / 100f;
+        float fs = MathF.Max(7f, MathF.Min(procText, rowH * 0.42f / MathF.Max(C.FontScale, 0.5f)));
+        float textH = C.VRow(true, fs);
+        Color nameCol = Theme.Alpha(Pal.Text, 0.92f * alphaF);
+        Color valCol = Theme.Alpha(color, alphaF);
+        for (int i = 0; i < rows; i++)
+        {
+            TopProcessItem item = procs[i];
+            float y = by + i * (rowH + rowGap);
+            string val = FormatTopProcessValue(kind, item.Value);
+            float valW = MathF.Min(C.VWidth(val, true, fs) + 4f, w * 0.4f);
+            float nameW = MathF.Max(8f, w - valW - 6f);
+            string name = C.FitText(item.Name ?? "", false, fs, nameW);
+            C.Text(VR(bx, y, nameW, textH), "left", name, fs, false, nameCol);
+            C.Text(VR(bx + w - valW, y, valW, textH), "right", val, fs, true, valCol);
+            float barY = y + textH + MathF.Max(1.5f, rowH * 0.05f);
+            float barH = MathF.Min(7f, rowH - textH - 3f);
+            if (barH < 2f) continue;
+            C.FillRound(VR(bx, barY, w, barH), barH * 0.5f * s, Theme.Alpha(Pal.Muted, 0.18f * alphaF));
+            float frac = (float)Math.Clamp(item.Value / maxVal, 0.0, 1.0);
+            if (frac > 0.001f)
+                C.FillRound(VR(bx, barY, MathF.Max(barH, w * frac), barH), barH * 0.5f * s, valCol);
+        }
+    }
+
     private void DrawGauge(RectangleF body, string text, double frac, Color color, string minTxt, string maxTxt, string fontSize, bool hud, float alphaF)
     {
         float s = S;
@@ -960,12 +1344,46 @@ public sealed class CardRenderer
         C.G.DrawArc(pen, rect, a0Deg, a1Deg - a0Deg);
     }
 
-    private void DrawBar(RectangleF body, double frac, Color color, string minTxt, string maxTxt, bool hud, float alphaF)
+    private void DrawBar(RectangleF body, double frac, Color color, string minTxt, string maxTxt, bool hud, float alphaF, bool vertical = false)
     {
         float s = S;
         float bw = body.Width / s, bh = body.Height / s;
         if (bw <= 4f || bh <= 4f) return;
         float pad = 3f;
+        float bx0 = (body.X - C.O.X) / s, by0 = (body.Y - C.O.Y) / s;
+        float f = (float)Math.Clamp(frac, 0.0, 1.0);
+        float textPx = MathF.Max(9f * C.FontScale, 8f);
+        float lh = textPx * 1.6f;
+        Color lc = Theme.Alpha(Pal.Muted, alphaF);
+        if (vertical)
+        {
+            float trackW;
+            if (hud) trackW = Math.Clamp(bw * 0.24f, 5f, 9f);
+            else
+            {
+                float tw = bw * 0.36f;
+                if (tw < 22f) tw = MathF.Min(bw * 0.6f, 22f);
+                if (tw > 56f) tw = 56f;
+                trackW = tw;
+            }
+            float trackX = bx0 + (bw - trackW) / 2f;
+            float trackTop = by0 + pad;
+            float trackBottom = by0 + bh - lh - 2f;
+            float vTrackH = MathF.Max(trackBottom - trackTop, 2f);
+            var vtrack = VR(trackX, trackTop, trackW, vTrackH);
+            float vRadius = trackW / 2f;
+            C.FillRound(vtrack, vRadius * s, Theme.Alpha(Pal.Muted, (hud ? 0.16f : 0.22f) * alphaF));
+            if (f > 0.001f)
+            {
+                float fh = MathF.Max(vtrack.Height * f, 1f * s);
+                var fr = new RectangleF(vtrack.X, vtrack.Bottom - fh, vtrack.Width, fh);
+                C.FillRound(fr, vRadius * s, Theme.Alpha(color, alphaF));
+            }
+            float labelRectY = by0 + bh - lh;
+            C.Text(VR(bx0 + pad + 2f, labelRectY, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
+            C.Text(VR(bx0 + bw - bw * 0.45f - pad - 2f, labelRectY, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+            return;
+        }
         float trackH, top;
         if (hud)
         {
@@ -981,22 +1399,76 @@ public sealed class CardRenderer
             top = MathF.Max(bh * 0.5f - trackH * 0.5f - bh * 0.07f, 0f);
         }
         float radius = trackH / 2f;
-        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        float bx = bx0, by = by0;
         var track = VR(bx + pad, by + top, MathF.Max(bw - pad * 2f, 2f), trackH);
         C.FillRound(track, radius * s, Theme.Alpha(Pal.Muted, (hud ? 0.16f : 0.22f) * alphaF));
-        float f = (float)Math.Clamp(frac, 0.0, 1.0);
         if (f > 0.001f)
         {
             float fw = MathF.Max(track.Width * f, 1f * s);
             var fr = new RectangleF(track.X, track.Y, fw, track.Height);
             C.FillRound(fr, radius * s, Theme.Alpha(color, alphaF));
         }
-        float textPx = MathF.Max(9f * C.FontScale, 8f);
         float labelY = MathF.Min(bh - 1f, top + trackH + textPx * 1.25f);
-        Color lc = Theme.Alpha(Pal.Muted, alphaF);
-        float lh = textPx * 1.6f;
         C.Text(VR(bx + pad + 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "left", minTxt, textPx, false, lc);
         C.Text(VR(bx + bw - bw * 0.45f - pad - 2f, by + labelY - textPx * 1.3f, bw * 0.45f, lh), "right", maxTxt, textPx, false, lc);
+    }
+
+    private void DrawClockBlock(RectangleF body, string time, string date, Color color, float alphaF)
+    {
+        float s = S;
+        float bw = body.Width / s, bh = body.Height / s;
+        if (bw < 8f || bh < 8f) return;
+        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        bool hasDate = !string.IsNullOrEmpty(date);
+        float timeDp = MathF.Max(10f, MathF.Min(bh * (hasDate ? 0.46f : 0.62f), 46f));
+        float avail = bw * 0.94f;
+        float tw = C.VWidth(time, true, timeDp);
+        if (tw > avail && tw > 0f) timeDp = MathF.Max(8f, timeDp * avail / tw);
+        float timeH = C.VRow(true, timeDp);
+        float dateDp = MathF.Max(8.5f, MathF.Min(14f, bh * 0.2f));
+        float dateH = hasDate ? C.VRow(false, dateDp) : 0f;
+        float gap = hasDate ? MathF.Max(2f, bh * 0.04f) : 0f;
+        float totalH = timeH + gap + dateH;
+        float top = by + MathF.Max(0f, (bh - totalH) / 2f);
+        C.Text(VR(bx, top, bw, timeH), "center", time, timeDp, true, Theme.Alpha(color, alphaF));
+        if (hasDate)
+            C.Text(VR(bx, top + timeH + gap, bw, dateH), "center", date, dateDp, false, Theme.Alpha(Pal.Muted, alphaF));
+    }
+
+    private void DrawStatsBlock(RectangleF body, List<double> data, string unit, ChartSpec ch, Color color, float alphaF)
+    {
+        float s = S;
+        float bw = body.Width / s, bh = body.Height / s;
+        if (bw < 8f || bh < 8f) return;
+        float bx = (body.X - C.O.X) / s, by = (body.Y - C.O.Y) / s;
+        double sum = 0, mn = double.MaxValue, mx = double.MinValue;
+        int n = 0;
+        if (data != null)
+        {
+            foreach (double d in data)
+            {
+                if (!double.IsFinite(d)) continue;
+                sum += d; mn = Math.Min(mn, d); mx = Math.Max(mx, d); n++;
+            }
+        }
+        string[] labels = { Loc.T("Average"), Loc.T("Minimum"), Loc.T("Maximum") };
+        string[] vals = n > 0
+            ? new[]
+            {
+                Model.FormatConverted(sum / n, unit, ch.Convert, ch.Decimals),
+                Model.FormatConverted(mn, unit, ch.Convert, ch.Decimals),
+                Model.FormatConverted(mx, unit, ch.Convert, ch.Decimals),
+            }
+            : new[] { "--", "--", "--" };
+        float rowH = bh / 3f;
+        float fs = Math.Clamp(rowH * 0.5f / MathF.Max(C.FontScale, 0.5f), 7.5f, 13.5f);
+        float textH = C.VRow(true, fs);
+        for (int i = 0; i < 3; i++)
+        {
+            float y = by + i * rowH + MathF.Max(0f, (rowH - textH) / 2f);
+            C.Text(VR(bx, y, bw * 0.5f, textH), "left", labels[i], fs, false, Theme.Alpha(Pal.Muted, alphaF));
+            C.Text(VR(bx + bw * 0.45f, y, bw * 0.55f, textH), "right", vals[i], fs, true, Theme.Alpha(color, alphaF));
+        }
     }
 
     private void DrawMetric(RectangleF mrect, SensorSpec sensor, CardSpec card, bool standalone, List<MetricHit> hits)

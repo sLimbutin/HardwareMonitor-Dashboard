@@ -67,8 +67,18 @@ public sealed class ChartSpec
     public int TopProcessFontSize = 100;
     public double? RangeMin;
     public double? RangeMax;
+    public string SensorId2 = "";
+    public string Color2 = "#f472b6";
+    public double? ZoneWarn;
+    public double? ZoneCrit;
     public int HistoryMinutes;
     public DynamicColor DynamicColor;
+    // Free block rect inside the card content area, as fractions 0..1 (x, y, w, h). NaN = auto layout.
+    public double BlockX = double.NaN, BlockY = double.NaN, BlockW = double.NaN, BlockH = double.NaN;
+
+    public bool HasBlock => !double.IsNaN(BlockX) && !double.IsNaN(BlockY) && !double.IsNaN(BlockW) && !double.IsNaN(BlockH);
+    public void SetBlock(double x, double y, double w, double h) { BlockX = x; BlockY = y; BlockW = w; BlockH = h; }
+    public void ClearBlock() { BlockX = BlockY = BlockW = BlockH = double.NaN; }
 
     public static ChartSpec NewDefault() => new();
 
@@ -79,7 +89,7 @@ public sealed class ChartSpec
         return c;
     }
 
-    public bool IsWidget() => DisplayType == "gauge" || DisplayType == "bar";
+    public bool IsWidget() => DisplayType == "gauge" || DisplayType == "bar" || DisplayType == "vbar";
 }
 
 public sealed class SensorSpec
@@ -95,6 +105,12 @@ public sealed class SensorSpec
     public double? AlertThreshold;
     public bool Sparkline;
     public SensorColor SensorColor;
+    // Free block rect inside the card content area, as fractions 0..1 (x, y, w, h). NaN = auto layout.
+    public double BlockX = double.NaN, BlockY = double.NaN, BlockW = double.NaN, BlockH = double.NaN;
+
+    public bool HasBlock => !double.IsNaN(BlockX) && !double.IsNaN(BlockY) && !double.IsNaN(BlockW) && !double.IsNaN(BlockH);
+    public void SetBlock(double x, double y, double w, double h) { BlockX = x; BlockY = y; BlockW = w; BlockH = h; }
+    public void ClearBlock() { BlockX = BlockY = BlockW = BlockH = double.NaN; }
 
     public static SensorSpec NewAdded()
     {
@@ -108,6 +124,8 @@ public sealed class CardSpec
 {
     public string Id = "";
     public string Title = "New Card";
+    // Free pixel rect on the dashboard canvas (layout Width x Height). NaN = legacy grid placement.
+    public double X = double.NaN, Y = double.NaN, W = double.NaN, H = double.NaN;
     public int ColSpan = 6;
     public int RowSpan = 6;
     public int SensorColumns = 1;
@@ -116,6 +134,9 @@ public sealed class CardSpec
     public int? RefreshMs;
     public List<ChartSpec> Charts = new();
     public List<SensorSpec> Sensors = new();
+
+    public bool HasRect => !double.IsNaN(X) && !double.IsNaN(Y) && !double.IsNaN(W) && !double.IsNaN(H);
+    public void SetRect(double x, double y, double w, double h) { X = x; Y = y; W = w; H = h; }
 
     public static CardSpec NewAdded(string pageId) => new()
     {
@@ -230,6 +251,7 @@ public sealed class LayoutModel
     public bool PixelShift = true;
     public bool AlertSound = true;
     public bool KioskMode;
+    public bool TabletEditLocked;
     public bool StartOnBoot;
     public bool BrightnessScheduleEnabled;
     public int BrightnessScheduleStart = 22 * 60;
@@ -312,6 +334,7 @@ public sealed class LayoutModel
         PixelShift = true;
         AlertSound = true;
         KioskMode = false;
+        TabletEditLocked = false;
         StartOnBoot = false;
         BrightnessScheduleEnabled = false;
         BrightnessScheduleStart = 22 * 60;
@@ -592,24 +615,10 @@ public sealed class LayoutModel
         Profiles = cleanProfiles;
 
         // Main cards
-        foreach (var c in Cards)
-        {
-            if (string.IsNullOrEmpty(c.PageId) || !Pages.Exists(p => p.Id == c.PageId)) c.PageId = DefaultPageId;
-            c.ColSpan = Model.ClampI(c.ColSpan, 1, 12);
-            c.RowSpan = Model.ClampI(c.RowSpan, 1, 40);
-            c.SensorColumns = Model.ClampI(c.SensorColumns, 1, 4);
-            foreach (var ch in c.Charts) ch.HistoryMinutes = Model.NormalizeHistoryMinutes(ch.HistoryMinutes);
-        }
+        foreach (var c in Cards) Model.ClampCard(c, Width, Height);
         foreach (var pr in Profiles)
         {
-            foreach (var c in pr.Cards)
-            {
-                if (string.IsNullOrEmpty(c.PageId) || !pr.Pages.Exists(p => p.Id == c.PageId)) c.PageId = pr.DefaultPageId;
-                c.ColSpan = Model.ClampI(c.ColSpan, 1, 12);
-                c.RowSpan = Model.ClampI(c.RowSpan, 1, 40);
-                c.SensorColumns = Model.ClampI(c.SensorColumns, 1, 4);
-                foreach (var ch in c.Charts) ch.HistoryMinutes = Model.NormalizeHistoryMinutes(ch.HistoryMinutes);
-            }
+            foreach (var c in pr.Cards) Model.ClampCard(c, Width, Height);
         }
     }
 
@@ -679,6 +688,7 @@ public sealed class LayoutModel
         c.PixelShift = PixelShift;
         c.AlertSound = AlertSound;
         c.KioskMode = KioskMode;
+        c.TabletEditLocked = TabletEditLocked;
         c.StartOnBoot = StartOnBoot;
         c.BrightnessScheduleEnabled = BrightnessScheduleEnabled;
         c.BrightnessScheduleStart = BrightnessScheduleStart;
@@ -728,10 +738,7 @@ public sealed class LayoutModel
         foreach (var c in pr.Cards)
         {
             if (string.IsNullOrEmpty(c.PageId) || !pageIds.Contains(c.PageId)) c.PageId = defaultPageId;
-            c.ColSpan = Model.ClampI(c.ColSpan, 1, 12);
-            c.RowSpan = Model.ClampI(c.RowSpan, 1, 40);
-            c.SensorColumns = Model.ClampI(c.SensorColumns, 1, 4);
-            foreach (var ch in c.Charts) ch.HistoryMinutes = Model.NormalizeHistoryMinutes(ch.HistoryMinutes);
+            Model.ClampCard(c, main.Width, main.Height);
         }
     }
 
@@ -823,6 +830,7 @@ public sealed class LayoutModel
         l.PixelShift = Model.JBool(o, "pixelShift", l.PixelShift);
         l.AlertSound = Model.JBool(o, "alertSound", l.AlertSound);
         l.KioskMode = Model.JBool(o, "kioskMode", l.KioskMode);
+        l.TabletEditLocked = Model.JBool(o, "tabletEditLocked", l.TabletEditLocked);
         l.StartOnBoot = Model.JBool(o, "startOnBoot", l.StartOnBoot);
         l.BrightnessScheduleEnabled = Model.JBool(o, "brightnessScheduleEnabled", l.BrightnessScheduleEnabled);
         l.BrightnessScheduleStart = Model.JInt(o, "brightnessScheduleStart", l.BrightnessScheduleStart);
@@ -910,6 +918,7 @@ public sealed class LayoutModel
         o["pixelShift"] = PixelShift;
         o["alertSound"] = AlertSound;
         o["kioskMode"] = KioskMode;
+        o["tabletEditLocked"] = TabletEditLocked;
         o["startOnBoot"] = StartOnBoot;
         o["brightnessScheduleEnabled"] = BrightnessScheduleEnabled;
         o["brightnessScheduleStart"] = BrightnessScheduleStart;
@@ -1012,8 +1021,8 @@ public static class Model
     public static readonly string[] GAME_STYLE_LABELS = { "Pill", "Outline", "Text only" };
     public static readonly string[] UI_LANGUAGES = { "auto", "en", "fi" };
     public static readonly string[] UI_LANGUAGE_LABELS = { "Auto (device)", "English", "Suomi" };
-    public static readonly string[] DISPLAY_TYPES = { "chart", "gauge", "bar" };
-    public static readonly string[] DISPLAY_TYPE_LABELS = { "Chart", "Gauge", "Bar" };
+    public static readonly string[] DISPLAY_TYPES = { "chart", "gauge", "bar", "stats", "clock", "distribution", "ranking", "multiline", "stacked", "vbar" };
+    public static readonly string[] DISPLAY_TYPE_LABELS = { "Chart", "Gauge", "Bar", "Quick stats", "Clock", "Distribution", "Ranking", "Multi-line", "Stacked area", "Vertical bar" };
     public static readonly int[] HISTORY_MINUTES = { 0, 1, 5, 15, 60, 180, 360, 1440 };
     public static readonly string[] HISTORY_LABELS = { "Default (chart points)", "Last 1 min", "Last 5 min", "Last 15 min", "Last 1 hour", "Last 3 hours", "Last 6 hours", "Last 24 hours" };
     public static readonly string[] VALID_CARD_STYLES = { "solid", "glass", "outline", "liquid", "material", "hud" };
@@ -1115,6 +1124,46 @@ public static class Model
     public static long UnixMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public static int ClampI(int v, int min, int max) => v < min ? min : (v > max ? max : v);
+
+    public static void ClampBlock(ChartSpec c)
+    {
+        if (c == null) return;
+        if (!c.HasBlock) { c.ClearBlock(); return; }
+        ClampBlockValues(ref c.BlockX, ref c.BlockY, ref c.BlockW, ref c.BlockH);
+    }
+
+    public static void ClampBlock(SensorSpec s)
+    {
+        if (s == null) return;
+        if (!s.HasBlock) { s.ClearBlock(); return; }
+        ClampBlockValues(ref s.BlockX, ref s.BlockY, ref s.BlockW, ref s.BlockH);
+    }
+
+    public static void ClampBlockValues(ref double x, ref double y, ref double w, ref double h)
+    {
+        if (double.IsNaN(x) || double.IsNaN(y) || double.IsNaN(w) || double.IsNaN(h)) { x = y = w = h = double.NaN; return; }
+        const double Min = 0.06;
+        w = Math.Clamp(w, Min, 1.0);
+        h = Math.Clamp(h, Min, 1.0);
+        x = Math.Clamp(x, 0.0, 1.0 - w);
+        y = Math.Clamp(y, 0.0, 1.0 - h);
+    }
+
+    public static void ClampCard(CardSpec c, double layoutW, double layoutH)
+    {
+        if (c == null) return;
+        c.ColSpan = Math.Max(1, c.ColSpan);
+        c.RowSpan = Math.Max(1, c.RowSpan);
+        c.SensorColumns = ClampI(c.SensorColumns, 1, 4);
+        foreach (var ch in c.Charts) { ch.HistoryMinutes = NormalizeHistoryMinutes(ch.HistoryMinutes); ClampBlock(ch); }
+        foreach (var s in c.Sensors) ClampBlock(s);
+        if (!c.HasRect) { c.X = c.Y = c.W = c.H = double.NaN; return; }
+        double maxW = Math.Max(80, layoutW), maxH = Math.Max(40, layoutH);
+        c.W = Math.Clamp(c.W, 160, maxW);
+        c.H = Math.Clamp(c.H, 100, maxH);
+        c.X = Math.Clamp(c.X, 0, maxW - c.W);
+        c.Y = Math.Clamp(c.Y, 0, maxH - c.H);
+    }
 
     public static double ClampF(double v, double min, double max) => v < min ? min : (v > max ? max : v);
 
@@ -1356,12 +1405,20 @@ public static class Model
         c.Fill = JBool(o, "fill", true);
         c.LineWidth = ClampI(JInt(o, "lineWidth", 2), 1, 8);
         var dt = JStr(o, "displayType", "chart");
-        c.DisplayType = (dt == "gauge" || dt == "bar") ? dt : "chart";
+        c.DisplayType = Array.IndexOf(DISPLAY_TYPES, dt) >= 0 ? dt : "chart";
         c.TopProcesses = JStr(o, "topProcesses", "");
         c.TopProcessFontSize = ClampI(JInt(o, "topProcessFontSize", 100), 50, 200);
         c.RangeMin = JDoubleOpt(o, "rangeMin");
         c.RangeMax = JDoubleOpt(o, "rangeMax");
+        c.SensorId2 = JStr(o, "sensorId2", "");
+        c.Color2 = JStr(o, "color2", "#f472b6");
+        c.ZoneWarn = JDoubleOpt(o, "zoneWarn");
+        c.ZoneCrit = JDoubleOpt(o, "zoneCrit");
         c.HistoryMinutes = NormalizeHistoryMinutes(JInt(o, "historyMinutes", 0));
+        c.BlockX = JDouble(o, "x", double.NaN);
+        c.BlockY = JDouble(o, "y", double.NaN);
+        c.BlockW = JDouble(o, "w", double.NaN);
+        c.BlockH = JDouble(o, "h", double.NaN);
         if (o.TryGetPropertyValue("dynamicColor", out var dcNode) && dcNode is JsonObject dc)
         {
             c.DynamicColor = new DynamicColor
@@ -1416,6 +1473,10 @@ public static class Model
             AlertThreshold = alert,
             Sparkline = JBool(o, "sparkline", false),
             SensorColor = sc,
+            BlockX = JDouble(o, "x", double.NaN),
+            BlockY = JDouble(o, "y", double.NaN),
+            BlockW = JDouble(o, "w", double.NaN),
+            BlockH = JDouble(o, "h", double.NaN),
         };
     }
 
@@ -1425,8 +1486,8 @@ public static class Model
         {
             Id = JStr(o, "id", "card_" + UnixMs().ToString(CultureInfo.InvariantCulture)),
             Title = JStr(o, "title", "Card"),
-            ColSpan = ClampI(JInt(o, "colSpan", 6), 1, 12),
-            RowSpan = ClampI(JInt(o, "rowSpan", 6), 1, 40),
+            ColSpan = Math.Max(1, JInt(o, "colSpan", 6)),
+            RowSpan = Math.Max(1, JInt(o, "rowSpan", 6)),
             SensorColumns = ClampI(JInt(o, "sensorColumns", 1), 1, 4),
             ChartLayout = JStr(o, "chartLayout", "side") == "stacked" ? "stacked" : "side",
             PageId = JStr(o, "pageId", ""),
@@ -1434,6 +1495,10 @@ public static class Model
             Charts = new(),
             Sensors = new(),
         };
+        c.X = JDouble(o, "x", double.NaN);
+        c.Y = JDouble(o, "y", double.NaN);
+        c.W = JDouble(o, "w", double.NaN);
+        c.H = JDouble(o, "h", double.NaN);
         var r = JDoubleOpt(o, "refreshMs");
         if (r.HasValue && r.Value >= 250.0) c.RefreshMs = (int)r.Value;
         if (o.TryGetPropertyValue("charts", out var ca) && ca is JsonArray charts)
@@ -1509,6 +1574,13 @@ public static class Model
         var o = new JsonObject();
         o["id"] = c.Id ?? "";
         o["title"] = string.IsNullOrEmpty(c.Title) ? "Card" : c.Title;
+        if (c.HasRect)
+        {
+            o["x"] = Math.Round(c.X, 1);
+            o["y"] = Math.Round(c.Y, 1);
+            o["w"] = Math.Round(c.W, 1);
+            o["h"] = Math.Round(c.H, 1);
+        }
         o["colSpan"] = c.ColSpan;
         o["rowSpan"] = c.RowSpan;
         o["sensorColumns"] = c.SensorColumns;
@@ -1542,7 +1614,21 @@ public static class Model
         if (c.TopProcessFontSize != 100) o["topProcessFontSize"] = c.TopProcessFontSize;
         if (c.RangeMin.HasValue) o["rangeMin"] = JsonNumber(c.RangeMin.Value);
         if (c.RangeMax.HasValue) o["rangeMax"] = JsonNumber(c.RangeMax.Value);
+        if (!string.IsNullOrEmpty(c.SensorId2))
+        {
+            o["sensorId2"] = c.SensorId2;
+            o["color2"] = string.IsNullOrEmpty(c.Color2) ? "#f472b6" : c.Color2;
+        }
+        if (c.ZoneWarn.HasValue) o["zoneWarn"] = JsonNumber(c.ZoneWarn.Value);
+        if (c.ZoneCrit.HasValue) o["zoneCrit"] = JsonNumber(c.ZoneCrit.Value);
         if (c.HistoryMinutes > 0) o["historyMinutes"] = c.HistoryMinutes;
+        if (c.HasBlock)
+        {
+            o["x"] = Math.Round(c.BlockX, 4);
+            o["y"] = Math.Round(c.BlockY, 4);
+            o["w"] = Math.Round(c.BlockW, 4);
+            o["h"] = Math.Round(c.BlockH, 4);
+        }
         if (c.DynamicColor != null)
         {
             var d = c.DynamicColor;
@@ -1571,6 +1657,13 @@ public static class Model
         o["chartId"] = s.ChartId ?? "";
         if (s.AlertThreshold.HasValue) o["alertThreshold"] = JsonNumber(s.AlertThreshold.Value);
         if (s.Sparkline) o["sparkline"] = true;
+        if (s.HasBlock)
+        {
+            o["x"] = Math.Round(s.BlockX, 4);
+            o["y"] = Math.Round(s.BlockY, 4);
+            o["w"] = Math.Round(s.BlockW, 4);
+            o["h"] = Math.Round(s.BlockH, 4);
+        }
         if (s.SensorColor != null)
         {
             var sc = s.SensorColor;

@@ -49,9 +49,34 @@ final class Layout {
         boolean fill = true;
         double rangeMin = Double.NaN;
         double rangeMax = Double.NaN;
+        String sensorId2 = "";
+        String color2 = "#f472b6";
+        double zoneWarn = Double.NaN;
+        double zoneCrit = Double.NaN;
         DynamicColor dyn = null;
+        // Free block rect inside the card content area, fractions 0..1. NaN = auto layout.
+        double blockX = Double.NaN, blockY = Double.NaN, blockW = Double.NaN, blockH = Double.NaN;
+        JSONObject raw = null;
 
-        boolean isWidget() { return "gauge".equals(displayType) || "bar".equals(displayType); }
+        boolean hasBlock() {
+            return !Double.isNaN(blockX) && !Double.isNaN(blockY) && !Double.isNaN(blockW) && !Double.isNaN(blockH);
+        }
+
+        void setBlock(double x, double y, double w, double h) {
+            blockX = x; blockY = y; blockW = w; blockH = h;
+            clampBlock(this);
+        }
+
+        void clearBlock() { blockX = blockY = blockW = blockH = Double.NaN; }
+
+        boolean isWidget() { return "gauge".equals(displayType) || "bar".equals(displayType) || "vbar".equals(displayType); }
+
+        static String normDisplayType(String dt) {
+            if ("gauge".equals(dt) || "bar".equals(dt) || "stats".equals(dt) || "clock".equals(dt)
+                    || "distribution".equals(dt) || "ranking".equals(dt)
+                    || "multiline".equals(dt) || "stacked".equals(dt) || "vbar".equals(dt)) return dt;
+            return "chart";
+        }
     }
 
     static final class SensorSpec {
@@ -67,6 +92,20 @@ final class Layout {
         boolean sensorColorEnabled = false;
         String sensorColorBase = "";
         final List<Thr> sensorColorThresholds = new ArrayList<>();
+        // Free block rect inside the card content area, fractions 0..1. NaN = auto layout.
+        double blockX = Double.NaN, blockY = Double.NaN, blockW = Double.NaN, blockH = Double.NaN;
+        JSONObject raw = null;
+
+        boolean hasBlock() {
+            return !Double.isNaN(blockX) && !Double.isNaN(blockY) && !Double.isNaN(blockW) && !Double.isNaN(blockH);
+        }
+
+        void setBlock(double x, double y, double w, double h) {
+            blockX = x; blockY = y; blockW = w; blockH = h;
+            clampBlock(this);
+        }
+
+        void clearBlock() { blockX = blockY = blockW = blockH = Double.NaN; }
     }
 
     static final class Card {
@@ -77,8 +116,17 @@ final class Layout {
         int colSpan = 6;
         int rowSpan = 6;
         int sensorColumns = 1;
+        // Free pixel rect on the virtual dashboard canvas. NaN = legacy grid placement.
+        double x = Double.NaN, y = Double.NaN, w = Double.NaN, h = Double.NaN;
+        JSONObject raw = null;
         final List<Chart> charts = new ArrayList<>();
         final List<SensorSpec> sensors = new ArrayList<>();
+
+        boolean hasRect() {
+            return !Double.isNaN(x) && !Double.isNaN(y) && !Double.isNaN(w) && !Double.isNaN(h);
+        }
+
+        void setRect(double rx, double ry, double rw, double rh) { x = rx; y = ry; w = rw; h = rh; }
 
         boolean hasChart(String chartId) {
             for (Chart ch : charts) if (ch.id.equals(chartId)) return true;
@@ -148,6 +196,7 @@ final class Layout {
     String defaultPageId = "page_main";
     boolean weatherEnabled = true;
     boolean kioskMode = false;
+    boolean tabletEditLocked = false;
     int cardTransparency = 0;
     int settingsFontSize = 100;
     int pageRotateSec = 0;
@@ -172,6 +221,9 @@ final class Layout {
     final List<Card> cards = new ArrayList<>();
     final List<Profile> profiles = new ArrayList<>();
     final Map<String, Boolean> minmaxToggles = new HashMap<>();
+    // Original JSON tree, kept so edits save back without losing unknown fields.
+    JSONObject raw = null;
+    JSONArray rawArray = null;
 
     static Layout parse(String text) {
         Layout l = new Layout();
@@ -183,12 +235,14 @@ final class Layout {
             if (root instanceof JSONArray) {
                 l.pages.add(new Page("page_main", "Main"));
                 l.defaultPageId = "page_main";
-                parseCards(l.cards, (JSONArray) root);
+                l.rawArray = (JSONArray) root;
+                parseCards(l.cards, l.rawArray);
                 for (Card c : l.cards) if (c.pageId.isEmpty()) c.pageId = l.defaultPageId;
                 return l;
             }
             if (!(root instanceof JSONObject)) return l;
             JSONObject o = (JSONObject) root;
+            l.raw = o;
             JSONObject res = o.optJSONObject("resolution");
             if (res != null) {
                 l.width = intv(res, "width", l.width);
@@ -239,6 +293,7 @@ final class Layout {
                     && !l.batteryStyle.equals("dot") && !l.batteryStyle.equals("stacked")) l.batteryStyle = "icon";
             l.weatherEnabled = boolv(o, "weatherEnabled", true);
             l.kioskMode = boolv(o, "kioskMode", false);
+            l.tabletEditLocked = boolv(o, "tabletEditLocked", false);
             l.cardStyle = str(o, "cardStyle", "solid");
             l.bgStyle = str(o, "bgStyle", "solid");
             l.themePreset = str(o, "themePreset", "");
@@ -439,13 +494,24 @@ final class Layout {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
             Card c = new Card();
+            c.raw = o;
             c.id = str(o, "id", "card_" + i);
             c.title = str(o, "title", "Card");
             c.pageId = str(o, "pageId", "");
-            c.colSpan = clamp(intv(o, "colSpan", 6), 1, 12);
-            c.rowSpan = clamp(intv(o, "rowSpan", 6), 1, 60);
+            c.colSpan = Math.max(1, intv(o, "colSpan", 6));
+            c.rowSpan = Math.max(1, intv(o, "rowSpan", 6));
             c.sensorColumns = clamp(intv(o, "sensorColumns", 1), 1, 4);
             c.chartLayout = "stacked".equals(str(o, "chartLayout", "side")) ? "stacked" : "side";
+            c.x = dblOpt(o, "x");
+            c.y = dblOpt(o, "y");
+            c.w = dblOpt(o, "w");
+            c.h = dblOpt(o, "h");
+            if (c.hasRect()) {
+                c.w = Math.max(160.0, c.w);
+                c.h = Math.max(100.0, c.h);
+                c.x = Math.max(0.0, c.x);
+                c.y = Math.max(0.0, c.y);
+            }
             JSONArray charts = o.optJSONArray("charts");
             if (charts != null) {
                 for (int j = 0; j < charts.length(); j++) {
@@ -466,6 +532,7 @@ final class Layout {
 
     private static Chart parseChart(JSONObject o, int idx) {
         Chart c = new Chart();
+        c.raw = o;
         c.id = str(o, "id", "c_" + idx);
         c.title = str(o, "title", "Chart");
         c.sensorId = str(o, "sensorId", "");
@@ -476,13 +543,22 @@ final class Layout {
         c.fill = boolv(o, "fill", true);
         c.lineWidth = clamp(intv(o, "lineWidth", 2), 1, 8);
         String dt = str(o, "displayType", "chart");
-        c.displayType = ("gauge".equals(dt) || "bar".equals(dt)) ? dt : "chart";
+        c.displayType = Chart.normDisplayType(dt);
         c.topProcesses = str(o, "topProcesses", "");
         c.topProcessFontSize = clamp(intv(o, "topProcessFontSize", 100), 50, 200);
         c.rangeMin = dblOpt(o, "rangeMin");
         c.rangeMax = dblOpt(o, "rangeMax");
+        c.sensorId2 = str(o, "sensorId2", "");
+        c.color2 = str(o, "color2", "#f472b6");
+        c.zoneWarn = dblOpt(o, "zoneWarn");
+        c.zoneCrit = dblOpt(o, "zoneCrit");
         int hm = intv(o, "historyMinutes", 0);
         c.historyMinutes = hm <= 0 ? 0 : hm;
+        c.blockX = dblOpt(o, "x");
+        c.blockY = dblOpt(o, "y");
+        c.blockW = dblOpt(o, "w");
+        c.blockH = dblOpt(o, "h");
+        if (c.hasBlock()) clampBlock(c); else c.clearBlock();
         JSONObject dc = o.optJSONObject("dynamicColor");
         if (dc != null) {
             DynamicColor d = new DynamicColor();
@@ -498,6 +574,7 @@ final class Layout {
 
     private static SensorSpec parseSensor(JSONObject o, int idx) {
         SensorSpec s = new SensorSpec();
+        s.raw = o;
         String rawId = str(o, "id", "s_" + idx);
         String sid = str(o, "sensorId", "");
         if (sid.isEmpty() && (rawId.startsWith("remotehw_") || rawId.startsWith("lhm_"))) {
@@ -519,6 +596,11 @@ final class Layout {
             s.sensorColorBase = str(sc, "baseColor", "");
             s.sensorColorThresholds.addAll(parseThresholds(sc.optJSONArray("thresholds")));
         }
+        s.blockX = dblOpt(o, "x");
+        s.blockY = dblOpt(o, "y");
+        s.blockW = dblOpt(o, "w");
+        s.blockH = dblOpt(o, "h");
+        if (s.hasBlock()) clampBlock(s); else s.clearBlock();
         return s;
     }
 
@@ -579,6 +661,299 @@ final class Layout {
     static double clampD(double v, double lo, double hi) {
         if (Double.isNaN(v)) return lo;
         return Math.max(lo, Math.min(hi, v));
+    }
+
+    // ── Free layout blocks (card pixels, chart/sensor fractions) ────────────
+
+    void clampAllBlocks(Card card) {
+        if (card == null) return;
+        for (Chart c : card.charts) clampBlock(c);
+        for (SensorSpec s : card.sensors) clampBlock(s);
+    }
+
+    static void clampBlock(Chart c) {
+        if (c == null) return;
+        if (!c.hasBlock()) { c.clearBlock(); return; }
+        double[] v = clampBlockVals(c.blockX, c.blockY, c.blockW, c.blockH);
+        c.blockX = v[0]; c.blockY = v[1]; c.blockW = v[2]; c.blockH = v[3];
+    }
+
+    static void clampBlock(SensorSpec s) {
+        if (s == null) return;
+        if (!s.hasBlock()) { s.clearBlock(); return; }
+        double[] v = clampBlockVals(s.blockX, s.blockY, s.blockW, s.blockH);
+        s.blockX = v[0]; s.blockY = v[1]; s.blockW = v[2]; s.blockH = v[3];
+    }
+
+    static double[] clampBlockVals(double x, double y, double w, double h) {
+        final double min = 0.06;
+        if (Double.isNaN(w)) w = 0.3;
+        if (Double.isNaN(h)) h = 0.15;
+        w = Math.max(min, Math.min(1.0, w));
+        h = Math.max(min, Math.min(1.0, h));
+        if (Double.isNaN(x)) x = 0.0;
+        if (Double.isNaN(y)) y = 0.0;
+        x = Math.max(0.0, Math.min(1.0 - w, x));
+        y = Math.max(0.0, Math.min(1.0 - h, y));
+        return new double[]{x, y, w, h};
+    }
+
+    private static int idSeq = 0;
+
+    static String newId(String prefix) {
+        idSeq = (idSeq + 1) & 0xFFFF;
+        return prefix + Long.toString(System.currentTimeMillis(), 36) + Integer.toString(idSeq, 36);
+    }
+
+    static void copyChartFields(Chart dst, Chart src) {
+        dst.title = src.title; dst.sensorId = src.sensorId; dst.convert = src.convert; dst.color = src.color;
+        dst.fontSize = src.fontSize; dst.displayType = src.displayType; dst.topProcesses = src.topProcesses;
+        dst.topProcessFontSize = src.topProcessFontSize; dst.decimals = src.decimals; dst.lineWidth = src.lineWidth;
+        dst.historyMinutes = src.historyMinutes; dst.fill = src.fill; dst.rangeMin = src.rangeMin; dst.rangeMax = src.rangeMax;
+        dst.sensorId2 = src.sensorId2; dst.color2 = src.color2; dst.zoneWarn = src.zoneWarn; dst.zoneCrit = src.zoneCrit;
+        dst.blockX = src.blockX; dst.blockY = src.blockY; dst.blockW = src.blockW; dst.blockH = src.blockH;
+        if (src.dyn != null) {
+            DynamicColor d = new DynamicColor();
+            d.enabled = src.dyn.enabled; d.baseColor = src.dyn.baseColor; d.colorSensorId = src.dyn.colorSensorId;
+            d.colorSensorConvert = src.dyn.colorSensorConvert;
+            for (Thr t : src.dyn.thresholds) d.thresholds.add(new Thr(t.value, t.color));
+            dst.dyn = d;
+        } else {
+            dst.dyn = null;
+        }
+    }
+
+    static void copySensorFields(SensorSpec dst, SensorSpec src) {
+        dst.label = src.label; dst.sensorId = src.sensorId; dst.convert = src.convert; dst.fontSize = src.fontSize;
+        dst.chartId = src.chartId; dst.decimals = src.decimals; dst.sparkline = src.sparkline;
+        dst.alertThreshold = src.alertThreshold; dst.sensorColorEnabled = src.sensorColorEnabled;
+        dst.sensorColorBase = src.sensorColorBase;
+        dst.sensorColorThresholds.clear();
+        for (Thr t : src.sensorColorThresholds) dst.sensorColorThresholds.add(new Thr(t.value, t.color));
+        dst.blockX = src.blockX; dst.blockY = src.blockY; dst.blockW = src.blockW; dst.blockH = src.blockH;
+    }
+
+    SensorSpec addSensor(Card card) {
+        SensorSpec s = new SensorSpec();
+        s.id = newId("s_");
+        s.label = "Sensor";
+        s.sensorId = "";
+        s.fontSize = "md";
+        s.decimals = 1;
+        s.convert = "none";
+        s.chartId = "";
+        card.sensors.add(s);
+        return s;
+    }
+
+    Chart addChart(Card card) {
+        Chart c = new Chart();
+        c.id = newId("c_");
+        c.title = "Chart";
+        card.charts.add(c);
+        return c;
+    }
+
+    SensorSpec duplicateSensor(Card card, SensorSpec src) {
+        SensorSpec n = new SensorSpec();
+        copySensorFields(n, src);
+        n.id = newId("s_");
+        n.raw = null;
+        if (src.raw != null) {
+            try {
+                n.raw = new JSONObject(src.raw.toString());
+                n.raw.put("id", n.id);
+            } catch (Exception ignored) { n.raw = null; }
+        }
+        int idx = card.sensors.indexOf(src);
+        card.sensors.add(idx >= 0 ? idx + 1 : card.sensors.size(), n);
+        return n;
+    }
+
+    void removeSensor(Card card, SensorSpec s) {
+        card.sensors.remove(s);
+    }
+
+    Chart duplicateChart(Card card, Chart src) {
+        Chart n = new Chart();
+        copyChartFields(n, src);
+        n.id = newId("c_");
+        n.raw = null;
+        if (src.raw != null) {
+            try {
+                n.raw = new JSONObject(src.raw.toString());
+                n.raw.put("id", n.id);
+            } catch (Exception ignored) { n.raw = null; }
+        }
+        int idx = card.charts.indexOf(src);
+        card.charts.add(idx >= 0 ? idx + 1 : card.charts.size(), n);
+        return n;
+    }
+
+    void removeChart(Card card, Chart src) {
+        card.charts.remove(src);
+        if (src != null && src.id != null) {
+            for (SensorSpec s : card.sensors) if (src.id.equals(s.chartId)) s.chartId = "";
+        }
+    }
+
+    // ── Raw JSON save (patch the parsed tree so unknown fields survive) ─────
+
+    private static double round(double v, double scale) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return 0.0;
+        return Math.round(v * scale) / scale;
+    }
+
+    private static void putBlock(JSONObject o, double x, double y, double w, double h, boolean has) throws Exception {
+        if (has) {
+            o.put("x", round(x, 10000.0));
+            o.put("y", round(y, 10000.0));
+            o.put("w", round(w, 10000.0));
+            o.put("h", round(h, 10000.0));
+        } else {
+            o.remove("x"); o.remove("y"); o.remove("w"); o.remove("h");
+        }
+    }
+
+    private static JSONArray thresholdsJson(List<Thr> list) throws Exception {
+        JSONArray arr = new JSONArray();
+        if (list != null) {
+            for (Thr t : list) {
+                JSONObject o = new JSONObject();
+                o.put("value", round(t.value, 100.0));
+                o.put("color", String.format(Locale.US, "#%06x", t.color & 0xFFFFFF));
+                arr.put(o);
+            }
+        }
+        return arr;
+    }
+
+    private static void syncChartRaw(Chart ch, JSONObject o) throws Exception {
+        o.put("id", ch.id == null ? "" : ch.id);
+        o.put("title", ch.title == null || ch.title.isEmpty() ? "Chart" : ch.title);
+        o.put("sensorId", ch.sensorId == null ? "" : ch.sensorId);
+        if (!o.has("source")) o.put("source", "hwinfo");
+        o.put("color", ch.color == null ? "" : ch.color);
+        o.put("fontSize", ch.fontSize == null ? "md" : ch.fontSize);
+        o.put("decimals", clamp(ch.decimals, 0, 4));
+        o.put("convert", ch.convert == null ? "none" : ch.convert);
+        o.put("fill", ch.fill);
+        o.put("lineWidth", clamp(ch.lineWidth, 1, 6));
+        o.put("displayType", Chart.normDisplayType(ch.displayType));
+        if (ch.topProcesses != null && !ch.topProcesses.isEmpty()) o.put("topProcesses", ch.topProcesses); else o.remove("topProcesses");
+        o.put("topProcessFontSize", clamp(ch.topProcessFontSize, 50, 200));
+        if (!Double.isNaN(ch.rangeMin) && !Double.isInfinite(ch.rangeMin)) o.put("rangeMin", ch.rangeMin); else o.remove("rangeMin");
+        if (!Double.isNaN(ch.rangeMax) && !Double.isInfinite(ch.rangeMax)) o.put("rangeMax", ch.rangeMax); else o.remove("rangeMax");
+        if (ch.sensorId2 != null && !ch.sensorId2.isEmpty()) {
+            o.put("sensorId2", ch.sensorId2);
+            o.put("color2", ch.color2 == null || ch.color2.isEmpty() ? "#f472b6" : ch.color2);
+        } else {
+            o.remove("sensorId2"); o.remove("color2");
+        }
+        if (!Double.isNaN(ch.zoneWarn) && !Double.isInfinite(ch.zoneWarn)) o.put("zoneWarn", ch.zoneWarn); else o.remove("zoneWarn");
+        if (!Double.isNaN(ch.zoneCrit) && !Double.isInfinite(ch.zoneCrit)) o.put("zoneCrit", ch.zoneCrit); else o.remove("zoneCrit");
+        if (ch.historyMinutes > 0) o.put("historyMinutes", ch.historyMinutes); else o.remove("historyMinutes");
+        putBlock(o, ch.blockX, ch.blockY, ch.blockW, ch.blockH, ch.hasBlock());
+        if (ch.dyn != null) {
+            JSONObject d = new JSONObject();
+            d.put("enabled", ch.dyn.enabled);
+            d.put("baseColor", ch.dyn.baseColor == null || ch.dyn.baseColor.isEmpty() ? (ch.color == null ? "" : ch.color) : ch.dyn.baseColor);
+            d.put("thresholds", thresholdsJson(ch.dyn.thresholds));
+            d.put("colorSensorId", ch.dyn.colorSensorId == null ? "" : ch.dyn.colorSensorId);
+            JSONObject old = o.optJSONObject("dynamicColor");
+            String src = old != null ? old.optString("colorSensorSource", "hwinfo") : "hwinfo";
+            d.put("colorSensorSource", "lhm".equals(src) ? "lhm" : "hwinfo");
+            d.put("colorSensorConvert", ch.dyn.colorSensorConvert == null ? "none" : ch.dyn.colorSensorConvert);
+            o.put("dynamicColor", d);
+        } else {
+            o.remove("dynamicColor");
+        }
+    }
+
+    private static void syncSensorRaw(SensorSpec s, JSONObject o) throws Exception {
+        o.put("id", s.id == null ? "" : s.id);
+        o.put("label", s.label == null || s.label.isEmpty() ? "Sensor" : s.label);
+        o.put("sensorId", s.sensorId == null ? "" : s.sensorId);
+        if (!o.has("source")) o.put("source", "hwinfo");
+        o.put("fontSize", s.fontSize == null ? "md" : s.fontSize);
+        o.put("decimals", clamp(s.decimals, 0, 4));
+        o.put("convert", s.convert == null ? "none" : s.convert);
+        o.put("chartId", s.chartId == null ? "" : s.chartId);
+        if (!Double.isNaN(s.alertThreshold) && !Double.isInfinite(s.alertThreshold)) o.put("alertThreshold", s.alertThreshold); else o.remove("alertThreshold");
+        if (s.sparkline) o.put("sparkline", true); else o.remove("sparkline");
+        boolean hasColor = s.sensorColorEnabled || (s.sensorColorBase != null && !s.sensorColorBase.isEmpty()) || !s.sensorColorThresholds.isEmpty();
+        if (hasColor) {
+            JSONObject c = new JSONObject();
+            c.put("enabled", s.sensorColorEnabled);
+            c.put("baseColor", s.sensorColorBase == null ? "" : s.sensorColorBase);
+            c.put("thresholds", thresholdsJson(s.sensorColorThresholds));
+            o.put("sensorColor", c);
+        } else {
+            o.remove("sensorColor");
+        }
+        putBlock(o, s.blockX, s.blockY, s.blockW, s.blockH, s.hasBlock());
+    }
+
+    private void syncCardRaw(Card c) {
+        if (c == null) return;
+        JSONObject o = c.raw;
+        if (o == null) return;
+        try {
+            o.put("id", c.id == null ? "" : c.id);
+            o.put("title", c.title == null || c.title.isEmpty() ? "Card" : c.title);
+            if (c.hasRect()) {
+                o.put("x", round(c.x, 10.0));
+                o.put("y", round(c.y, 10.0));
+                o.put("w", round(c.w, 10.0));
+                o.put("h", round(c.h, 10.0));
+            } else {
+                o.remove("x"); o.remove("y"); o.remove("w"); o.remove("h");
+            }
+            o.put("colSpan", Math.max(1, c.colSpan));
+            o.put("rowSpan", Math.max(1, c.rowSpan));
+            o.put("sensorColumns", clamp(c.sensorColumns, 1, 4));
+            o.put("chartLayout", "stacked".equals(c.chartLayout) ? "stacked" : "side");
+            if (c.pageId != null && !c.pageId.isEmpty()) o.put("pageId", c.pageId); else o.remove("pageId");
+            JSONArray charts = new JSONArray();
+            for (Chart ch : c.charts) {
+                JSONObject co = ch.raw != null ? ch.raw : new JSONObject();
+                ch.raw = co;
+                syncChartRaw(ch, co);
+                charts.put(co);
+            }
+            o.put("charts", charts);
+            JSONArray sensors = new JSONArray();
+            for (SensorSpec s : c.sensors) {
+                JSONObject so = s.raw != null ? s.raw : new JSONObject();
+                s.raw = so;
+                syncSensorRaw(s, so);
+                sensors.put(so);
+            }
+            o.put("sensors", sensors);
+        } catch (Exception ignored) { }
+    }
+
+    void syncRaw() {
+        try {
+            for (Card c : cards) syncCardRaw(c);
+            for (Profile p : profiles) for (Card c : p.cards) syncCardRaw(c);
+            if (raw != null) {
+                JSONObject mm = new JSONObject();
+                for (Map.Entry<String, Boolean> e : minmaxToggles.entrySet()) {
+                    mm.put(e.getKey(), e.getValue() != null && e.getValue());
+                }
+                raw.put("minmaxToggles", mm);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    String toJsonText() {
+        syncRaw();
+        try {
+            if (raw != null) return raw.toString(2);
+            if (rawArray != null) return rawArray.toString(2);
+        } catch (Exception ignored) { }
+        return "";
     }
 
     // ── Colors ──────────────────────────────────────────────────────────────
@@ -696,6 +1071,27 @@ final class Layout {
             case "volts": return fmtNum(num, decimals) + " V";
             case "watts": return fmtNum(num, decimals) + " W";
             default: return plain(num, u, decimals);
+        }
+    }
+
+    static String formatConverted(double value, String rawUnit, String convert, int decimals) {
+        String u = rawUnit == null ? "" : rawUnit;
+        String c = (convert == null || convert.isEmpty()) ? "none" : convert;
+        if ("none".equals(c)) return plain(value, u, decimals);
+        switch (c) {
+            case "mhz_to_ghz": return fmtNum(value, decimals) + " GHz";
+            case "ghz_to_mhz": return fmtNum(value, 0) + " MHz";
+            case "c_to_f": return fmtNum(value, decimals) + " °F";
+            case "f_to_c": return fmtNum(value, decimals) + " °C";
+            case "auto_speed": return plain(value, u, decimals);
+            case "bytes_to_mb": return fmtNum(value, decimals) + " MB";
+            case "bytes_to_gb":
+            case "mb_to_gb": return fmtNum(value, decimals) + " GB";
+            case "rpm": return fmtNum(value, 0) + " RPM";
+            case "percent": return fmtNum(value, decimals) + " %";
+            case "volts": return fmtNum(value, decimals) + " V";
+            case "watts": return fmtNum(value, decimals) + " W";
+            default: return plain(value, u, decimals);
         }
     }
 

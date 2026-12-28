@@ -174,7 +174,9 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             return;
         }
         string pageName = _app.Layout.FindPageName(Pid, card.PageId);
-        _subtitle.Text = $"{DashCanvas.CleanText(card.Title)}  ·  {Loc.T(pageName)}  ·  {card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}";
+        CardRect r = ResolveCardRect(card);
+        string dims = $"X {r.X:0} Y {r.Y:0}  ·  {r.W:0}×{r.H:0}";
+        _subtitle.Text = $"{DashCanvas.CleanText(card.Title)}  ·  {Loc.T(pageName)}  ·  {dims}";
     }
 
     // ── small control factories ──────────────────────────────────────────────
@@ -395,10 +397,48 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         finally { _loading = false; _inRebuild = false; }
     }
 
+    private List<CardSpec> PageCards(string pageId)
+    {
+        List<CardSpec> all = _app.Layout.CardsOf(Pid);
+        var pageCards = new List<CardSpec>();
+        foreach (int i in _app.Layout.CardsForPage(Pid, pageId))
+            if (i >= 0 && i < all.Count) pageCards.Add(all[i]);
+        return pageCards;
+    }
+
+    /// <summary>Position and size shown in the editor. Legacy grid cards show their current grid rect.</summary>
+    private CardRect ResolveCardRect(CardSpec card)
+    {
+        if (card == null) return new CardRect(0, 0, 160, 100);
+        if (card.HasRect) return new CardRect((float)card.X, (float)card.Y, (float)card.W, (float)card.H);
+        List<CardSpec> pageCards = PageCards(card.PageId);
+        int idx = pageCards.IndexOf(card);
+        if (idx >= 0)
+        {
+            float vw = Math.Max(_app.Layout.Width, 640), vh = Math.Max(_app.Layout.Height, 400);
+            float topBar = _app.Layout.TopBarHeight;
+            float pageBar = _app.Layout.PagesOf(Pid).Count > 1 ? 42f : 0f;
+            List<CardRect> rects = CardGrid.PlaceRects(pageCards, vw, vh, topBar, pageBar);
+            if (idx < rects.Count) return rects[idx];
+        }
+        return new CardRect(0, 0, 160, 100);
+    }
+
+    // Turns the page's legacy grid positions into pixel rects only when the user changes a position or size.
+    private void MaterializeForEdit(CardSpec card)
+    {
+        if (card == null || card.HasRect) return;
+        float vw = Math.Max(_app.Layout.Width, 640), vh = Math.Max(_app.Layout.Height, 400);
+        float topBar = _app.Layout.TopBarHeight;
+        float pageBar = _app.Layout.PagesOf(Pid).Count > 1 ? 42f : 0f;
+        CardGrid.MaterializeRects(PageCards(card.PageId), vw, vh, topBar, pageBar);
+    }
+
     private void BuildCardSection(CardSpec card)
     {
         Pal p = P;
-        Sec s = NewSection("Card", "The card sits on a 12-column grid. Row span is measured in half rows (2 = one row).");
+        CardRect rect = ResolveCardRect(card);
+        Sec s = NewSection("Card", "Cards sit at free pixel positions on the dashboard canvas. Drag cards on the dashboard to move and resize them, or set the position and size here.");
         var tbTitle = MkText(card.Title, 280, "Card title");
         tbTitle.TextChanged += (_, _) => { if (_loading) return; card.Title = tbTitle.Text; _app.MarkEdited(); UpdateSubtitle(); };
         AddRow(s, "Title", tbTitle);
@@ -412,11 +452,14 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             AddRow(s, "Page", cbPage);
         }
         var fl = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
-        fl.Controls.Add(FieldBox("Columns 1–12", MkNum(card.ColSpan, 1, 12, 1, v => { card.ColSpan = (int)v; _app.MarkEdited(); UpdateSubtitle(); })));
-        fl.Controls.Add(FieldBox("Rows 2–48", MkNum(card.RowSpan, 2, 48, 2, v => { card.RowSpan = (int)v; _app.MarkEdited(); UpdateSubtitle(); })));
-        fl.Controls.Add(FieldBox("Sensor cols 1–4", MkNum(card.SensorColumns, 1, 4, 1, v => { card.SensorColumns = (int)v; _app.MarkEdited(); })));
+        int maxW = Math.Max(160, _app.Layout.Width), maxH = Math.Max(100, _app.Layout.Height);
+        fl.Controls.Add(FieldBox("X (pixels)", MkNum((decimal)Math.Round(rect.X), 0, maxW, 10, v => { MaterializeForEdit(card); card.X = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
+        fl.Controls.Add(FieldBox("Y (pixels)", MkNum((decimal)Math.Round(rect.Y), 0, maxH, 10, v => { MaterializeForEdit(card); card.Y = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
+        fl.Controls.Add(FieldBox("Width (pixels)", MkNum((decimal)Math.Round(rect.W), 160, maxW, 10, v => { MaterializeForEdit(card); card.W = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
+        fl.Controls.Add(FieldBox("Height (pixels)", MkNum((decimal)Math.Round(rect.H), 100, maxH, 10, v => { MaterializeForEdit(card); card.H = (double)v; _app.MarkEdited(); UpdateSubtitle(); })));
+        fl.Controls.Add(FieldBox("Sensor columns (auto layout)", MkNum(card.SensorColumns, 1, 16, 1, v => { card.SensorColumns = (int)v; _app.MarkEdited(); })));
         int li = Array.IndexOf(Model.LAYOUTS, card.ChartLayout); if (li < 0) li = 0;
-        fl.Controls.Add(FieldBox("Chart layout", MkCombo(Model.LAYOUT_LABELS, li, i => { card.ChartLayout = Model.LAYOUTS[i]; _app.MarkEdited(); }, 150)));
+        fl.Controls.Add(FieldBox("Chart layout (auto layout)", MkCombo(Model.LAYOUT_LABELS, li, i => { card.ChartLayout = Model.LAYOUTS[i]; _app.MarkEdited(); }, 150)));
         s.Stack.Controls.Add(fl);
         var tbRefresh = MkText(card.RefreshMs.HasValue ? card.RefreshMs.Value.ToString() : "", 110, "default");
         tbRefresh.TextChanged += (_, _) =>
@@ -428,6 +471,49 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         };
         AddRow(s, "Card refresh (ms, blank = default)", tbRefresh);
         FinishSection(s);
+    }
+
+    private void AddBlockRow(Sec s, bool hasBlock, double x, double y, double w, double h, Action<double, double, double, double> set, Action clear)
+    {
+        var fl = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoSize = true, Width = s.Width, BackColor = s.P.Card, Margin = new Padding(0, 2, 0, 2) };
+        static string Fmt(double v) => (v * 100.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        InputBox tx = MkText(hasBlock ? Fmt(x) : "", 90, "Auto");
+        InputBox ty = MkText(hasBlock ? Fmt(y) : "", 90, "Auto");
+        InputBox tw = MkText(hasBlock ? Fmt(w) : "", 90, "Auto");
+        InputBox th = MkText(hasBlock ? Fmt(h) : "", 90, "Auto");
+        void Parse()
+        {
+            if (_loading) return;
+            string sx = tx.Text.Trim().Replace(',', '.'), sy = ty.Text.Trim().Replace(',', '.');
+            string sw = tw.Text.Trim().Replace(',', '.'), sh = th.Text.Trim().Replace(',', '.');
+            if (sx.Length == 0 || sy.Length == 0 || sw.Length == 0 || sh.Length == 0)
+            {
+                clear();
+                _app.MarkEdited();
+                return;
+            }
+            if (double.TryParse(sx, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double vx) &&
+                double.TryParse(sy, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double vy) &&
+                double.TryParse(sw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double vw) &&
+                double.TryParse(sh, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double vh))
+            {
+                double fx = Math.Clamp(vx / 100.0, 0, 1), fy = Math.Clamp(vy / 100.0, 0, 1);
+                double fw = Math.Clamp(vw / 100.0, 0.06, 1), fh = Math.Clamp(vh / 100.0, 0.06, 1);
+                Model.ClampBlockValues(ref fx, ref fy, ref fw, ref fh);
+                set(fx, fy, fw, fh);
+                _app.MarkEdited();
+            }
+        }
+        tx.TextChanged += (_, _) => Parse();
+        ty.TextChanged += (_, _) => Parse();
+        tw.TextChanged += (_, _) => Parse();
+        th.TextChanged += (_, _) => Parse();
+        fl.Controls.Add(FieldBox("Block X % (blank = auto)", tx));
+        fl.Controls.Add(FieldBox("Block Y %", ty));
+        fl.Controls.Add(FieldBox("Block width %", tw));
+        fl.Controls.Add(FieldBox("Block height %", th));
+        fl.Controls.Add(MkBtn("Auto block", () => { clear(); _app.MarkEdited(); Rebuild(); }, "secondary"));
+        s.Stack.Controls.Add(fl);
     }
 
     private List<(string id, string label)> SensorChoices()
@@ -561,6 +647,8 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             if (pi < 0) pi = 0;
             AddRow(s, "Top processes", MkCombo(procLabels, pi, i => { chart.TopProcesses = procKeys[i]; _app.MarkEdited(); }, 260));
             AddRow(s, "Top process font size (%)", MkNum(chart.TopProcessFontSize, 50, 200, 10, v => { chart.TopProcessFontSize = (int)v; _app.MarkEdited(); }, 110));
+            AddRow(s, "Compare sensor", SensorCombo(chart.SensorId2, id => { chart.SensorId2 = id; _app.MarkEdited(); Rebuild(); }, 320, "— None —"));
+            AddRow(s, "Compare color", MkColorBtn(string.IsNullOrEmpty(chart.Color2) ? "#f472b6" : chart.Color2, hx => { chart.Color2 = hx; _app.MarkEdited(); }));
             AddRow(s, "Color", MkColorBtn(chart.Color, hx => { chart.Color = hx; _app.MarkEdited(); }));
             int fi = Array.IndexOf(Model.FONT_SIZES, chart.FontSize); if (fi < 0) fi = 1;
             AddRow(s, "Font size", MkCombo(Model.FONT_LABELS, fi, i => { chart.FontSize = Model.FONT_SIZES[i]; _app.MarkEdited(); }, 160));
@@ -586,11 +674,31 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             }
             tbMin.TextChanged += (_, _) => ParseRange(tbMin, true);
             tbMax.TextChanged += (_, _) => ParseRange(tbMax, false);
+            var tbWarn = MkText(chart.ZoneWarn.HasValue ? chart.ZoneWarn.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "", 96, "Off");
+            var tbCrit = MkText(chart.ZoneCrit.HasValue ? chart.ZoneCrit.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "", 96, "Off");
+            void ParseZone(InputBox tb, bool isWarn)
+            {
+                if (_loading) return;
+                string t = tb.Text.Trim().Replace(',', '.');
+                if (t.Length == 0) { if (isWarn) chart.ZoneWarn = null; else chart.ZoneCrit = null; _app.MarkEdited(); return; }
+                if (double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double dv))
+                {
+                    if (isWarn) chart.ZoneWarn = dv; else chart.ZoneCrit = dv;
+                    _app.MarkEdited();
+                }
+            }
+            tbWarn.TextChanged += (_, _) => ParseZone(tbWarn, true);
+            tbCrit.TextChanged += (_, _) => ParseZone(tbCrit, false);
             fl.Controls.Add(FieldBox("Range minimum", tbMin));
             fl.Controls.Add(FieldBox("Range maximum", tbMax));
+            fl.Controls.Add(FieldBox("Warning zone", tbWarn));
+            fl.Controls.Add(FieldBox("Critical zone", tbCrit));
             int hi = Array.IndexOf(Model.HISTORY_MINUTES, chart.HistoryMinutes); if (hi < 0) hi = 0;
             fl.Controls.Add(FieldBox("History window", MkCombo(Model.HISTORY_LABELS, hi, i => { chart.HistoryMinutes = Model.HISTORY_MINUTES[i]; _app.MarkEdited(); }, 210)));
             s.Stack.Controls.Add(fl);
+            AddPara(s, "Compare sensor draws a second line for Multi-line and Stacked area charts. Threshold zones shade the chart above the warning and critical values.", p.Muted, 11f);
+            AddBlockRow(s, chart.HasBlock, chart.BlockX, chart.BlockY, chart.BlockW, chart.BlockH,
+                (bx, by, bw, bh) => chart.SetBlock(bx, by, bw, bh), chart.ClearBlock);
             FinishSection(s);
         }
         // Dynamic color + thresholds
@@ -647,7 +755,9 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         {
             Id = c.Id, Title = c.Title, SensorId = c.SensorId, Source = c.Source, Color = c.Color, FontSize = c.FontSize,
             Decimals = c.Decimals, Convert = c.Convert, Fill = c.Fill, LineWidth = c.LineWidth, DisplayType = c.DisplayType,
-            TopProcesses = c.TopProcesses, TopProcessFontSize = c.TopProcessFontSize, RangeMin = c.RangeMin, RangeMax = c.RangeMax, HistoryMinutes = c.HistoryMinutes,
+            TopProcesses = c.TopProcesses, TopProcessFontSize = c.TopProcessFontSize, RangeMin = c.RangeMin, RangeMax = c.RangeMax,
+            SensorId2 = c.SensorId2, Color2 = c.Color2, ZoneWarn = c.ZoneWarn, ZoneCrit = c.ZoneCrit, HistoryMinutes = c.HistoryMinutes,
+            BlockX = c.BlockX, BlockY = c.BlockY, BlockW = c.BlockW, BlockH = c.BlockH,
             DynamicColor = c.DynamicColor == null ? null : new DynamicColor
             {
                 Enabled = c.DynamicColor.Enabled, BaseColor = c.DynamicColor.BaseColor,
@@ -663,6 +773,7 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
         {
             Id = c.Id, Label = c.Label, SensorId = c.SensorId, Source = c.Source, FontSize = c.FontSize, Decimals = c.Decimals,
             Convert = c.Convert, ChartId = c.ChartId, AlertThreshold = c.AlertThreshold, Sparkline = c.Sparkline,
+            BlockX = c.BlockX, BlockY = c.BlockY, BlockW = c.BlockW, BlockH = c.BlockH,
             SensorColor = c.SensorColor == null ? null : new SensorColor
             {
                 Enabled = c.SensorColor.Enabled, BaseColor = c.SensorColor.BaseColor,
@@ -774,6 +885,8 @@ public sealed class CardEditorView : UserControl, IWheelScrollable
             };
             AddRow(s, "Alert threshold (blank = off)", tbAlert);
             AddFlow(s, MkCheck("Sparkline", sensor.Sparkline, v => { sensor.Sparkline = v; _app.MarkEdited(); }));
+            AddBlockRow(s, sensor.HasBlock, sensor.BlockX, sensor.BlockY, sensor.BlockW, sensor.BlockH,
+                (bx, by, bw, bh) => sensor.SetBlock(bx, by, bw, bh), sensor.ClearBlock);
             FinishSection(s);
         }
         {

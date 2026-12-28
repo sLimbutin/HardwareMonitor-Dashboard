@@ -21,14 +21,23 @@ public sealed class DashboardView : Control
     public event Action<string> RemoveCard;
     public event Action LayoutEdited;
     public event Action PreviewChanged;
+    public event Action<CardSpec, SensorSpec, BlockHit> SensorOptionsRequested;
+    public event Action<CardSpec, ChartSpec> ChartOptionsRequested;
 
     private sealed class CardHit
     {
         public string CardId = "";
-        public RectangleF Rect;
+        public CardSpec Card;
+        public RectangleF Rect;              // control pixels
+        public RectangleF VRect;             // virtual canvas pixels
+        public RectangleF ContentRect;       // control pixels of the card content box
         public RectangleF HandleRect;
+        public RectangleF AddRect;
+        public RectangleF AddChartRect;
+        public RectangleF ResizeRect;
         public int CardIndex;
         public List<MetricHit> Hits = new();
+        public List<BlockHit> Blocks = new();
     }
 
     private readonly List<CardHit> _cards = new();
@@ -46,6 +55,25 @@ public sealed class DashboardView : Control
     private Point _dragStart;
     private Bitmap _bgBmp;
     private string _bgKey = "";
+
+    // ── Free layout edit mode ────────────────────────────────────────────────
+    public bool EditMode;
+    private RectangleF _editChip = RectangleF.Empty;
+    private float _scale = 1f;
+    private PointF _origin;
+    private float _vw = 1920f, _vh = 1200f, _topBarH = 68f, _pageBarH = 0f;
+    private enum EditDrag { None, MoveCard, ResizeCard, MoveBlock, ResizeBlock }
+    private EditDrag _editDrag = EditDrag.None;
+    private bool _editDragMoved, _editDragPendingFreeze;
+    private Point _editDragStartPx;
+    private PointF _editDragStartV;
+    private string _editDragCardId = "", _editDragBlockKind = "", _editDragBlockId = "";
+    private RectangleF _editDragCardRect, _editDragBlockRect;
+    private CardHit _editDragHit;
+    private CardSpec _editDragCard;
+    private ChartSpec _editDragChart;
+    private SensorSpec _editDragSensor;
+    private float _editContentVW = 1f, _editContentVH = 1f;
 
     protected override void Dispose(bool disposing)
     {
@@ -154,62 +182,37 @@ public sealed class DashboardView : Control
         float topBarH = Layout.TopBarHeight;
         var cardsArea = ctx.VR(0, topBarH, vw, vh - topBarH - pageBarH);
         bool empty = cardIdx.Count == 0;
+        _scale = s;
+        _origin = origin;
+        _vw = vw;
+        _vh = vh;
+        _topBarH = topBarH;
+        _pageBarH = pageBarH;
+        _editChip = RectangleF.Empty;
 
         if (!empty)
         {
-            const int COLS = 12;
-            const int PAD = 12;
-            const int GAP = 10;
-            // One 12-bit mask per grid row (no big bool[,] allocation on every paint).
-            var occ = new int[1025];
-            var slots = new List<(int r, int c, int cs, int rs)>();
-            int maxUsedRow = 0;
-            foreach (int ci in cardIdx)
-            {
-                CardSpec card = Layout.CardsOf(pid)[ci];
-                int cs = Math.Clamp(card.ColSpan, 1, 12);
-                int rs = Math.Clamp(card.RowSpan, 1, 1024);
-                // Search from the top-left so a card can move up into free space above it.
-                int r = -1, c = 0;
-                int scanMax = Math.Min(maxUsedRow, Math.Max(0, 1024 - rs));
-                for (int rr = 0; rr <= scanMax && r < 0; rr++)
-                {
-                    for (int cc = 0; cc <= COLS - cs; cc++)
-                    {
-                        int mask = ((1 << cs) - 1) << cc;
-                        bool fits = true;
-                        for (int k = rr; k < rr + rs && fits; k++)
-                            if ((occ[k] & mask) != 0) fits = false;
-                        if (fits) { r = rr; c = cc; break; }
-                    }
-                }
-                if (r < 0) { r = Math.Max(0, 1024 - rs); c = 0; }
-                int placed = ((1 << cs) - 1) << c;
-                for (int rr = r; rr < Math.Min(r + rs, 1024); rr++) occ[rr] |= placed;
-                slots.Add((r, c, cs, rs));
-                maxUsedRow = Math.Max(maxUsedRow, r + rs);
-            }
-            int totalRows = Math.Max(1, slots.Max(sl => sl.r + sl.rs));
-            float usableW = MathF.Max(vw - PAD * 2f, 20f);
-            float usableH = MathF.Max(vh - topBarH - pageBarH - PAD * 2f, 20f);
-            float colW = MathF.Max((usableW - GAP * (COLS - 1f)) / COLS, 1f);
-            float rowH = MathF.Max((usableH - GAP * (totalRows - 1f)) / totalRows, 1f);
+            var pageCards = new List<CardSpec>(cardIdx.Count);
+            foreach (int ci in cardIdx) pageCards.Add(Layout.CardsOf(pid)[ci]);
+            List<CardRect> placeRects = CardGrid.PlaceRects(pageCards, vw, vh, topBarH, pageBarH);
             for (int k = 0; k < cardIdx.Count; k++)
             {
                 int ci = cardIdx[k];
-                var (r, c, cs, rs) = slots[k];
-                float x = PAD + c * (colW + GAP);
-                float y = topBarH + PAD + r * (rowH + GAP);
-                float w = cs * colW + (cs - 1f) * GAP;
-                float h = rs * rowH + (rs - 1f) * GAP;
-                RectangleF rect = ctx.VR(x, y, w, h);
-                CardSpec card = Layout.CardsOf(pid)[ci];
+                CardSpec card = pageCards[k];
+                CardRect cr = placeRects[k];
+                if (cr.W < 20f || cr.H < 20f) continue;
+                RectangleF vr = new RectangleF(cr.X, cr.Y, cr.W, cr.H);
+                RectangleF rect = ctx.VR(vr.X, vr.Y, vr.Width, vr.Height);
                 var hits = new List<MetricHit>();
-                RectangleF handleRect;
+                RectangleF handleRect, addRect, addChartRect, resizeRect;
+                RectangleF contentRect = RectangleF.Empty;
+                var blocks = new List<BlockHit>();
                 using (var canvasCard = new DashCanvas(g, rect.Location, s, fontScale, Layout.GetFontFamily(pid)))
                 {
                     var renderer = new CardRenderer(canvasCard, pal, Layout, Sensors ?? new DashSnapshot(), Data, false, rect);
                     renderer.DrawCard(rect, card, false, hits);
+                    blocks = new List<BlockHit>(renderer.Blocks);
+                    contentRect = renderer.ContentRectPx;
                     float padH = pal.Hud ? 14f : 12f, padT = pal.Hud ? 12f : 10f;
                     float titleDp = pal.Hud ? 11.5f : 14.5f;
                     float titleH = canvasCard.VRow(true, titleDp) + 2f;
@@ -218,8 +221,43 @@ public sealed class DashboardView : Control
                     float handleW = MathF.Max(canvasCard.VWidth(handleText, false, handleDp) + 10f, 64f);
                     float contentW = MathF.Max(rect.Width / s - padH * 2f, 10f);
                     handleRect = canvasCard.VR(padH + contentW - handleW, padT, handleW, titleH);
+                    float addDp = 9.5f;
+                    float addH = titleH + 4f;
+                    float sensW = MathF.Max(30f, canvasCard.VWidth(Loc.T("+ Sensor"), true, addDp) + 14f);
+                    float chartW = MathF.Max(30f, canvasCard.VWidth(Loc.T("+ Chart"), true, addDp) + 14f);
+                    float addRight = padH + contentW - handleW - 4f;
+                    float chartX = MathF.Max(2f, addRight - chartW);
+                    float sensX = MathF.Max(2f, chartX - 4f - sensW);
+                    addChartRect = canvasCard.VR(chartX, padT - 2f, chartW, addH);
+                    addRect = canvasCard.VR(sensX, padT - 2f, sensW, addH);
                 }
-                _cards.Add(new CardHit { CardId = card.Id, Rect = rect, HandleRect = handleRect, CardIndex = ci, Hits = hits });
+                float grip = MathF.Max(14f, 14f * s);
+                resizeRect = new RectangleF(rect.Right - grip, rect.Bottom - grip, grip, grip);
+                _cards.Add(new CardHit
+                {
+                    CardId = card.Id, Card = card, Rect = rect, VRect = vr, ContentRect = contentRect,
+                    HandleRect = handleRect, AddRect = addRect, AddChartRect = addChartRect, ResizeRect = resizeRect,
+                    CardIndex = ci, Hits = hits, Blocks = blocks,
+                });
+            }
+            if (EditMode)
+            {
+                foreach (CardHit ch in _cards)
+                {
+                    ctx.StrokeRound(ch.Rect, pal.CardRadius() * s, Theme.Alpha(pal.Accent, 0.92f), MathF.Max(2f, 2f * s));
+                    ctx.FillRound(ch.AddRect, 8f, Theme.Over(pal.Accent, pal.Card));
+                    ctx.Text(ch.AddRect, "center", Loc.T("+ Sensor"), 9.5f, true, Color.White);
+                    ctx.FillRound(ch.AddChartRect, 8f, Theme.Over(pal.Accent, pal.Card));
+                    ctx.Text(ch.AddChartRect, "center", Loc.T("+ Chart"), 9.5f, true, Color.White);
+                    DrawResizeGrip(ctx, ch.ResizeRect, pal);
+                    foreach (BlockHit b in ch.Blocks)
+                    {
+                        bool draggable = b.Kind == "chart" || !b.Linked;
+                        Color bc = b.Kind == "chart" ? Theme.Alpha(pal.Accent, 0.90f) : Theme.Alpha(pal.Warning, 0.90f);
+                        ctx.StrokeRound(b.Rect, 8f * s, bc, MathF.Max(1.5f, 1.5f * s));
+                        if (draggable) DrawResizeGrip(ctx, BlockGripRect(b.Rect, s), pal);
+                    }
+                }
             }
         }
 
@@ -267,7 +305,7 @@ public sealed class DashboardView : Control
 
         // ── Hover highlight + edit chip ────────────────────────────────────
         int hoverIdx = _hover;
-        if (hoverIdx >= 0 && hoverIdx < _cards.Count)
+        if (!EditMode && hoverIdx >= 0 && hoverIdx < _cards.Count)
         {
             CardHit ch = _cards[hoverIdx];
             Color hb = pal.Hud ? Theme.Alpha(pal.Accent, 0.70f) : pal.Accent;
@@ -278,7 +316,7 @@ public sealed class DashboardView : Control
             ctx.FillRound(editRect, 8f, cbg);
             ctx.Text(editRect, "center", Loc.T("Edit"), 12f, true, Color.White);
         }
-        if (_dragging)
+        if (!EditMode && _dragging)
         {
             CardHit src = _cards.FirstOrDefault(c => c.CardId == _dragCardId);
             if (src != null)
@@ -287,14 +325,50 @@ public sealed class DashboardView : Control
             if (tgt != null)
                 ctx.StrokeRound(tgt.Rect, pal.CardRadius() * s, pal.Accent, MathF.Max(3f, 3f * s));
         }
+
+        // ── Edit layout toggle ─────────────────────────────────────────────
+        string editLabel = Loc.T(EditMode ? "Done" : "Edit layout");
+        float chipW = MathF.Max(ctx.VWidth(editLabel, true, 12f) + 30f, 104f);
+        float chipH = 32f;
+        float ex = MathF.Max(8f, vw - 12f - chipW);
+        float ey = MathF.Max(topBarH + 6f, vh - pageBarH - chipH - 8f);
+        _editChip = ctx.VR(ex, ey, chipW, chipH);
+        Color ecBg = EditMode ? pal.Accent : Theme.Over(pal.SoftChip(), pal.Card);
+        Color ecBd = EditMode ? pal.Accent : pal.SoftChipBorder();
+        Color ecFg = EditMode ? pal.OnAccent : pal.Text;
+        ctx.FillRound(_editChip, pal.ButtonRadius() * s, ecBg);
+        ctx.StrokeRound(_editChip, pal.ButtonRadius() * s, ecBd, 1f);
+        ctx.Text(_editChip, "center", editLabel, 12f, true, ecFg);
     }
 
+    private static RectangleF BlockGripRect(RectangleF r, float s)
+    {
+        float g = MathF.Max(12f, 12f * s);
+        g = MathF.Min(g, MathF.Max(6f, MathF.Min(r.Width, r.Height) * 0.45f));
+        return new RectangleF(r.Right - g, r.Bottom - g, g, g);
+    }
+
+    private static void DrawResizeGrip(DashCanvas ctx, RectangleF r, Pal pal)
+    {
+        if (r.Width < 4f || r.Height < 4f) return;
+        ctx.FillRound(r, MathF.Min(4f, r.Width / 3f), pal.Accent);
+        float a = r.Width * 0.28f, b = r.Width * 0.72f, mid = (a + b) / 2f;
+        using var pen = new Pen(Color.FromArgb(235, 255, 255, 255), MathF.Max(1f, r.Width * 0.09f))
+        {
+            StartCap = LineCap.Round, EndCap = LineCap.Round,
+        };
+        ctx.G.DrawLine(pen, r.X + b, r.Y + a, r.X + a, r.Y + b);
+        ctx.G.DrawLine(pen, r.X + b, r.Y + mid, r.X + mid, r.Y + b);
+    }
+
+    private const float ChipW = 64f, ChipH = 26f;
+
     private static RectangleF EditChipRect(RectangleF cardRect) =>
-        new RectangleF(cardRect.X + (cardRect.Width - 64f) / 2f, cardRect.Bottom - 36f, 64f, 26f);
+        new RectangleF(cardRect.X + (cardRect.Width - ChipW) / 2f, cardRect.Bottom - 36f, ChipW, ChipH);
 
     private int CardAt(Point p)
     {
-        for (int i = 0; i < _cards.Count; i++)
+        for (int i = _cards.Count - 1; i >= 0; i--)
             if (_cards[i].Rect.Contains(p)) return i;
         return -1;
     }
@@ -302,6 +376,74 @@ public sealed class DashboardView : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_editDrag != EditDrag.None)
+        {
+            if ((e.Button & MouseButtons.Left) == 0) { FinishEditDrag(true); return; }
+            if (!_editDragMoved)
+            {
+                if (Math.Abs(e.X - _editDragStartPx.X) <= 3 && Math.Abs(e.Y - _editDragStartPx.Y) <= 3) return;
+                if (_editDragCard == null) { ResetEditDrag(); return; }
+                _editDragMoved = true;
+                if (_editDragPendingFreeze)
+                {
+                    _editDragPendingFreeze = false;
+                    if (_editDrag == EditDrag.MoveCard || _editDrag == EditDrag.ResizeCard) MaterializePageRects();
+                    else FreezeBlocks(_editDragCard, _editDragHit);
+                }
+            }
+            CardSpec card = _editDragCard;
+            if (card == null) { ResetEditDrag(); return; }
+            PointF v = ToVirtual(e.Location);
+            float dx = v.X - _editDragStartV.X, dy = v.Y - _editDragStartV.Y;
+            switch (_editDrag)
+            {
+                case EditDrag.MoveCard:
+                {
+                    card.X = Math.Clamp(_editDragCardRect.X + dx, 0f, MathF.Max(0f, _vw - (float)card.W));
+                    card.Y = Math.Clamp(_editDragCardRect.Y + dy, 0f, MathF.Max(0f, _vh - (float)card.H));
+                    break;
+                }
+                case EditDrag.ResizeCard:
+                {
+                    float nw = Math.Clamp(_editDragCardRect.Width + dx, 160f, MathF.Max(160f, _vw));
+                    float nh = Math.Clamp(_editDragCardRect.Height + dy, 100f, MathF.Max(100f, _vh));
+                    card.X = Math.Clamp(_editDragCardRect.X, 0f, MathF.Max(0f, _vw - nw));
+                    card.Y = Math.Clamp(_editDragCardRect.Y, 0f, MathF.Max(0f, _vh - nh));
+                    card.W = nw;
+                    card.H = nh;
+                    break;
+                }
+                case EditDrag.MoveBlock:
+                case EditDrag.ResizeBlock:
+                    ApplyBlockEditDrag(dx / _editContentVW, dy / _editContentVH);
+                    break;
+            }
+            Invalidate();
+            return;
+        }
+        if (EditMode)
+        {
+            Cursor = Cursors.Default;
+            if (!_editChip.IsEmpty && _editChip.Contains(e.Location)) { Cursor = Cursors.Hand; return; }
+            int ei = CardAt(e.Location);
+            if (ei >= 0)
+            {
+                CardHit ch = _cards[ei];
+                Cursor = ch.Rect.Contains(e.Location) ? Cursors.SizeAll : Cursors.Default;
+                for (int bi = ch.Blocks.Count - 1; bi >= 0; bi--)
+                {
+                    BlockHit bh = ch.Blocks[bi];
+                    if (!bh.Rect.Contains(e.Location)) continue;
+                    if (bh.Kind == "sensor" && bh.Linked) Cursor = Cursors.Hand;
+                    else if (BlockGripRect(bh.Rect, _scale).Contains(e.Location)) Cursor = Cursors.SizeNWSE;
+                    else Cursor = Cursors.SizeAll;
+                    break;
+                }
+                if (Cursor == Cursors.SizeAll && ch.ResizeRect.Contains(e.Location)) Cursor = Cursors.SizeNWSE;
+                if (ch.AddRect.Contains(e.Location) || ch.AddChartRect.Contains(e.Location)) Cursor = Cursors.Hand;
+            }
+            return;
+        }
         if (_dragPending && (e.Button & MouseButtons.Left) != 0)
         {
             if (!_dragging && (Math.Abs(e.X - _dragStart.X) > 4 || Math.Abs(e.Y - _dragStart.Y) > 4))
@@ -354,6 +496,7 @@ public sealed class DashboardView : Control
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
+        if (!Capture && _editDrag != EditDrag.None) FinishEditDrag(true);
         if (!Capture && _dragPending)
         {
             _dragPending = false;
@@ -369,6 +512,11 @@ public sealed class DashboardView : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_editDrag != EditDrag.None)
+        {
+            if (e.Button == MouseButtons.Left) FinishEditDrag(true);
+            return;
+        }
         if (e.Button != MouseButtons.Left || !_dragPending) return;
         bool wasDragging = _dragging;
         string pageId = _dragPageId;
@@ -399,6 +547,17 @@ public sealed class DashboardView : Control
         Focus();
         if (e.Button == MouseButtons.Left)
         {
+            if (!_editChip.IsEmpty && _editChip.Contains(e.Location))
+            {
+                EditMode = !EditMode;
+                ResetEditDrag();
+                _hover = -1;
+                _hoverEdit = false;
+                _selectedCard = "";
+                Cursor = Cursors.Default;
+                Invalidate();
+                return;
+            }
             foreach (var kv in _pageChips)
             {
                 if (kv.Value.Contains(e.Location))
@@ -413,6 +572,11 @@ public sealed class DashboardView : Control
             if (!_emptyButton.IsEmpty && _emptyButton.Contains(e.Location))
             {
                 OpenSettingsRequested?.Invoke();
+                return;
+            }
+            if (EditMode)
+            {
+                HandleEditMouseDown(e);
                 return;
             }
             int hi = CardAt(e.Location);
@@ -481,6 +645,357 @@ public sealed class DashboardView : Control
                 menu.Show(this, e.Location);
             }
         }
+    }
+
+    // ── Free layout edit mode ────────────────────────────────────────────────
+
+    private PointF ToVirtual(Point p) => new(
+        (p.X - _origin.X) / MathF.Max(_scale, 0.0001f),
+        (p.Y - _origin.Y) / MathF.Max(_scale, 0.0001f));
+
+    private List<CardSpec> PageCards()
+    {
+        int? pid = Pid();
+        string pageId = CurrentPageId(pid);
+        List<CardSpec> all = Layout.CardsOf(pid);
+        List<int> idxs = Layout.CardsForPage(pid, pageId);
+        var list = new List<CardSpec>(idxs.Count);
+        foreach (int i in idxs) if (i >= 0 && i < all.Count) list.Add(all[i]);
+        return list;
+    }
+
+    private void MaterializePageRects()
+    {
+        CardGrid.MaterializeRects(PageCards(), _vw, _vh, _topBarH, _pageBarH);
+    }
+
+    private static bool IsLinkedSensor(CardSpec card, SensorSpec s)
+    {
+        if (card == null || s == null || string.IsNullOrEmpty(s.ChartId)) return false;
+        foreach (ChartSpec c in card.Charts) if (c.Id == s.ChartId) return true;
+        return false;
+    }
+
+    private void FreezeBlocks(CardSpec card, CardHit ch)
+    {
+        if (card == null || ch == null) return;
+        bool anyChartAuto = false;
+        foreach (ChartSpec c in card.Charts) if (!c.HasBlock) { anyChartAuto = true; break; }
+        if (anyChartAuto)
+        {
+            foreach (ChartSpec c in card.Charts)
+            {
+                BlockHit b = ch.Blocks.FirstOrDefault(x => x.Kind == "chart" && x.Id == c.Id);
+                if (b != null) c.SetBlock(b.Fx, b.Fy, b.Fw, b.Fh);
+            }
+        }
+        bool anySensorAuto = false;
+        foreach (SensorSpec s in card.Sensors)
+        {
+            if (IsLinkedSensor(card, s)) continue;
+            if (!s.HasBlock) { anySensorAuto = true; break; }
+        }
+        if (anySensorAuto)
+        {
+            foreach (SensorSpec s in card.Sensors)
+            {
+                if (IsLinkedSensor(card, s)) continue;
+                BlockHit b = ch.Blocks.FirstOrDefault(x => x.Kind == "sensor" && x.Id == s.Id && !x.Linked);
+                if (b != null) s.SetBlock(b.Fx, b.Fy, b.Fw, b.Fh);
+            }
+        }
+        foreach (ChartSpec c in card.Charts) Model.ClampBlock(c);
+        foreach (SensorSpec s in card.Sensors) Model.ClampBlock(s);
+    }
+
+    private void HandleEditMouseDown(MouseEventArgs e)
+    {
+        int chi = CardAt(e.Location);
+        if (chi < 0) return;
+        CardHit ch = _cards[chi];
+        CardSpec card = ch.Card;
+        if (card == null) return;
+        if (ch.AddRect.Contains(e.Location))
+        {
+            AddSensorToCard(card, ch);
+            return;
+        }
+        if (ch.AddChartRect.Contains(e.Location))
+        {
+            AddChartToCard(card, ch);
+            return;
+        }
+        for (int bi = ch.Blocks.Count - 1; bi >= 0; bi--)
+        {
+            BlockHit bh = ch.Blocks[bi];
+            if (!bh.Rect.Contains(e.Location)) continue;
+            if (bh.Kind == "sensor" && bh.Linked)
+            {
+                SensorSpec ls = card.Sensors.FirstOrDefault(s => s.Id == bh.Id);
+                if (ls != null) OpenSensorOptions(card, ls, ch);
+                return;
+            }
+            if (bh.Kind == "chart")
+            {
+                ChartSpec cs = card.Charts.FirstOrDefault(c => c.Id == bh.Id);
+                if (cs == null) continue;
+                bool resize = BlockGripRect(bh.Rect, _scale).Contains(e.Location);
+                RectangleF start = cs.HasBlock
+                    ? new RectangleF((float)cs.BlockX, (float)cs.BlockY, (float)cs.BlockW, (float)cs.BlockH)
+                    : new RectangleF(bh.Fx, bh.Fy, bh.Fw, bh.Fh);
+                BeginBlockDrag(ch, card, "chart", cs.Id, start, resize, e.Location);
+                return;
+            }
+            if (bh.Kind == "sensor")
+            {
+                SensorSpec ss = card.Sensors.FirstOrDefault(s => s.Id == bh.Id);
+                if (ss == null) continue;
+                bool resize = BlockGripRect(bh.Rect, _scale).Contains(e.Location);
+                RectangleF start = ss.HasBlock
+                    ? new RectangleF((float)ss.BlockX, (float)ss.BlockY, (float)ss.BlockW, (float)ss.BlockH)
+                    : new RectangleF(bh.Fx, bh.Fy, bh.Fw, bh.Fh);
+                BeginBlockDrag(ch, card, "sensor", ss.Id, start, resize, e.Location);
+                return;
+            }
+        }
+        if (ch.ResizeRect.Contains(e.Location))
+        {
+            BeginCardDrag(ch, card, true, e.Location);
+            return;
+        }
+        if (ch.Rect.Contains(e.Location)) BeginCardDrag(ch, card, false, e.Location);
+    }
+
+    private void BeginCardDrag(CardHit ch, CardSpec card, bool resize, Point px)
+    {
+        _editDrag = resize ? EditDrag.ResizeCard : EditDrag.MoveCard;
+        _editDragMoved = false;
+        _editDragPendingFreeze = true;
+        _editDragStartPx = px;
+        _editDragStartV = ToVirtual(px);
+        _editDragCardId = card.Id;
+        _editDragCard = card;
+        _editDragChart = null;
+        _editDragSensor = null;
+        _editDragHit = ch;
+        _editDragCardRect = ch.VRect;
+        Capture = true;
+        Cursor = resize ? Cursors.SizeNWSE : Cursors.SizeAll;
+    }
+
+    private void BeginBlockDrag(CardHit ch, CardSpec card, string kind, string id, RectangleF startFrac, bool resize, Point px)
+    {
+        _editDrag = resize ? EditDrag.ResizeBlock : EditDrag.MoveBlock;
+        _editDragMoved = false;
+        _editDragPendingFreeze = true;
+        _editDragStartPx = px;
+        _editDragStartV = ToVirtual(px);
+        _editDragCardId = card.Id;
+        _editDragCard = card;
+        _editDragHit = ch;
+        _editDragBlockKind = kind;
+        _editDragBlockId = id;
+        _editDragBlockRect = startFrac;
+        _editDragChart = kind == "chart" ? card.Charts.FirstOrDefault(c => c.Id == id) : null;
+        _editDragSensor = kind == "sensor" ? card.Sensors.FirstOrDefault(s => s.Id == id) : null;
+        _editContentVW = MathF.Max(ch.ContentRect.Width / MathF.Max(_scale, 0.0001f), 1f);
+        _editContentVH = MathF.Max(ch.ContentRect.Height / MathF.Max(_scale, 0.0001f), 1f);
+        Capture = true;
+        Cursor = resize ? Cursors.SizeNWSE : Cursors.SizeAll;
+    }
+
+    private void ApplyBlockEditDrag(float fdx, float fdy)
+    {
+        double x = _editDragBlockRect.X, y = _editDragBlockRect.Y, w = _editDragBlockRect.Width, h = _editDragBlockRect.Height;
+        if (_editDrag == EditDrag.MoveBlock)
+        {
+            x = Math.Clamp(x + fdx, 0.0, Math.Max(0.0, 1.0 - w));
+            y = Math.Clamp(y + fdy, 0.0, Math.Max(0.0, 1.0 - h));
+        }
+        else
+        {
+            w = Math.Clamp(w + fdx, 0.06, Math.Max(0.06, 1.0 - x));
+            h = Math.Clamp(h + fdy, 0.06, Math.Max(0.06, 1.0 - y));
+        }
+        if (_editDragChart != null) _editDragChart.SetBlock(x, y, w, h);
+        else if (_editDragSensor != null) _editDragSensor.SetBlock(x, y, w, h);
+    }
+
+    private void ResetEditDrag()
+    {
+        bool hadCapture = Capture;
+        _editDrag = EditDrag.None;
+        _editDragMoved = false;
+        _editDragPendingFreeze = false;
+        _editDragCardId = "";
+        _editDragBlockKind = "";
+        _editDragBlockId = "";
+        _editDragCard = null;
+        _editDragChart = null;
+        _editDragSensor = null;
+        _editDragHit = null;
+        if (hadCapture) Capture = false;
+    }
+
+    private void FinishEditDrag(bool allowOpen)
+    {
+        if (_editDrag == EditDrag.None) return;
+        EditDrag kind = _editDrag;
+        bool moved = _editDragMoved;
+        CardSpec card = _editDragCard;
+        ChartSpec draggedChart = _editDragChart;
+        SensorSpec draggedSensor = _editDragSensor;
+        CardHit hit = _editDragHit;
+        string bkind = _editDragBlockKind;
+        ResetEditDrag();
+        Cursor = Cursors.Default;
+        if (moved)
+        {
+            LayoutEdited?.Invoke();
+        }
+        else if (allowOpen && kind == EditDrag.MoveBlock && card != null)
+        {
+            if (bkind == "chart" && draggedChart != null)
+            {
+                if (!draggedChart.HasBlock && hit != null)
+                {
+                    BlockHit cb = hit.Blocks.FirstOrDefault(x => x.Kind == "chart" && x.Id == draggedChart.Id);
+                    if (cb != null) { draggedChart.SetBlock(cb.Fx, cb.Fy, cb.Fw, cb.Fh); Model.ClampBlock(draggedChart); }
+                }
+                OpenChartOptions(card, draggedChart);
+            }
+            else if (bkind == "sensor" && draggedSensor != null) OpenSensorOptions(card, draggedSensor, hit);
+        }
+        Invalidate();
+    }
+
+    private const double NewBlockW = 0.48, NewBlockH = 0.14;
+
+    private static void CollectBlocks(CardSpec card, List<(double X, double Y, double W, double H)> blocks)
+    {
+        foreach (ChartSpec c in card.Charts)
+            if (c.HasBlock) blocks.Add((c.BlockX, c.BlockY, c.BlockW, c.BlockH));
+        foreach (SensorSpec s in card.Sensors)
+            if (!IsLinkedSensor(card, s) && s.HasBlock) blocks.Add((s.BlockX, s.BlockY, s.BlockW, s.BlockH));
+    }
+
+    /// <summary>First free spot for a new block, scanning from the top-left in 1 % steps.</summary>
+    private static bool FindFreeBlock(CardSpec card, double w, double h, out double fx, out double fy)
+    {
+        var blocks = new List<(double X, double Y, double W, double H)>();
+        CollectBlocks(card, blocks);
+        const double eps = 0.004;
+        int maxX = (int)Math.Round((1.0 - w) * 100.0), maxY = (int)Math.Round((1.0 - h) * 100.0);
+        for (int yi = 0; yi <= maxY; yi++)
+        {
+            double y = yi / 100.0;
+            for (int xi = 0; xi <= maxX; xi++)
+            {
+                double x = xi / 100.0;
+                bool hit = false;
+                foreach (var b in blocks)
+                {
+                    if (x < b.X + b.W + eps && x + w > b.X - eps && y < b.Y + b.H + eps && y + h > b.Y - eps) { hit = true; break; }
+                }
+                if (!hit) { fx = Math.Round(x, 2); fy = Math.Round(y, 2); return true; }
+            }
+        }
+        fx = fy = 0;
+        return false;
+    }
+
+    /// <summary>Grows the card when it is full: existing blocks keep their pixel size and the
+    /// new block gets a free strip at the bottom.</summary>
+    private void GrowCardForBlock(CardSpec card, CardHit ch, double hNew, out double fy)
+    {
+        fy = Math.Round(1.0 - hNew, 4);
+        var blocks = new List<(double X, double Y, double W, double H)>();
+        CollectBlocks(card, blocks);
+        double maxBottom = 0;
+        foreach (var b in blocks) maxBottom = Math.Max(maxBottom, b.Y + b.H);
+        double target = 1.0 - hNew - 0.002;
+        if (target <= 0.05) target = 1.0 - hNew;
+        double k = Math.Max(1.0, maxBottom > 0 ? maxBottom / target : 1.0);
+        if (k > 1.0001)
+        {
+            foreach (ChartSpec c in card.Charts) if (c.HasBlock) { c.BlockY /= k; c.BlockH /= k; }
+            foreach (SensorSpec s in card.Sensors) if (!IsLinkedSensor(card, s) && s.HasBlock) { s.BlockY /= k; s.BlockH /= k; }
+        }
+        // Do not grow over another card: stop 10 px above the nearest card below.
+        List<CardSpec> pageCards = PageCards();
+        List<CardRect> allRects = CardGrid.PlaceRects(pageCards, _vw, _vh, _topBarH, _pageBarH);
+        double limitH = _vh - ch.VRect.Y;
+        for (int i = 0; i < pageCards.Count; i++)
+        {
+            if (ReferenceEquals(pageCards[i], card)) continue;
+            CardRect o = allRects[i];
+            if (o.Y >= ch.VRect.Y + ch.VRect.Height - 1f && o.X < ch.VRect.X + ch.VRect.Width - 1f && o.X + o.W > ch.VRect.X + 1f)
+                limitH = Math.Min(limitH, o.Y - ch.VRect.Y - 10.0);
+        }
+        MaterializePageRects();
+        double contentVH = Math.Max(ch.ContentRect.Height / MathF.Max(_scale, 0.0001f), 1f);
+        double grownH = ch.VRect.Height + (k - 1.0) * contentVH;
+        double newH = Math.Max(ch.VRect.Height, Math.Min(grownH, Math.Max(100.0, limitH)));
+        card.SetRect(ch.VRect.X, ch.VRect.Y, ch.VRect.Width, newH);
+    }
+
+    private void AddSensorToCard(CardSpec card, CardHit ch)
+    {
+        if (card == null) return;
+        FreezeBlocks(card, ch);
+        double sx, sy;
+        if (!FindFreeBlock(card, NewBlockW, NewBlockH, out sx, out sy))
+        {
+            GrowCardForBlock(card, ch, NewBlockH, out sy);
+            sx = 0.02;
+        }
+        SensorSpec s = SensorSpec.NewAdded();
+        s.Label = Loc.T("Sensor");
+        s.SetBlock(sx, sy, NewBlockW, NewBlockH);
+        Model.ClampBlock(s);
+        card.Sensors.Add(s);
+        LayoutEdited?.Invoke();
+        SensorOptionsRequested?.Invoke(card, s, null);
+        Invalidate();
+    }
+
+    private const double NewChartW = 0.48, NewChartH = 0.34;
+
+    private void AddChartToCard(CardSpec card, CardHit ch)
+    {
+        if (card == null) return;
+        FreezeBlocks(card, ch);
+        double sx, sy;
+        if (!FindFreeBlock(card, NewChartW, NewChartH, out sx, out sy))
+        {
+            GrowCardForBlock(card, ch, NewChartH, out sy);
+            sx = 0.02;
+        }
+        ChartSpec c = ChartSpec.NewAdded();
+        c.Title = Loc.T("Chart");
+        c.SetBlock(sx, sy, NewChartW, NewChartH);
+        Model.ClampBlock(c);
+        card.Charts.Add(c);
+        LayoutEdited?.Invoke();
+        ChartOptionsRequested?.Invoke(card, c);
+        Invalidate();
+    }
+
+    private void OpenSensorOptions(CardSpec card, SensorSpec sensor, CardHit hit)
+    {
+        if (card == null || sensor == null) return;
+        if (!sensor.HasBlock && hit != null)
+        {
+            BlockHit b = hit.Blocks.FirstOrDefault(x => x.Kind == "sensor" && x.Id == sensor.Id && !x.Linked);
+            if (b != null) { sensor.SetBlock(b.Fx, b.Fy, b.Fw, b.Fh); Model.ClampBlock(sensor); }
+        }
+        SensorOptionsRequested?.Invoke(card, sensor, null);
+    }
+
+    private void OpenChartOptions(CardSpec card, ChartSpec chart)
+    {
+        if (card == null || chart == null) return;
+        ChartOptionsRequested?.Invoke(card, chart);
     }
 }
 
@@ -1087,13 +1602,22 @@ public sealed class CardPreviewControl : Control
         CardSpec card = Layout.CardsOf(pid).FirstOrDefault(c => c.Id == CardId);
         if (card == null) return;
         float lw = Math.Max(Layout.Width, 640), lh = Math.Max(Layout.Height, 400);
-        // Size the preview card from its grid cell: 12 columns, row height from layout width.
+        // Size the preview card from its free rect when it has one, else from its legacy grid cell.
         float padVirtual = 16f;
-        float colW = (lw - 24f - 10f * 11) / 12f;
-        float rowH = (lw - 24f) / 12f * 0.5625f;
-        int cs = Math.Clamp(card.ColSpan, 1, 12), rs = Math.Clamp(card.RowSpan, 1, 24);
-        float w = cs * colW + (cs - 1) * 10f;
-        float h = rs * rowH + (rs - 1) * 10f;
+        float w, h;
+        if (card.HasRect)
+        {
+            w = MathF.Max((float)card.W, 160f);
+            h = MathF.Max((float)card.H, 100f);
+        }
+        else
+        {
+            float colW = (lw - 24f - 10f * 11) / 12f;
+            float rowH = (lw - 24f) / 12f * 0.5625f;
+            int cs = Math.Max(1, card.ColSpan), rs = Math.Max(1, card.RowSpan);
+            w = cs * colW + (cs - 1) * 10f;
+            h = rs * rowH + (rs - 1) * 10f;
+        }
         float vw = w + padVirtual * 2f, vh = h + padVirtual * 2f;
         float s = MathF.Min(Width / vw, Height / vh) * 0.94f;
         var origin = new PointF((Width - vw * s) / 2f, (Height - vh * s) / 2f);

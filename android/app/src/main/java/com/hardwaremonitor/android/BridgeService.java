@@ -76,6 +76,7 @@ final class BridgeService {
     private String pendingHost = null;
     private boolean refreshRequested = false;
     private boolean discoverRequested = false;
+    private String pendingSaveJson = null;
     private String deviceJson = "";
 
     // Worker-thread state
@@ -85,6 +86,7 @@ final class BridgeService {
     private boolean bootstrapped = false;
     private String deviceReported = "";
     private String lastPushId = "";
+    private String lastLayoutRaw = "";
     private Snapshot lastGood = null;
     private boolean noHostNotified = false;
     private String wallpaperVer = null;
@@ -160,6 +162,15 @@ final class BridgeService {
         }
     }
 
+    /** Saves an edited layout to the bridge (POST /api/v1/layout/state) on the worker thread. */
+    void saveLayout(String json) {
+        if (json == null || json.isEmpty()) return;
+        synchronized (lock) {
+            pendingSaveJson = json;
+            lock.notifyAll();
+        }
+    }
+
     void setDeviceInfo(String json, String text) {
         synchronized (lock) {
             deviceJson = json == null ? "" : json;
@@ -213,6 +224,33 @@ final class BridgeService {
                 if (discoverRequested) {
                     discoverRequested = false;
                     manualDiscover = true;
+                }
+            }
+
+            String saveJson;
+            synchronized (lock) {
+                saveJson = pendingSaveJson;
+                pendingSaveJson = null;
+            }
+            if (saveJson != null) {
+                if (host.isEmpty()) {
+                    note = Loc.t("Bridge not connected. Layout not saved.");
+                    postLink();
+                } else {
+                    try {
+                        postJson(host, "/api/v1/layout/state", saveJson);
+                        writeCache(saveJson);
+                        lastLayoutRaw = normLayout(saveJson);
+                        knownRev = -1;
+                        bootstrapped = true;
+                        note = Loc.t("Layout saved.");
+                        now = SystemClock.elapsedRealtime();
+                        nextState = now;
+                        postLink();
+                    } catch (Exception e) {
+                        note = Loc.t("Save failed: ") + shortErr(e);
+                        postLink();
+                    }
                 }
             }
 
@@ -503,7 +541,7 @@ final class BridgeService {
         if (wait <= 0) return;
         wait = Math.min(wait, 1000);
         synchronized (lock) {
-            if (pendingHost == null && !refreshRequested && !discoverRequested) {
+            if (pendingHost == null && !refreshRequested && !discoverRequested && pendingSaveJson == null) {
                 try { lock.wait(wait); } catch (InterruptedException ignored) { }
             }
         }
@@ -528,6 +566,7 @@ final class BridgeService {
         knownRev = -1;
         bootstrapped = false;
         lastPushId = "";
+        lastLayoutRaw = "";
         deviceReported = "";
         lastGood = null;
         noHostNotified = false;
@@ -560,18 +599,24 @@ final class BridgeService {
                 lastRev = rev;
             }
             String raw = lo.toString();
-            Layout l = Layout.parse(raw);
-            if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
-            bootstrapped = true;
-            writeCache(raw);
-            final Layout fl = l;
-            final long fr = rev;
-            ui.post(new Runnable() {
-                @Override public void run() {
-                    cb.onLayout(fl, fr, false, "Layout updated from PC.");
-                    cb.onLinkChanged();
-                }
-            });
+            if (raw.equals(lastLayoutRaw)) {
+                // The tablet's own save coming back from the bridge. The view already has it.
+                bootstrapped = true;
+            } else {
+                lastLayoutRaw = raw;
+                Layout l = Layout.parse(raw);
+                if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
+                bootstrapped = true;
+                writeCache(raw);
+                final Layout fl = l;
+                final long fr = rev;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        cb.onLayout(fl, fr, false, "Layout updated from PC.");
+                        cb.onLinkChanged();
+                    }
+                });
+            }
         } else if (!bootstrapped && rev >= 0) {
             bootstrapped = true;
             String cached = readCache();
@@ -667,14 +712,18 @@ final class BridgeService {
         if (id.isEmpty() || id.equals(lastPushId)) return;
         JSONObject lo = push.optJSONObject("layout");
         if (lo == null) return;
+        // The pushed layout replaces the tablet layout. Drop an older queued save so it cannot undo the push.
+        synchronized (lock) { pendingSaveJson = null; }
         postJson(host, "/api/v1/layout/ack", "{\"id\":" + JSONObject.quote(id) + "}");
         lastPushId = id;
         String raw = lo.toString();
-        Layout l = Layout.parse(raw);
-        if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
         bootstrapped = true;
         knownRev = -1;
         lastRev = -1;
+        if (raw.equals(lastLayoutRaw)) return;
+        lastLayoutRaw = raw;
+        Layout l = Layout.parse(raw);
+        if (l.refreshMs >= 250) setRefreshMs(l.refreshMs);
         writeCache(raw);
         final Layout fl = l;
         ui.post(new Runnable() {
@@ -683,6 +732,11 @@ final class BridgeService {
                 cb.onLinkChanged();
             }
         });
+    }
+
+    private static String normLayout(String json) {
+        if (json == null || json.isEmpty()) return "";
+        try { return new JSONObject(json).toString(); } catch (Exception e) { return json; }
     }
 
     private Snapshot parseSensors(String text, String host, int latency) throws Exception {

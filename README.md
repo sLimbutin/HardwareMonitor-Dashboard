@@ -29,10 +29,11 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 
 ### Dashboard and editor
 
-- **Grid dashboard** – cards sit on a 12-column grid, fill free space above them, and can be reordered by dragging the `≡ Drag` handle.
-- **Card types** – stat cards, charts, gauges, bars, sparklines, linked sensor rows, min/max values, alert thresholds and color-by-value rules.
+- **Free dashboard canvas** – cards sit at free pixel positions on the dashboard canvas, with no column limit. Legacy grid layouts still open and keep their places. In **Edit layout** mode, drag cards to move them and pull the corner grip to resize them. Drag each chart and sensor block inside its card, or resize it from its corner grip. Click a chart or sensor block to open its options. Click **+ Sensor** or **+ Chart** on a card to add a sensor or chart. To remove a chart, click the chart block and click **Delete** in its options popup. Layout changes save automatically. Edit layout also works when Kiosk mode is on.
+- **Card types** – stat cards, charts, gauges, bars, quick stats, clocks, distribution, ranking, multi-line, stacked area and vertical bar charts, sparklines, linked sensor rows, min/max values, alert thresholds and color-by-value rules. Quick stats shows the average, minimum and maximum of the chart history. Clock shows the time and date with no sensor. Distribution shows a histogram of the chart history values. Ranking shows the top processes as ranked bars with a bar for each process. Multi-line and stacked area charts use a compare sensor as the second series. Vertical bar shows the live value as one bar that fills from the bottom to the top. Charts can show threshold zones: amber shading above the warning zone and red shading above the critical zone.
+- **Card presets** – in Settings → Cards → Add cards, add ready-made cards: CPU overview, CPU core usage, Thermals, Fans, Storage & network, Gaming, Process leaderboard and Clock. Presets pick matching sensors from the live sensor list. CPU core usage adds one bar for each core usage sensor.
 - **Top processes in usage graphs** – CPU Usage, RAM Usage, GPU Usage and GPU Memory charts can show the top 5 processes for that resource, grouped by process name. The GPU lists use the same adapter as the GPU chart. Choose Auto, Off, CPU, Memory (RAM), GPU or Memory (VRAM) in the Card Editor, and set the list font size from 50% to 200%. VRAM values are per-process dedicated GPU memory on Windows; the Linux companion leaves the VRAM list empty.
-- **Card editor** – edit title, page, grid size, sensor columns, chart layout, sensors, converters, decimals, colors, thresholds and more, with a live card preview. The sensor selector is searchable and shows the full sensor name, unit and hardware group.
+- **Card editor** – edit title, page, position and size (pixels or automatic), sensor columns, chart layout, sensors, converters, decimals, colors, thresholds, block positions and more, with a live card preview. The sensor selector is searchable and shows the full sensor name, unit and hardware group.
 - **Pages and game profiles** – create dashboard pages and per-game profiles. A profile uses the game executable, picked from running apps or with a file browser. Page rotation is optional. RTSS is used only to check whether a game profile is running full screen.
 - **Theme presets** – pick a theme from a dropdown with color swatches and a live mini dashboard preview. Themes control background, cards, accent, text, muted text and borders.
 - **Card and background styles** – card styles: solid, glass, liquid, HUD, material, outline. Background styles: solid, gradient, glow, aurora, tonal, wallpaper image. Card transparency is adjustable.
@@ -65,12 +66,13 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 
 ### Android tablet app
 
-- **Fullscreen dashboard** – landscape dashboard with pages, cards, live values, line charts, gauges, bars, sparklines, min/max, weather, clock, battery indicator and game pill. It follows the PC layout and look: theme colors, card style, transparency, background style, bundled fonts, text size, widget styles, wallpaper and per-profile settings.
+- **Fullscreen dashboard** – landscape dashboard with pages, cards, live values, line charts, gauges, bars, quick stats, clocks, distributions, process rankings, sparklines, min/max, weather, clock, battery indicator and game pill. It follows the PC layout and look: theme colors, card style, transparency, background style, bundled fonts, text size, widget styles, wallpaper and per-profile settings.
 - **Connection status pill** – the pill at the top center of the screen shows Searching…, Connecting…, Connected · N sensors or No bridge. Tap it to open **Bridge connection**: PC bridge address (IP:port), optional **Access key** field, **Save & Connect**, **Find bridge**, **Refresh**, **Close**, live status, device info and update buttons.
 - **First-launch tutorial** – on the first start, an overlay dims the dashboard, highlights the connection pill and shows a short card that points to it. **Set IP address** opens the connection popup; **Later** closes the tutorial. The tutorial is shown once.
 - **Automatic bridge detection** – on first start, and again when the saved bridge stops answering, the app sends a UDP discovery probe (`HWMON_BRIDGE_DISCOVER` on port 48765) and connects to the bridge that answers. The address is saved in the app's `config.json`.
 - **Live sensor stream with polling fallback** – the tablet reads sensor snapshots from `GET /api/v1/sensors/stream?interval=<refreshMs>` at the layout's refresh interval (250–60000 ms; 250 ms gives 4 updates per second). When the layout changes the interval, the app reconnects the stream. If the stream is not available or stops, the app polls `GET /api/v1/sensors` at the same interval and retries the stream later.
 - **Layout sync** – the tablet polls editor state and pending layouts, applies a pushed layout and sends an acknowledgment. If the bridge has no tablet layout yet, the app uploads its cached layout.
+- **Tablet layout editing** – tap **Edit layout** on the dashboard to drag and resize cards, drag and resize chart and sensor blocks, tap a block for all sensor or chart options, tap **+ Sensor** or **+ Chart** on a card to add a sensor or chart, and tap **Delete** in chart options to remove a chart. Changes save to the bridge. Turn on **Lock tablet editing** in the desktop companion Settings (Kiosk & tablet) to hide **Edit layout** on the tablet and show a small **Locked from PC** note there. The same section shows the lock state reported by the tablet.
 - **Device detection and 1:1 match** – the app reports manufacturer, model, device name, Android version, SDK, screen pixels and dpi to the bridge (`/api/v1/device`). The companion sets its layout canvas to the tablet resolution, shows the tablet in Settings → Connection, and scales its window to the tablet shape. The window stays resizable.
 - **Tablet settings** – battery indicator, screensaver with a large clock and pixel shift when the bridge is offline, active/screensaver/night-schedule brightness, alert beep on sensor thresholds, and start on tablet boot.
 - **Wallpaper sharing** – a chosen wallpaper image is served from the bridge (`/api/v1/wallpaper`) and downloaded by the tablet, so both show the same background picture.
@@ -90,8 +92,8 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ### Linux companion
 
 - **Headless service** – a .NET 8 console app for Linux x64 with the same HTTP bridge and UDP discovery as the Windows app.
-- **Browser dashboard** – open `http://127.0.0.1:8765/` for live cards, charts, gauges and top processes. It fills free grid space and lets you drag cards by the `≡ Drag` handle to reorder them. The **Edit** button at the bottom center of each card opens that card in the layout JSON. A sensor list shows every sensor ID with a copy button. Live values come from the SSE stream, with polling fallback when the stream is not available.
-- **Layout sync** – layouts and card order saved in the browser editor are sent to the Android tablet through the bridge.
+- **Browser dashboard** – open `http://127.0.0.1:8765/` for live cards, charts, gauges, quick stats, clocks, distributions, process rankings and top processes. Cards keep their free positions from the layout, and legacy layouts fill the grid. Click **Edit layout** to drag and resize cards and blocks, click a sensor or chart block for all its options, click **+ Sensor** or **+ Chart** on a card to add a sensor or chart, click **Delete** in chart options to remove a chart, and click **Done** to finish. The **Layout** tab has card presets: CPU overview, CPU core usage, Thermals, Fans, Storage & network, Gaming, Process leaderboard and Clock. Edits save automatically to the bridge. In normal mode, the **Edit** button at the bottom center of each card opens that card in the layout JSON. A sensor list shows every sensor ID with a copy button. Live values come from the SSE stream, with polling fallback when the stream is not available.
+- **Layout sync** – layouts, card positions and block edits saved in the browser editor are sent to the Android tablet through the bridge.
 - **Start at login** – run `./HardwareMonitorCompanion --install-service` to install and enable a systemd user service that starts the companion at login. `--uninstall-service` stops, disables and removes it.
 - **Automatic updates** – enabled by default when the companion is a writable file named `HardwareMonitorCompanion` (for example, an extracted tarball or a copy in `/opt/hardwaremonitor`). Development builds and read-only copies are not changed automatically. Set `HWM_NO_AUTO_UPDATE=1` or use `--no-auto-update` to disable updates. Use `--check-update` to check manually.
 
@@ -114,14 +116,15 @@ The PC app reads the hardware sensors, draws the dashboard, and serves the data 
 ## Download and install
 
 All files are on the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
-Release v1.10.1 includes:
+Release v2.0.0-beta includes:
 
 | File | Platform |
 | --- | --- |
-| `HardwareMonitorCompanion-Setup.exe` | Windows 10/11 installer |
-| `HardwareMonitorCompanion-1.10.1-win64.zip` | Windows portable build |
-| `HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz` | Linux x64 build |
-| `HardwareMonitorAndroid-1.10.1.apk` | Android tablet app |
+| `HardwareMonitorCompanion-2.0.0-beta-win64.zip` | Windows portable build |
+| `HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz` | Linux x64 build |
+| `HardwareMonitorAndroid-2.0.0-beta.apk` | Android tablet app |
+
+The Windows installer (`HardwareMonitorCompanion-Setup.exe`) is on the stable v1.10.1 release.
 
 ### Windows
 
@@ -154,11 +157,11 @@ There is also a portable zip. Extract it and run `HardwareMonitorCompanion.exe` 
 
 ### Linux (x64)
 
-1. Download `HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
+1. Download `HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases).
 2. Extract it and start the companion:
 
    ```bash
-   tar -xzf HardwareMonitorCompanion-1.10.1-linux-x64.tar.gz
+   tar -xzf HardwareMonitorCompanion-2.0.0-beta-linux-x64.tar.gz
    ./HardwareMonitorCompanion
    ```
 
@@ -185,7 +188,7 @@ Useful commands:
 
 ### Android tablet
 
-Download `HardwareMonitorAndroid-1.10.1.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
+Download `HardwareMonitorAndroid-2.0.0-beta.apk` from the [releases page](https://github.com/sLimbutin/HardwareMonitor-Dashboard/releases) and install it on the tablet.
 
 - Android 7.0 (API 24) or newer; target SDK 34.
 - One universal APK (no native code).
@@ -351,6 +354,9 @@ GitHub Actions builds the Windows installer, the Linux companion and the Android
 
 Current release: **v1.10.1** for Windows, Linux and Android.
 
+Beta release: **v2.0.0-beta** on the `beta` branch.
+
+- **v2.0.0-beta** – Beta release on the `beta` branch. Adds Quick stats, Clock, Distribution, Ranking, Multi-line, Stacked area and Vertical bar chart display types, chart threshold zones, a compare sensor for Multi-line and Stacked area charts, and card presets in Settings. Vertical bar shows the live value as one bar that fills from the bottom to the top. Card splitting is removed.
 - **v1.10.1** – The Refresh interval setting now sets the live sensor update speed: the Windows editor and the Android app open the live stream with interval=MS (250-60000 ms, default 250 ms) and reconnect when the interval changes. The bridge stream sends the newest snapshot at each client interval, clamps values outside 250-60000 ms, and new layouts start at 250 ms. The README describes the stream interval and the change.
 - **v1.10.0** – Live sensor stream: the bridge now pushes sensor snapshots about 4 times a second (every 250 ms) through a new stream endpoint, and the Windows editor, Android app and Linux dashboard use it with automatic polling fallback. Heavy readers (top processes, drive and S.M.A.R.T. scans, DIMM PMIC, AMD RAID) moved to a 1 s slow loop. The refresh interval now accepts 250-60000 ms, and the README describes the stream and the new range.
 - **v1.9.2** – Fixed the VRAM process list on Windows so it shows real per-process GPU memory instead of inflated values.

@@ -24,7 +24,7 @@ public sealed class SettingsView : UserControl
     private int _lastTab = -1;
 
     // Connection tab references
-    private Label _lblBridge1, _lblBridge2, _lblBridge3, _lblDevice;
+    private Label _lblBridge1, _lblBridge2, _lblBridge3, _lblDevice, _lblTabletLock;
     private InputBox _tbIp;
     private Label _lblFind, _lblTest;
     private InputBox _tbHiddenSearch;
@@ -455,7 +455,7 @@ public sealed class SettingsView : UserControl
             _profilesTailY = 0;
             _profilesTailBuilt = false;
             _lblSelectedProfileTitle = null;
-            _lblBridge1 = _lblBridge2 = _lblBridge3 = _lblDevice = null;
+            _lblBridge1 = _lblBridge2 = _lblBridge3 = _lblDevice = _lblTabletLock = null;
             _lblAutoStart = _lblAccessKey = null;
             _chkAutoStart = null;
             _tbAccessKey = null;
@@ -796,7 +796,10 @@ public sealed class SettingsView : UserControl
         // 7. Kiosk & tablet
         {
             Sec s = NewSection("Kiosk & tablet", null, y);
-            AddCheckRow(s, "Kiosk mode", "Locks the tablet dashboard: hides editor hints and disables card dragging. Touch and hold the clock to open Settings on the tablet.", _app.Layout.KioskMode, v => { _app.Layout.KioskMode = v; _app.MarkEdited(); });
+            AddCheckRow(s, "Kiosk mode", "Hides editor hints and disables normal dashboard taps. Tap Edit layout to move cards and blocks. Touch and hold the clock to open Settings on the tablet.", _app.Layout.KioskMode, v => { _app.Layout.KioskMode = v; _app.MarkEdited(); });
+            AddCheckRow(s, "Lock tablet editing", "Hides Edit layout on the Android tablet and shows a small Locked from PC note there. You can still edit on this PC.", _app.Layout.TabletEditLocked, v => { _app.Layout.TabletEditLocked = v; _app.MarkEdited(); });
+            _lblTabletLock = MkLabel("", p.Muted, 11.5f, false, s.Width - 8);
+            s.Stack.Controls.Add(_lblTabletLock);
             AddCheckRow(s, "Start on tablet boot", "Starts the dashboard when the tablet starts. Open the app once after boot if Android blocks auto-start.", _app.Layout.StartOnBoot, v => { _app.Layout.StartOnBoot = v; _app.MarkEdited(); });
             FinishSection(s, ref y);
         }
@@ -1067,6 +1070,34 @@ public sealed class SettingsView : UserControl
         {
             _lblDevice.Text = Loc.T("No tablet connected yet. Open the Android app and set this PC's address in its status pill.");
             _lblDevice.ForeColor = p.Muted;
+        }
+        RefreshTabletLockLabel();
+    }
+
+    public void RefreshTabletLockLabel()
+    {
+        if (_lblTabletLock == null || _lblTabletLock.IsDisposed) return;
+        Pal p = P;
+        DeviceInfo d = _app.Device;
+        if (d == null)
+        {
+            _lblTabletLock.Text = Loc.T("Tablet lock state: no tablet connected");
+            _lblTabletLock.ForeColor = p.Muted;
+        }
+        else if (!d.HasEditLock)
+        {
+            _lblTabletLock.Text = Loc.T("Tablet lock state: not reported (update the tablet app)");
+            _lblTabletLock.ForeColor = p.Muted;
+        }
+        else if (d.EditLocked)
+        {
+            _lblTabletLock.Text = "● " + Loc.T("Tablet lock state: editing locked from PC");
+            _lblTabletLock.ForeColor = p.Success;
+        }
+        else
+        {
+            _lblTabletLock.Text = "○ " + Loc.T("Tablet lock state: editing unlocked");
+            _lblTabletLock.ForeColor = p.Muted;
         }
     }
 
@@ -1599,7 +1630,7 @@ public sealed class SettingsView : UserControl
 
     private Sec BuildCardsListSection(ref int y, int? pid, string pageId)
     {
-        Sec s = NewSection("Cards on this page", "Use the arrows to change the order in which cards fill the 12-column grid. Edit opens the full card editor.", y);
+        Sec s = NewSection("Cards on this page", "Use the arrows to change the order of legacy cards. Edit opens the full card editor. Drag and resize cards directly on the dashboard in Edit layout mode.", y);
         Pal p = s.P;
         List<int> idxs = _app.Layout.CardsForPage(pid, pageId);
         if (idxs.Count == 0) AddPara(s, "No cards on this page yet. Add a card above, or select another page.", p.Muted, 12f);
@@ -1608,7 +1639,8 @@ public sealed class SettingsView : UserControl
             int ci = idxs[pos];
             CardSpec card = _app.Layout.CardsOf(pid)[ci];
             string rowTitle = $"{ci + 1}. {(string.IsNullOrEmpty(card.Title) ? Loc.T("Card") : DashCanvas.CleanText(card.Title))}";
-            string rowDims = $"{card.ColSpan}/12 × {card.RowSpan / 2.0:0.#} {Loc.T("rows")}  ·  {card.Charts.Count} {Loc.T("charts")}  ·  {card.Sensors.Count} {Loc.T("sensors")}";
+            string where = card.HasRect ? $"x {card.X:0}, y {card.Y:0} · {card.W:0}×{card.H:0} px" : Loc.T("auto grid");
+            string rowDims = $"{where}  ·  {card.Charts.Count} {Loc.T("charts")}  ·  {card.Sensors.Count} {Loc.T("sensors")}";
             var row = new Panel { Width = s.Width, Height = 48, BackColor = p.Card, Margin = new Padding(0, 2, 0, 2) };
             var l1 = new Label { Text = rowTitle, AutoSize = false, Width = s.Width - 314, Height = 22, Location = new Point(0, 3), ForeColor = p.Text, BackColor = p.Card, Font = F(12.5f, true), AutoEllipsis = true };
             var l2 = new Label { Text = rowDims, AutoSize = false, Width = s.Width - 314, Height = 20, Location = new Point(0, 24), ForeColor = p.Muted, BackColor = p.Card, Font = F(11.5f) };
@@ -1790,7 +1822,7 @@ public sealed class SettingsView : UserControl
         }
         // Add cards
         {
-            Sec s = NewSection("Add cards", "New cards are added to the selected page. Open the card editor to choose sensors, charts, layout and colors.", y);
+            Sec s = NewSection("Add cards", "New cards are added to the selected page. Open the card editor to choose sensors, charts, layout and colors. Presets build a card automatically from the available sensors.", y);
             AddFlow(s, MkBtn("+ Add Card", () =>
             {
                 int? pidNow = Pid;
@@ -1807,16 +1839,227 @@ public sealed class SettingsView : UserControl
                     _app.CardsPageId = pgid;
                 }
                 CardSpec card = CardSpec.NewAdded(pgid);
+                double cw = Math.Min(760, Math.Max(160, _app.Layout.Width * 0.45));
+                double chh = Math.Min(420, Math.Max(100, _app.Layout.Height * 0.4));
+                double cx = Math.Clamp(Math.Round(_app.Layout.Width * 0.05), 0, Math.Max(0, _app.Layout.Width - cw));
+                double cy = Math.Clamp(_app.Layout.TopBarHeight + 24.0, 0, Math.Max(0, _app.Layout.Height - chh));
+                card.SetRect(cx, cy, cw, chh);
                 _app.Layout.CardsOf(pidNow).Add(card);
                 _app.MarkEdited();
                 _app.OpenCardEditor(card.Id, true);
-            }, "primary"));
+            }, "primary"),
+            MkBtn("CPU overview", () => AddPresetCard("cpu_overview"), "secondary"),
+            MkBtn("CPU core usage", () => AddPresetCard("cpu_cores"), "secondary"),
+            MkBtn("Thermals", () => AddPresetCard("thermals"), "secondary"),
+            MkBtn("Fans", () => AddPresetCard("fans"), "secondary"),
+            MkBtn("Storage & network", () => AddPresetCard("storage_network"), "secondary"),
+            MkBtn("Gaming", () => AddPresetCard("gaming"), "secondary"),
+            MkBtn("Process leaderboard", () => AddPresetCard("processes"), "secondary"),
+            MkBtn("Clock", () => AddPresetCard("clock"), "secondary"));
             FinishSection(s, ref y);
         }
         // Cards list
         _cardsListY = y;
         _cardsListSec = BuildCardsListSection(ref y, pid, pageId);
         _cardsListBuilt = true;
+    }
+
+    // ── Card presets ─────────────────────────────────────────────────────────
+
+    private void AddPresetCard(string kind)
+    {
+        if (kind != "clock" && _app.Bridge == null)
+        {
+            _app.Toast(Loc.T("Sensors are not available yet."));
+            return;
+        }
+        var catalog = (_app.Bridge?.SensorCatalogCopy() ?? new List<SensorEntry>())
+            .GroupBy(x => x.Id).Select(g => g.First())
+            .Where(x => !string.IsNullOrEmpty(x.Id)).ToList();
+        var charts = new List<ChartSpec>();
+        string[] palette = { "#38bdf8", "#fb7185", "#f59e0b", "#34d399", "#a78bfa", "#22d3ee" };
+        string title = kind switch
+        {
+            "cpu_overview" => "CPU overview",
+            "cpu_cores" => "CPU core usage",
+            "thermals" => "Thermals",
+            "fans" => "Fans",
+            "storage_network" => "Storage & network",
+            "gaming" => "Gaming",
+            "processes" => "Process leaderboard",
+            _ => "Clock",
+        };
+        static bool Has(SensorEntry s, string word) => ((s.Name ?? "") + " " + (s.Group ?? "")).ToLowerInvariant().Contains(word);
+        static bool IsTemp(SensorEntry s) => (s.Unit ?? "").Contains("°C") || (s.Unit ?? "").Contains("°F") || Has(s, "temp");
+        static bool IsPower(SensorEntry s) => (s.Unit ?? "").Trim().Equals("W", StringComparison.OrdinalIgnoreCase) || Has(s, "power");
+        void Add(SensorEntry s, string chartTitle, string displayType, int colorIndex)
+        {
+            if (s == null) return;
+            var c = ChartSpec.NewAdded();
+            c.Title = chartTitle;
+            c.SensorId = s.Id;
+            c.DisplayType = displayType;
+            c.Color = palette[colorIndex % palette.Length];
+            c.Decimals = displayType == "stats" || displayType == "bar" ? 1 : 1;
+            charts.Add(c);
+        }
+        int count = 0;
+        switch (kind)
+        {
+            case "cpu_overview":
+            {
+                var usage = catalog.FirstOrDefault(s => (s.Unit ?? "").Contains("%") && Has(s, "cpu") && (Has(s, "total") || Has(s, "usage") || Has(s, "package") || Has(s, "load")) && !Has(s, "core") && !Has(s, "thread"))
+                    ?? catalog.FirstOrDefault(s => (s.Unit ?? "").Contains("%") && Has(s, "cpu"));
+                var temp = catalog.FirstOrDefault(s => IsTemp(s) && (Has(s, "cpu") || Has(s, "package")));
+                var power = catalog.FirstOrDefault(s => IsPower(s) && (Has(s, "cpu") || Has(s, "package")));
+                Add(usage, Loc.T("CPU Usage"), "stats", 0);
+                Add(temp, Loc.T("CPU Temperature"), "gauge", 1);
+                Add(power, Loc.T("CPU Power"), "gauge", 2);
+                break;
+            }
+            case "cpu_cores":
+            {
+                var cores = catalog.Where(s => (s.Unit ?? "").Contains("%") && Has(s, "core") && (Has(s, "usage") || Has(s, "load") || Has(s, "thread")))
+                    .GroupBy(s => s.Id).Select(g => g.First())
+                    .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var s in cores)
+                {
+                    string nm = (s.Name ?? "").Trim();
+                    if (nm.EndsWith(" usage", StringComparison.OrdinalIgnoreCase)) nm = nm[..^6].TrimEnd();
+                    Add(s, nm.Length > 0 ? nm : Loc.T("Core"), "bar", count);
+                    count++;
+                }
+                break;
+            }
+            case "thermals":
+            {
+                foreach (var s in catalog.Where(IsTemp).GroupBy(s => s.Id).Select(g => g.First())
+                    .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Take(8))
+                {
+                    Add(s, (s.Name ?? "").Trim(), "gauge", count);
+                    count++;
+                }
+                break;
+            }
+            case "fans":
+            {
+                foreach (var s in catalog.Where(s => (s.Unit ?? "").IndexOf("RPM", StringComparison.OrdinalIgnoreCase) >= 0 || Has(s, "fan"))
+                    .GroupBy(s => s.Id).Select(g => g.First())
+                    .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Take(8))
+                {
+                    Add(s, (s.Name ?? "").Trim(), "bar", count);
+                    count++;
+                }
+                break;
+            }
+            case "storage_network":
+            {
+                var drives = catalog.Where(s => (s.Unit ?? "").Contains("%") && (Has(s, "drive") || Has(s, "disk") || Has(s, "ssd") || Has(s, "nvme") || Has(s, "volume") || Has(s, "storage")))
+                    .GroupBy(s => s.Id).Select(g => g.First()).Take(2);
+                foreach (var s in drives) { Add(s, (s.Name ?? "").Trim(), "bar", 4 + count); count++; }
+                var net = catalog.Where(s => Has(s, "network") && (Has(s, "download") || Has(s, "receive") || Has(s, "upload") || Has(s, "send")))
+                    .GroupBy(s => s.Id).Select(g => g.First()).Take(2);
+                foreach (var s in net) { Add(s, (s.Name ?? "").Trim(), "chart", 3 + count); count++; }
+                break;
+            }
+            case "gaming":
+            {
+                var gpuUsage = catalog.FirstOrDefault(s => (s.Unit ?? "").Contains("%") && Has(s, "gpu") && (Has(s, "usage") || Has(s, "load") || Has(s, "total")));
+                var gpuTemp = catalog.FirstOrDefault(s => IsTemp(s) && Has(s, "gpu"));
+                var gpuPower = catalog.FirstOrDefault(s => IsPower(s) && Has(s, "gpu"));
+                var fps = catalog.FirstOrDefault(s => Has(s, "fps") || Has(s, "framerate"));
+                Add(gpuUsage, Loc.T("GPU Usage"), "gauge", 0);
+                Add(gpuTemp, Loc.T("GPU Temperature"), "gauge", 1);
+                Add(gpuPower, Loc.T("GPU Power"), "gauge", 2);
+                Add(fps, Loc.T("FPS"), "stats", 3);
+                break;
+            }
+            case "processes":
+            {
+                var cpu = catalog.FirstOrDefault(s => (s.Unit ?? "").Contains("%") && Has(s, "cpu") && (Has(s, "total") || Has(s, "usage") || Has(s, "package") || Has(s, "load")) && !Has(s, "core") && !Has(s, "thread"))
+                    ?? catalog.FirstOrDefault(s => (s.Unit ?? "").Contains("%") && Has(s, "cpu"));
+                var c = ChartSpec.NewAdded();
+                c.Title = Loc.T("Top processes");
+                c.SensorId = cpu != null ? cpu.Id : "";
+                c.DisplayType = "ranking";
+                c.TopProcesses = "cpu";
+                c.Color = palette[0];
+                charts.Add(c);
+                break;
+            }
+            case "clock":
+            {
+                var c = ChartSpec.NewAdded();
+                c.Title = Loc.T("Clock");
+                c.SensorId = "";
+                c.DisplayType = "clock";
+                c.Color = palette[0];
+                charts.Add(c);
+                break;
+            }
+        }
+        if (charts.Count == 0)
+        {
+            _app.Toast(Loc.T("No matching sensors found for this preset."));
+            return;
+        }
+        double layoutW = Math.Max(800, _app.Layout.Width), layoutH = Math.Max(600, _app.Layout.Height);
+        int cols = kind == "cpu_cores" ? Math.Min(4, Math.Max(1, (int)Math.Ceiling(Math.Sqrt(charts.Count)))) : Math.Min(3, charts.Count);
+        int rows = (int)Math.Ceiling(charts.Count / (double)Math.Max(1, cols));
+        double cw, chh;
+        if (kind == "clock") { cw = Math.Min(480, layoutW * 0.3); chh = Math.Min(240, layoutH * 0.3); }
+        else if (kind == "cpu_cores") { cw = Math.Min(layoutW * 0.62, 260 + cols * 190); chh = Math.Min(layoutH * 0.72, 110 + rows * 92); }
+        else { cw = Math.Min(760, layoutW * 0.48); chh = Math.Min(layoutH * 0.42, 260 + Math.Max(1, rows) * 40); }
+        CardSpec card = AddPresetCardToPage(Loc.T(title), cw, chh);
+        card.ChartLayout = "side";
+        card.Charts.AddRange(charts);
+        _app.MarkEdited();
+        _app.Toast(Loc.T("Preset added."));
+        Rebuild();
+    }
+
+    private CardSpec AddPresetCardToPage(string title, double cw, double chh)
+    {
+        int? pidNow = Pid;
+        var pagesNow = _app.Layout.PagesOf(pidNow);
+        string pgid = _app.CardsPageId;
+        if (_app.Layout.FindPage(pidNow, pgid) == null)
+        {
+            pgid = pagesNow.Count == 0 ? Model.NewId("page_") : _app.Layout.GetDefaultPageId(pidNow);
+            if (pagesNow.Count == 0)
+            {
+                pagesNow.Add(new PageDef { Id = pgid, Name = Loc.T("Main") });
+                _app.Layout.SetDefaultPageId(pidNow, pgid);
+            }
+            _app.CardsPageId = pgid;
+        }
+        var cards = _app.Layout.CardsOf(pidNow);
+        double cx = Math.Clamp(Math.Round(_app.Layout.Width * 0.05), 0, Math.Max(0, _app.Layout.Width - cw));
+        double top = _app.Layout.TopBarHeight + 24.0;
+        double bottom = top;
+        foreach (CardSpec c in cards)
+        {
+            if (c.HasRect && (string.IsNullOrEmpty(pgid) || string.IsNullOrEmpty(c.PageId) || c.PageId == pgid))
+                bottom = Math.Max(bottom, c.Y + c.H + 16.0);
+        }
+        double cy = cards.Count == 0 ? top : bottom;
+        if (cards.Count > 0 && cy + chh > _app.Layout.Height)
+        {
+            int overlaps = 0;
+            foreach (CardSpec c in cards)
+            {
+                if (c.HasRect && (string.IsNullOrEmpty(pgid) || string.IsNullOrEmpty(c.PageId) || c.PageId == pgid)
+                    && cx < c.X + c.W + 16 && cx + cw + 16 > c.X && top < c.Y + c.H + 16 && top + chh + 16 > c.Y) overlaps++;
+            }
+            double shift = Math.Min(overlaps, 8) * 24.0;
+            cx = Math.Clamp(cx + shift, 0, Math.Max(0, _app.Layout.Width - cw));
+            cy = Math.Clamp(top + shift, 0, Math.Max(0, _app.Layout.Height - chh));
+        }
+        CardSpec card = CardSpec.NewAdded(pgid);
+        card.Title = title;
+        card.SetRect(cx, cy, cw, chh);
+        cards.Add(card);
+        return card;
     }
 
     // ── Game profiles ────────────────────────────────────────────────────────

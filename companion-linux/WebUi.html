@@ -51,26 +51,61 @@
   .hero .brand-title { font-size: 20px; font-weight: 800; color: var(--accent); }
   .hero .clock { font-size: 18px; font-weight: 700; margin-left: auto; font-variant-numeric: tabular-nums; }
   .hero .weather { color: var(--muted); font-size: 13px; }
-  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: 24px; grid-auto-flow: row; align-items: stretch; gap: 14px; }
+  .dash-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .dash-toolbar .edit-hint { display: none; color: var(--muted); font-size: 12.5px; flex: 1; min-width: 200px; line-height: 1.45; }
+  .dash-toolbar.editing .edit-hint { display: block; }
+  .save-state { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .save-state.ok { color: #34d399; }
+  .save-state.err { color: #fb7185; }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
+  .btn.danger:hover { border-color: #fb7185; color: #fb7185; }
+  .dash-canvas { position: relative; width: 100%; aspect-ratio: 1920 / 1200; }
+  .dash-canvas > .empty { position: absolute; inset: 0; display: grid; place-items: center; }
   .card {
-    position: relative; min-height: 0;
+    position: absolute; min-width: 0; min-height: 0;
     background: color-mix(in srgb, var(--card) 88%, transparent);
     border: 1px solid var(--border); border-radius: 16px; padding: 15px 16px;
     display: flex; flex-direction: column; gap: 12px; overflow: hidden;
     box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
   }
-  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; flex: none; }
   .card-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; letter-spacing: .2px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-head-actions { display: flex; align-items: center; gap: 4px; flex: none; }
   .card-handle {
     flex: none; border: 0; background: transparent; color: var(--muted); border-radius: 6px;
     padding: 3px 6px; font-size: 11px; font-weight: 600; cursor: grab; user-select: none;
     touch-action: none; white-space: nowrap;
   }
   .card-handle:hover { color: var(--text); background: color-mix(in srgb, var(--card-sub) 75%, transparent); }
-  .card.dragging { opacity: .55; }
-  .card.drop-target { outline: 2px solid var(--accent); outline-offset: 2px; }
-  body.card-dragging { user-select: none; cursor: grabbing; }
-  body.card-dragging .card-handle { cursor: grabbing; }
+  .dash-canvas:not(.editing) .card-handle { display: none; }
+  .card-add {
+    display: none; align-items: center; justify-content: center; height: 22px; padding: 0 7px;
+    border: 0; border-radius: 7px; background: var(--accent); color: #06121f; font-size: 11px; font-weight: 800;
+    line-height: 1; cursor: pointer; white-space: nowrap;
+  }
+  .card-add:hover { filter: brightness(1.12); }
+  .dash-canvas.editing .card-add { display: inline-flex; }
+  .dash-canvas.editing .card { outline: 2px solid var(--accent); outline-offset: -1px; cursor: move; user-select: none; touch-action: none; }
+  .dash-canvas.editing .card-handle { cursor: move; }
+  .dash-canvas.editing .card-edit { display: none; }
+  body.edit-dragging { user-select: none; cursor: grabbing; }
+  body.edit-dragging .card, body.edit-dragging .block { cursor: grabbing !important; }
+  .card-content { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .block { position: relative; min-width: 0; min-height: 0; }
+  .block.free { position: absolute; display: flex; flex-direction: column; overflow: hidden; }
+  .dash-canvas.editing .block { outline: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 1px; border-radius: 12px; cursor: move; touch-action: none; }
+  .dash-canvas.editing .sensor-block { border-radius: 9px; }
+  .dash-canvas.editing .sensor-row.linked { outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); cursor: pointer; }
+  .resize-handle {
+    display: none; position: absolute; right: 0; bottom: 0; width: 18px; height: 18px;
+    cursor: nwse-resize; z-index: 5; touch-action: none;
+  }
+  .resize-handle::after {
+    content: ""; position: absolute; right: 3px; bottom: 3px; width: 9px; height: 9px;
+    border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); border-bottom-right-radius: 2px;
+  }
+  .dash-canvas.editing .card-resize { display: block; z-index: 6; }
+  .dash-canvas.editing .block.free .block-resize { display: block; }
   .card-edit {
     position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 2;
     border: 0; border-radius: 8px; padding: 5px 14px; background: var(--accent); color: #06121f;
@@ -79,28 +114,64 @@
   }
   .card:hover .card-edit, .card:focus-within .card-edit { opacity: 1; pointer-events: auto; }
   @media (hover: none) { .card-edit { opacity: .9; pointer-events: auto; } }
-  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: stretch; }
+  .charts.auto-flow { flex: 1 1 0; min-height: 0; gap: 8px; grid-auto-rows: minmax(0, 1fr); }
+  .charts.auto-flow .chart-block { min-height: 0; }
+  .charts.auto-flow .chart-box { flex: 1 1 0; min-height: 0; }
+  .chart-block { display: flex; flex-direction: column; gap: 4px; }
+  .chart-block.free > .chart-box { flex: 1 1 0; }
   .chart-box {
     background: color-mix(in srgb, var(--card-sub) 88%, transparent); border: 1px solid var(--border);
-    border-radius: 12px; padding: 11px 12px; min-width: 0;
+    border-radius: 12px; padding: 11px 12px; min-width: 0; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
   }
-  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .chart-name { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex: none; }
+  .chart-name { font-size: 12px; color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chart-val { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chart-val.sm { font-size: 15px; }
-  .spark { width: 100%; height: 62px; display: block; margin-top: 6px; overflow: visible; }
-  .procs { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 7px; display: grid; gap: 4px; }
+  .stats-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 2px; margin-top: 4px; overflow: hidden; }
+  .stat-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .stat-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stat-row span:last-child { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clock-box .clock-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; overflow: hidden; }
+  .clock-box .clock-time { font-size: clamp(16px, 1.8vw, 36px); font-weight: 800; line-height: 1.05; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clock-box .clock-date { font-size: clamp(9px, 0.75vw, 13px); color: var(--muted); white-space: nowrap; }
+  .dist-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; margin-top: 4px; overflow: hidden; }
+  .dist-svg { flex: 1 1 auto; min-height: 18px; width: 100%; height: 100%; display: block; overflow: visible; }
+  .dist-axis { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .dist-empty, .rank-empty { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+  .rank-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 3px; margin-top: 2px; overflow: hidden; }
+  .rank-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .rank-head { display: flex; justify-content: space-between; gap: 8px; line-height: 1.15; min-width: 0; }
+  .rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .rank-val { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+  .rank-track { height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
+  .rank-fill { height: 100%; border-radius: 999px; }
+  .vbar-box { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 4px; overflow: hidden; }
+  .vbar-track { flex: 1 1 auto; min-height: 12px; width: clamp(14px, 18%, 34px); border-radius: 999px; background: color-mix(in srgb, var(--muted) 22%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
+  .vbar-fill { width: 100%; border-radius: 999px; }
+  .vbar-axis { width: 100%; display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .spark { width: 100%; height: 62px; display: block; margin-top: 6px; overflow: visible; flex: none; }
+  .spark .zone-warn { fill: #f59e0b; opacity: .14; }
+  .spark .zone-crit { fill: #ef4444; opacity: .18; }
+  .chart-block.free .spark, .charts.auto-flow .spark { height: auto; min-height: 10px; flex: 1 1 0; }
+  .procs { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 7px; display: grid; gap: 4px; flex: none; overflow: hidden; }
   .proc-row { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); line-height: 1.2; }
   .proc-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .proc-row span:last-child { font-variant-numeric: tabular-nums; color: var(--text); }
   .sensors-inline { display: grid; gap: 7px; }
+  .sensors-inline.auto-flow { flex: none; gap: 4px 5px; }
   .sensor-row {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
-    padding: 7px 10px; border-radius: 9px; background: color-mix(in srgb, var(--card-sub) 58%, transparent);
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0;
+    padding: 5px 10px; border-radius: 9px; background: color-mix(in srgb, var(--card-sub) 58%, transparent);
   }
-  .sensor-row .label { color: var(--muted); font-size: 12.5px; }
-  .sensor-row .value { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .sensor-row .label { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sensor-row .value { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
   .sensor-row .value.missing { color: var(--muted); font-weight: 500; }
+  .sensor-block.free .sensor-row { flex: 1 1 auto; height: 100%; align-items: center; overflow: hidden; padding: 4px 10px; }
+  .sensor-row.linked { flex: none; padding: 5px 9px; }
+  .sensor-row.linked .label { font-size: 12px; }
+  .sensor-row.linked .value { font-size: 13px; }
   .editor-wrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .55fr); gap: 16px; }
   .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
   .panel h2 { margin: 0 0 6px; font-size: 16px; }
@@ -137,10 +208,81 @@
   .copy-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
   .copy-btn:hover { color: var(--text); border-color: var(--accent); }
   .empty { color: var(--muted); padding: 18px; font-size: 13px; }
+  .popup-overlay {
+    position: fixed; inset: 0; z-index: 60; background: rgba(4, 8, 18, .62); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .popup-overlay.open { display: flex; }
+  .popup {
+    width: min(590px, 100%); max-height: 88vh; overflow: auto; background: var(--card);
+    border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+    padding: 16px 18px 18px; color: var(--text);
+  }
+  .popup-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .popup-head h2 { margin: 0; font-size: 16px; }
+  .popup-close { border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; padding: 2px 8px; border-radius: 8px; }
+  .popup-close:hover { color: var(--text); background: var(--card-sub); }
+  .pf-section { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
+  .pf-section:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .pf-section h3 { margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .pf-row { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .pf-row.pf-col { align-items: start; }
+  .pf-row.pf-col .pf-label { padding-top: 6px; }
+  .pf-label { color: var(--muted); }
+  .pf-control { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .pf-row.pf-col .pf-control { flex-direction: column; align-items: stretch; }
+  .pf-pick { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  .pf-control input[type=text], .pf-control input[type=number], .pf-control input[type=search], .pf-control select {
+    flex: 1; min-width: 0; width: 100%; background: #060b16; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 9px; font-size: 13px;
+  }
+  .pf-control input[type=color] { width: 34px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; flex: none; }
+  .pf-control input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+  .pf-control input.pf-num-s { width: 76px; flex: none; }
+  .pf-control input:disabled { opacity: .45; cursor: not-allowed; }
+  .pf-hint { color: var(--muted); font-size: 11.5px; line-height: 1.45; margin: 2px 0 6px; }
+  .pf-thr-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; width: 100%; }
+  .pf-thr-row { display: flex; gap: 6px; align-items: center; width: 100%; }
+  .pf-thr-row input[type=number], .pf-thr-row input[type=text] {
+    background: #060b16; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; font-size: 12.5px;
+  }
+  .pf-thr-row input[type=number] { width: 96px; flex: none; }
+  .pf-thr-row input[type=text] { width: 96px; flex: none; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .pf-thr-row input[type=color] { width: 32px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; flex: none; }
+  .pf-mini {
+    border: 1px solid var(--border); background: var(--card-sub); color: var(--text);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .pf-mini:hover { border-color: var(--accent); }
+  .pf-mini.danger:hover { border-color: #fb7185; color: #fb7185; }
+  .pf-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .pf-mini-field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+  .pf-mini-field input {
+    width: 100%; background: #060b16; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 13px;
+  }
+  .pf-mini-field input:disabled { opacity: .45; cursor: not-allowed; }
+  .popup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
+  .popup-actions .spacer { flex: 1; }
+  @media (max-width: 560px) {
+    .pf-row { grid-template-columns: 1fr; gap: 3px; }
+    .pf-row.pf-col .pf-label { padding-top: 0; }
+    .pf-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 900px) {
     .editor-wrap { grid-template-columns: 1fr; }
-    .grid { grid-auto-rows: auto; }
-    .card { grid-column: 1 / -1 !important; grid-row: auto / auto !important; min-height: var(--card-min-h, 120px); }
+    .dash-canvas { aspect-ratio: auto !important; }
+    .dash-canvas .card {
+      position: relative !important; left: auto !important; top: auto !important;
+      width: auto !important; height: auto !important; margin-bottom: 14px; min-height: 150px;
+    }
+    .dash-canvas .block.free {
+      position: relative !important; left: auto !important; top: auto !important;
+      width: auto !important; height: auto !important; min-height: 64px; margin-bottom: 8px;
+    }
+    .charts.auto-flow { flex: none; grid-auto-rows: auto; }
+    .charts.auto-flow .chart-box { flex: none; }
+    .charts.auto-flow .spark { flex: none; height: 62px; }
+    .resize-handle { display: none !important; }
     main { padding: 14px 12px 36px; }
     .topbar { padding: 10px 12px; }
   }
@@ -171,11 +313,31 @@
       <div class="weather" id="heroWeather"></div>
       <div class="clock" id="heroClock">--:--:--</div>
     </div>
-    <div class="grid" id="dashGrid"></div>
+    <div class="dash-toolbar" id="dashToolbar">
+      <button type="button" class="btn" id="btnEditMode">Edit layout</button>
+      <span class="edit-hint">Drag cards to move them, pull the corner to resize. Drag charts and sensors inside a card, or click one for all its options. Use + Sensor or + Chart on a card to add a sensor or chart.</span>
+      <span class="save-state" id="saveState"></span>
+    </div>
+    <div class="dash-canvas" id="dashCanvas"></div>
   </section>
 
   <section id="tab-layout">
     <div class="editor-wrap">
+      <div class="panel">
+        <h2>Card presets</h2>
+        <p>Add a ready-made card to the current page. Presets pick sensors from the live sensor list. CPU core usage adds one bar for each core usage sensor.</p>
+        <div class="btn-row" id="presetButtons">
+          <button class="btn primary" data-preset="cpu_overview">CPU overview</button>
+          <button class="btn" data-preset="cpu_cores">CPU core usage</button>
+          <button class="btn" data-preset="thermals">Thermals</button>
+          <button class="btn" data-preset="fans">Fans</button>
+          <button class="btn" data-preset="storage_network">Storage &amp; network</button>
+          <button class="btn" data-preset="gaming">Gaming</button>
+          <button class="btn" data-preset="processes">Process leaderboard</button>
+          <button class="btn" data-preset="clock">Clock</button>
+        </div>
+        <div class="msg" id="presetMsg"></div>
+      </div>
       <div class="panel">
         <h2>Layout JSON</h2>
         <p>Edit the dashboard layout here. <strong>Save &amp; sync</strong> stores it on the PC and the Android tablet picks it up on its next poll. The format is the same <code>hardware-monitor-layout.json</code> file as the Windows companion.</p>
@@ -192,8 +354,9 @@
         <h2>How it works</h2>
         <ul class="help-list">
           <li>Open <code>Sensors</code> to see all live sensor IDs. Use an ID in a chart <code>sensorId</code> or sensor <code>sensorId</code>.</li>
-          <li>Card positions use a 12-column grid: <code>colSpan</code> is 1–12 and <code>rowSpan</code> sets the card height. Cards move up into free space when they fit.</li>
-          <li>Drag a card by its <code>≡ Drag</code> handle to reorder cards. The new order saves automatically and syncs to the tablet. Click <code>Edit</code> at the bottom center of a card to edit that card in this JSON.</li>
+          <li>Card positions are free pixels on the dashboard canvas: <code>x</code>, <code>y</code>, <code>w</code> and <code>h</code> in the layout resolution (default 1920×1200). There is no column limit. Old layouts without these fields fall back to the old grid, and are converted on the first edit.</li>
+          <li>Click <strong>Edit layout</strong> on the Dashboard tab. Drag a card to move it and pull its bottom-right corner to resize it. Charts and sensors inside a card have their own free blocks: drag to move, pull the corner to resize. Use <code>+ Sensor</code> or <code>+ Chart</code> in the card header to add a sensor or chart. Chart display types include Chart, Gauge, Bar, Vertical bar, Quick stats (average, minimum and maximum), Clock, Distribution (history histogram) and Ranking (top process bars). Click a chart or sensor block to open its options popup (label, sensor, font, decimals, convert, colors, thresholds, block position and size, duplicate, delete). Every edit saves automatically and syncs to the tablet.</li>
+          <li>Outside edit mode, click <code>Edit</code> at the bottom center of a card to edit that card in this JSON.</li>
           <li>Charts can show top processes with <code>topProcesses</code> = <code>cpu</code>, <code>ram</code>, <code>gpu</code> or <code>vram</code>, and <code>topProcessFontSize</code> from 50 to 200. The VRAM list stays empty on Linux.</li>
           <li>The tablet address is shown in the terminal where the companion runs. UDP discovery answers on port 48765.</li>
           <li>If no layout was saved before, the Linux default template is used automatically.</li>
@@ -217,6 +380,8 @@
   </section>
 </main>
 
+<div class="popup-overlay" id="popupOverlay" aria-hidden="true"></div>
+
 <script>
 const DEFAULT_LAYOUT = __DEFAULT_LAYOUT__;
 const VERSION = "__VERSION__";
@@ -225,13 +390,33 @@ let currentLayout = DEFAULT_LAYOUT;
 let snap = null;
 let history = {};
 let historyTick = {};
+const widgetPeaks = {};
 let knownRev = -1;
 let layoutDirty = false;
 let layoutLoaded = false;
 let lastSensorsFetchFailed = false;
 let lastSensorTs = -1;
 let sensorStreamOpen = false;
-let cardDrag = null;
+
+// Edit mode state
+let editMode = false;
+let dragState = null;
+let popupState = null;
+let saveTimer = null;
+let savePending = false;
+let saveInFlight = false;
+let saveAgain = false;
+
+const CONVERTS = ["none", "mhz_to_ghz", "ghz_to_mhz", "c_to_f", "f_to_c", "auto_speed", "bytes_to_mb", "bytes_to_gb", "mb_to_gb", "rpm", "percent", "volts", "watts"];
+const CONVERT_LABELS = ["None", "MHz → GHz", "GHz → MHz", "°C → °F", "°F → °C", "Auto speed", "Bytes → MB", "Bytes → GB", "MB → GB", "RPM", "Force %", "Volts", "Watts"];
+const FONT_SIZES = ["sm", "md", "lg", "xl"];
+const FONT_LABELS = ["Small", "Normal", "Large", "XL"];
+const DISPLAY_TYPES = ["chart", "gauge", "bar", "stats", "clock", "distribution", "ranking", "multiline", "stacked", "vbar"];
+const DISPLAY_LABELS = ["Chart", "Gauge", "Bar", "Quick stats", "Clock", "Distribution", "Ranking", "Multi-line", "Stacked area", "Vertical bar"];
+const PROC_KEYS = ["", "none", "cpu", "ram", "gpu", "vram"];
+const PROC_LABELS = ["Auto (from title or sensor)", "Off", "CPU", "Memory (RAM)", "GPU", "Memory (VRAM)"];
+const HISTORY_MINUTES = [0, 1, 5, 15, 60, 180, 360, 1440];
+const HISTORY_LABELS = ["Default (chart points)", "Last 1 min", "Last 5 min", "Last 15 min", "Last 1 hour", "Last 3 hours", "Last 6 hours", "Last 24 hours"];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -286,6 +471,61 @@ function formatValue(rawSensor, convert, decimals) {
   return { text: (fmtNumber(v, d) + (unit ? " " + unit : "")).trim(), missing: false };
 }
 
+function niceCeil(x) {
+  if (!(x > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(x)));
+  const f = x / e;
+  const m = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+  return m * e;
+}
+
+function widgetRange(ch, sensor, value, key) {
+  const hasMin = ch.rangeMin != null && ch.rangeMin !== "" && Number.isFinite(Number(ch.rangeMin));
+  const hasMax = ch.rangeMax != null && ch.rangeMax !== "" && Number.isFinite(Number(ch.rangeMax));
+  const min = hasMin ? Number(ch.rangeMin) : 0;
+  let max;
+  if (hasMax) max = Number(ch.rangeMax);
+  else if (!sensor) max = 100;
+  else {
+    const unit = String(sensor.unit || "");
+    const conv = ch.convert || "none";
+    const ul = unit.trim().toLowerCase();
+    const isPct = conv === "percent" || unit.includes("%");
+    const isC = conv === "f_to_c" || (conv !== "c_to_f" && (ul === "°c" || ul === "c" || ul === "℃"));
+    const isF = conv === "c_to_f" || (conv !== "f_to_c" && (ul === "°f" || ul === "f" || ul === "℉"));
+    if (isPct) max = 100;
+    else if (isC) max = 100;
+    else if (isF) max = 212;
+    else {
+      const peak = Math.max(widgetPeaks[key] || 0, Number.isFinite(value) ? value : 0, 0);
+      widgetPeaks[key] = peak;
+      max = niceCeil(peak);
+    }
+  }
+  if (!(max > min)) max = min + 1;
+  return [min, max];
+}
+
+function formatConverted(value, rawUnit, convert, decimals) {
+  if (!Number.isFinite(value)) return "--";
+  const c = convert || "none";
+  const d = decimals == null ? 1 : decimals;
+  let unit = rawUnit || "";
+  switch (c) {
+    case "mhz_to_ghz": unit = "GHz"; break;
+    case "ghz_to_mhz": unit = "MHz"; break;
+    case "c_to_f": unit = "°F"; break;
+    case "f_to_c": unit = "°C"; break;
+    case "mb_to_gb": case "bytes_to_gb": unit = "GB"; break;
+    case "bytes_to_mb": unit = "MB"; break;
+    case "percent": unit = "%"; break;
+    case "volts": unit = "V"; break;
+    case "watts": unit = "W"; break;
+    case "rpm": unit = "RPM"; break;
+  }
+  return (fmtNumber(value, d) + (unit ? " " + unit : "")).trim();
+}
+
 function applyTheme(layout) {
   const theme = (layout && layout.theme) || {};
   const root = document.documentElement.style;
@@ -318,80 +558,498 @@ function layoutCards(layout) {
   return pageCardEntries(layout).map(e => e.card);
 }
 
-function placeCards(cards) {
-  const COLS = 12, MAX_ROWS = 1024;
-  const occ = new Uint16Array(MAX_ROWS + 1);
-  let maxUsedRow = 0;
-  return cards.map(card => {
-    const cs = Math.max(1, Math.min(COLS, Number(card.colSpan) || 6));
-    const rs = Math.max(1, Math.min(MAX_ROWS, Number(card.rowSpan) || 6));
+// PURE-HELPERS-START
+// Small pure helpers shared by the dashboard, edit mode and tests.
+function clampNum(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function round1(v) { return Math.round(v * 10) / 10; }
+function round4(v) { return Math.round(v * 10000) / 10000; }
+function pctFrac(f) { return (f * 100).toFixed(4) + "%"; }
+
+function numVal(v) {
+  if (v === null || v === undefined || v === "") return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+// Free rect fields: numbers, or numeric strings in hand-edited JSON.
+function hasRect(o) {
+  return !!o && Number.isFinite(numVal(o.x)) && Number.isFinite(numVal(o.y)) && Number.isFinite(numVal(o.w)) && Number.isFinite(numVal(o.h));
+}
+function rectOf(o) { return { x: numVal(o.x), y: numVal(o.y), w: numVal(o.w), h: numVal(o.h) }; }
+function applyBlockTo(o, b) {
+  const n = normalizeBlock(b);
+  o.x = round4(n.x); o.y = round4(n.y); o.w = round4(n.w); o.h = round4(n.h);
+}
+function clearBlock(o) { delete o.x; delete o.y; delete o.w; delete o.h; }
+
+function normalizeBlock(b) {
+  const MIN = 0.06;
+  let w = clampNum(Number.isFinite(b.w) ? b.w : MIN, MIN, 1);
+  let h = clampNum(Number.isFinite(b.h) ? b.h : MIN, MIN, 1);
+  let x = clampNum(Number.isFinite(b.x) ? b.x : 0, 0, 1 - w);
+  let y = clampNum(Number.isFinite(b.y) ? b.y : 0, 0, 1 - h);
+  return { x, y, w, h };
+}
+
+// Every chart and unlinked sensor block of the card, in content fractions.
+function cardBlockRects(card) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const chartIds = new Set(charts.map(c => c.id).filter(Boolean));
+  const out = [];
+  for (const c of charts) if (hasRect(c)) out.push(rectOf(c));
+  for (const s of (card.sensors || [])) {
+    if (s.chartId && chartIds.has(s.chartId)) continue;
+    if (hasRect(s)) out.push(rectOf(s));
+  }
+  return out;
+}
+
+// First free spot for a new sensor block. Scans from the top-left in 1 % steps.
+function findFreeBlock(card, w, h) {
+  const blocks = cardBlockRects(card);
+  const eps = 0.004;
+  const maxX = Math.round((1 - w) * 100), maxY = Math.round((1 - h) * 100);
+  for (let yi = 0; yi <= maxY; yi++) {
+    const y = yi / 100;
+    for (let xi = 0; xi <= maxX; xi++) {
+      const x = xi / 100;
+      const hit = blocks.some(b => x < b.x + b.w + eps && x + w > b.x - eps && y < b.y + b.h + eps && y + h > b.y - eps);
+      if (!hit) return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, w, h };
+    }
+  }
+  return null;
+}
+
+function maxBlockBottom(card) {
+  let m = 0;
+  for (const b of cardBlockRects(card)) m = Math.max(m, b.y + b.h);
+  return m;
+}
+
+// Scales block heights and positions vertically so the blocks keep their pixel size
+// when the card grows by the same factor.
+function rescaleBlocksY(card, k) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const chartIds = new Set(charts.map(c => c.id).filter(Boolean));
+  const list = [...charts, ...(card.sensors || []).filter(s => !(s.chartId && chartIds.has(s.chartId)))];
+  for (const o of list) {
+    if (!hasRect(o)) continue;
+    applyBlockTo(o, { x: numVal(o.x), y: numVal(o.y) / k, w: numVal(o.w), h: numVal(o.h) / k });
+  }
+}
+
+function layoutDims(layout) {
+  const res = (layout && layout.resolution) || {};
+  const vw = Math.max(640, Number(res.width) || Number(layout && layout.width) || 1920);
+  const vh = Math.max(400, Number(res.height) || Number(layout && layout.height) || 1200);
+  const topBarH = clampNum(Number(layout && layout.topBarHeight) || 68, 48, 120);
+  return { vw, vh, topBarH };
+}
+
+function pageBarHFor(layout) {
+  return Array.isArray(layout && layout.pages) && layout.pages.length > 1 ? 42 : 0;
+}
+
+// Legacy first-fit grid for cards without x/y/w/h. Not limited to 12 columns:
+// the column count grows to the widest legacy card on the page.
+function placeLegacy(cards) {
+  const MAX_ROWS = 1024;
+  let cols = 12;
+  for (const c of cards) {
+    const span = Math.trunc(numVal(c && c.colSpan));
+    cols = Math.max(cols, Math.max(1, Number.isFinite(span) ? span : 6));
+  }
+  const placed = [];
+  for (const card of cards) {
+    const rawCs = Math.trunc(numVal(card && card.colSpan));
+    const rawRs = Math.trunc(numVal(card && card.rowSpan));
+    const cs = Math.min(Math.max(1, Number.isFinite(rawCs) ? rawCs : 6), cols);
+    const rs = Math.max(1, Math.min(MAX_ROWS, Number.isFinite(rawRs) ? rawRs : 6));
     let r = -1, c = 0;
-    const scanMax = Math.min(maxUsedRow, Math.max(0, MAX_ROWS - rs));
-    for (let rr = 0; rr <= scanMax && r < 0; rr++) {
-      for (let cc = 0; cc <= COLS - cs; cc++) {
-        const mask = ((1 << cs) - 1) << cc;
+    for (let rr = 0; rr <= MAX_ROWS - rs && r < 0; rr++) {
+      for (let cc = 0; cc <= cols - cs; cc++) {
         let fits = true;
-        for (let k = rr; k < rr + rs; k++) {
-          if ((occ[k] & mask) !== 0) { fits = false; break; }
+        for (const p of placed) {
+          if (cc < p.c + p.cs && cc + cs > p.c && rr < p.r + p.rs && rr + rs > p.r) { fits = false; break; }
         }
         if (fits) { r = rr; c = cc; break; }
       }
     }
     if (r < 0) { r = Math.max(0, MAX_ROWS - rs); c = 0; }
-    const placed = ((1 << cs) - 1) << c;
-    for (let k = r; k < Math.min(r + rs, MAX_ROWS); k++) occ[k] |= placed;
-    maxUsedRow = Math.max(maxUsedRow, r + rs);
-    return { r, c, cs, rs };
-  });
+    placed.push({ r, c, cs, rs });
+  }
+  return { placed, cols };
+}
+
+// Pixel rect of every card on the page. Cards with x/y/w/h use them as canvas pixels;
+// other cards fall back to the legacy grid. Explicit cards do not consume grid cells.
+function resolveCardRects(layout, entries) {
+  const dims = layoutDims(layout);
+  const vw = dims.vw, vh = dims.vh, topBarH = dims.topBarH;
+  const PAD = 12, GAP = 10;
+  const legacyCards = [];
+  const legacyPos = [];
+  entries.forEach((e, i) => { if (!hasRect(e.card)) { legacyCards.push(e.card); legacyPos.push(i); } });
+  const res = placeLegacy(legacyCards);
+  let totalRows = 1;
+  for (const s of res.placed) totalRows = Math.max(totalRows, s.r + s.rs);
+  const usableW = Math.max(20, vw - PAD * 2);
+  const usableH = Math.max(20, vh - topBarH - pageBarHFor(layout) - PAD * 2);
+  const colW = Math.max(1, (usableW - GAP * (res.cols - 1)) / res.cols);
+  const rowH = Math.max(1, (usableH - GAP * (totalRows - 1)) / totalRows);
+  const rects = entries.map(e => hasRect(e.card) ? rectOf(e.card) : null);
+  for (let li = 0; li < legacyCards.length; li++) {
+    const s = res.placed[li];
+    rects[legacyPos[li]] = {
+      x: PAD + s.c * (colW + GAP),
+      y: topBarH + PAD + s.r * (rowH + GAP),
+      w: s.cs * colW + (s.cs - 1) * GAP,
+      h: s.rs * rowH + (s.rs - 1) * GAP,
+    };
+  }
+  return rects;
+}
+// PURE-HELPERS-END
+
+function newId(prefix) {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+// ── Card presets ──────────────────────────────────────────────────────────
+
+const PRESET_COLORS = ["#38bdf8", "#fb7185", "#f59e0b", "#34d399", "#a78bfa", "#22d3ee"];
+
+function presetHas(s, word) {
+  return ((s.name || "") + " " + (s.group || "")).toLowerCase().includes(word);
+}
+function presetTemp(s) {
+  return (s.unit || "").includes("°C") || (s.unit || "").includes("°F") || presetHas(s, "temp");
+}
+function presetPower(s) {
+  return String(s.unit || "").trim().toUpperCase() === "W" || presetHas(s, "power");
+}
+function presetChart(o, ci) {
+  return {
+    id: newId("c_"), title: o.title || "Chart", sensorId: o.sensorId || "", source: "hwinfo",
+    color: o.color || PRESET_COLORS[ci % PRESET_COLORS.length], fontSize: "md", decimals: 1, convert: "none",
+    fill: true, lineWidth: 2, displayType: o.displayType || "chart"
+  };
+}
+function buildPresetCharts(key, list) {
+  const charts = [];
+  const add = (s, title, displayType, ci) => { if (s) charts.push(presetChart({ title, sensorId: s.id, displayType }, ci)); };
+  if (key === "cpu_overview") {
+    const usage = list.find(s => (s.unit || "").includes("%") && presetHas(s, "cpu") && (presetHas(s, "total") || presetHas(s, "usage") || presetHas(s, "package") || presetHas(s, "load")) && !presetHas(s, "core") && !presetHas(s, "thread"))
+      || list.find(s => (s.unit || "").includes("%") && presetHas(s, "cpu"));
+    const temp = list.find(s => presetTemp(s) && (presetHas(s, "cpu") || presetHas(s, "package")));
+    const power = list.find(s => presetPower(s) && (presetHas(s, "cpu") || presetHas(s, "package")));
+    add(usage, "CPU Usage", "stats", 0);
+    add(temp, "CPU Temperature", "chart", 1);
+    add(power, "CPU Power", "chart", 2);
+  } else if (key === "cpu_cores") {
+    const cores = list.filter(s => (s.unit || "").includes("%") && presetHas(s, "core") && (presetHas(s, "usage") || presetHas(s, "load") || presetHas(s, "thread")))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: "base" }));
+    cores.forEach((s, i) => {
+      const title = String(s.name || "").replace(/\s*usage\s*$/i, "").trim() || "Core";
+      charts.push(presetChart({ title, sensorId: s.id, displayType: "bar" }, i));
+    });
+  } else if (key === "thermals") {
+    list.filter(presetTemp).slice(0, 8).forEach((s, i) => add(s, String(s.name || "").trim(), "chart", i));
+  } else if (key === "fans") {
+    list.filter(s => (s.unit || "").toLowerCase().includes("rpm") || presetHas(s, "fan")).slice(0, 8)
+      .forEach((s, i) => add(s, String(s.name || "").trim(), "bar", i));
+  } else if (key === "storage_network") {
+    const drives = list.filter(s => (s.unit || "").includes("%") && (presetHas(s, "drive") || presetHas(s, "disk") || presetHas(s, "ssd") || presetHas(s, "nvme") || presetHas(s, "volume") || presetHas(s, "storage"))).slice(0, 2);
+    drives.forEach(s => add(s, String(s.name || "").trim(), "bar", 4 + charts.length));
+    const net = list.filter(s => presetHas(s, "network") && (presetHas(s, "download") || presetHas(s, "receive") || presetHas(s, "upload") || presetHas(s, "send"))).slice(0, 2);
+    net.forEach(s => add(s, String(s.name || "").trim(), "chart", 3 + charts.length));
+  } else if (key === "gaming") {
+    const gpuUsage = list.find(s => (s.unit || "").includes("%") && presetHas(s, "gpu") && (presetHas(s, "usage") || presetHas(s, "load") || presetHas(s, "total")));
+    const gpuTemp = list.find(s => presetTemp(s) && presetHas(s, "gpu"));
+    const gpuPower = list.find(s => presetPower(s) && presetHas(s, "gpu"));
+    const fps = list.find(s => presetHas(s, "fps") || presetHas(s, "framerate"));
+    add(gpuUsage, "GPU Usage", "chart", 0);
+    add(gpuTemp, "GPU Temperature", "chart", 1);
+    add(gpuPower, "GPU Power", "chart", 2);
+    add(fps, "FPS", "stats", 3);
+  } else if (key === "processes") {
+    const cpu = list.find(s => (s.unit || "").includes("%") && presetHas(s, "cpu") && (presetHas(s, "total") || presetHas(s, "usage") || presetHas(s, "package") || presetHas(s, "load")) && !presetHas(s, "core") && !presetHas(s, "thread"))
+      || list.find(s => (s.unit || "").includes("%") && presetHas(s, "cpu"));
+    const c = presetChart({ title: "Top processes", sensorId: cpu ? cpu.id : "", displayType: "ranking" }, 0);
+    c.topProcesses = "cpu";
+    charts.push(c);
+  } else if (key === "clock") {
+    charts.push(presetChart({ title: "Clock", sensorId: "", displayType: "clock" }, 0));
+  }
+  return charts;
+}
+
+function findPresetCardSpot(w, h) {
+  const dims = layoutDims(currentLayout);
+  const rects = resolveCardRects(currentLayout, pageCardEntries(currentLayout));
+  const gap = 16, left = 16, top = dims.topBarH + 16;
+  const maxX = Math.max(left, dims.vw - w - left), maxY = Math.max(top, dims.vh - h - 8);
+  for (let y = top; y <= maxY; y += 20) {
+    for (let x = left; x <= maxX; x += 20) {
+      let ok = true;
+      for (const r of rects) {
+        if (x < r.x + r.w + gap && x + w + gap > r.x && y < r.y + r.h + gap && y + h + gap > r.y) { ok = false; break; }
+      }
+      if (ok) return { x, y };
+    }
+  }
+  let overlaps = 0;
+  for (const r of rects) {
+    if (left < r.x + r.w + gap && left + w + gap > r.x && top < r.y + r.h + gap && top + h + gap > r.y) overlaps++;
+  }
+  const shift = Math.min(overlaps, 8) * 24;
+  return {
+    x: Math.min(left + shift, Math.max(left, dims.vw - w - left)),
+    y: Math.min(top + shift, Math.max(top, dims.vh - h - 8))
+  };
+}
+
+function addPresetCard(key) {
+  const msg = $("presetMsg");
+  const titles = {
+    cpu_overview: "CPU Overview", cpu_cores: "CPU Core Usage", thermals: "Thermals", fans: "Fans",
+    storage_network: "Storage & Network", gaming: "Gaming", processes: "Process Leaderboard", clock: "Clock"
+  };
+  if (!currentLayout || !titles[key]) return;
+  const cards = cardsArray(currentLayout);
+  if (!cards) { msg.className = "msg err"; msg.textContent = "This layout has no cards array."; return; }
+  const list = Array.from(sensorMap().values());
+  const charts = buildPresetCharts(key, list);
+  if (!charts.length) { msg.className = "msg err"; msg.textContent = "No matching sensors found for this preset."; return; }
+  const dims = layoutDims(currentLayout);
+  materializeCardRects();
+  let w, h;
+  if (key === "clock") { w = Math.min(480, dims.vw * 0.3); h = Math.min(240, dims.vh * 0.3); }
+  else if (key === "cpu_cores") {
+    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(charts.length))));
+    w = Math.min(dims.vw * 0.62, 260 + cols * 190);
+    h = Math.min(dims.vh * 0.72, 110 + Math.ceil(charts.length / cols) * 92);
+  } else { w = Math.min(760, dims.vw * 0.48); h = Math.min(dims.vh * 0.42, 260 + charts.length * 40); }
+  const spot = findPresetCardSpot(w, h);
+  const pageId = Array.isArray(currentLayout.pages) && currentLayout.pages.length > 1 ? (currentLayout.defaultPageId || currentLayout.pages[0].id) : "";
+  const card = {
+    id: newId("card_"), title: titles[key], x: round1(spot.x), y: round1(spot.y), w: round1(w), h: round1(h),
+    colSpan: 6, rowSpan: 6, sensorColumns: 1, chartLayout: "side", pageId, charts, sensors: []
+  };
+  cards.push(card);
+  renderDashboard();
+  scheduleAutoSave();
+  msg.className = "msg ok";
+  msg.textContent = "Preset added to the dashboard.";
+}
+
+function ensureBlockIds(card) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const sensors = Array.isArray(card.sensors) ? card.sensors : [];
+  for (const ch of charts) if (!ch.id) ch.id = newId("c_");
+  for (const s of sensors) if (!s.id) s.id = newId("s_");
+}
+
+function blockStyle(o) {
+  return `left:${pctFrac(numVal(o.x))};top:${pctFrac(numVal(o.y))};width:${pctFrac(numVal(o.w))};height:${pctFrac(numVal(o.h))}`;
+}
+
+function sensorRowHtml(s, map, extraClass) {
+  const f = formatValue(map.get(s.sensorId), s.convert, s.decimals);
+  const cls = "sensor-row" + (extraClass ? " " + extraClass : "");
+  return `<div class="${cls}"><span class="label">${esc(s.label || "Sensor")}</span><span class="value ${f.missing ? "missing" : ""}">${esc(f.text)}</span></div>`;
+}
+
+function sensorBlockHtml(s, map, free) {
+  const style = free ? ` style="${blockStyle(s)}"` : "";
+  const handle = free ? '<div class="resize-handle block-resize" title="Resize" aria-hidden="true"></div>' : "";
+  return `<div class="block sensor-block ${free ? "free" : "auto"}" data-block-kind="sensor" data-block-id="${esc(s.id)}"${style}>${sensorRowHtml(s, map, "")}${handle}</div>`;
+}
+
+function chartBlockHtml(ch, linkedSensors, map, free) {
+  const style = free ? ` style="${blockStyle(ch)}"` : "";
+  const handle = free ? '<div class="resize-handle block-resize" title="Resize" aria-hidden="true"></div>' : "";
+  let linkedHtml = "";
+  for (const s of linkedSensors) {
+    const f = formatValue(map.get(s.sensorId), s.convert, s.decimals);
+    linkedHtml += `<div class="sensor-row linked" data-linked-sensor="${esc(s.id)}"><span class="label">${esc(s.label || "Sensor")}</span><span class="value ${f.missing ? "missing" : ""}">${esc(f.text)}</span></div>`;
+  }
+  return `<div class="block chart-block ${free ? "free" : "auto"}" data-block-kind="chart" data-block-id="${esc(ch.id)}"${style}>${chartBoxHtml(ch, map)}${linkedHtml}${handle}</div>`;
+}
+
+function cardContentHtml(card, map) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const sensors = Array.isArray(card.sensors) ? card.sensors : [];
+  const chartIds = new Set(charts.map(ch => ch.id).filter(Boolean));
+  const unassigned = sensors.filter(s => !s.chartId || !chartIds.has(s.chartId));
+  const linkedTo = (ch) => sensors.filter(s => s.chartId && s.chartId === ch.id);
+  let html = "";
+  const autoCharts = charts.filter(ch => !hasRect(ch));
+  if (autoCharts.length) {
+    const chartCols = card.chartLayout === "stacked" ? 1 : autoCharts.length;
+    html += `<div class="charts auto-flow" style="grid-template-columns:repeat(${chartCols},minmax(0,1fr))">` + autoCharts.map(ch => chartBlockHtml(ch, linkedTo(ch), map, false)).join("") + '</div>';
+  }
+  for (const ch of charts) if (hasRect(ch)) html += chartBlockHtml(ch, linkedTo(ch), map, true);
+  const autoSensors = unassigned.filter(s => !hasRect(s));
+  if (autoSensors.length) {
+    const uCols = Math.max(1, Math.min(4, Math.trunc(Number(card.sensorColumns) || 1)));
+    html += `<div class="sensors-inline auto-flow" style="grid-template-columns:repeat(${uCols},minmax(0,1fr))">` + autoSensors.map(s => sensorBlockHtml(s, map, false)).join("") + '</div>';
+  }
+  for (const s of unassigned) if (hasRect(s)) html += sensorBlockHtml(s, map, true);
+  if (!charts.length && !sensors.length) html += '<div class="empty">Empty card</div>';
+  return html;
 }
 
 function renderDashboard() {
+  const canvas = $("dashCanvas");
+  if (!canvas) return;
   const entries = pageCardEntries(currentLayout);
-  const grid = $("dashGrid");
   const map = sensorMap();
+  const dims = layoutDims(currentLayout);
+  canvas.style.aspectRatio = dims.vw + " / " + dims.vh;
   if (!entries.length) {
-    grid.innerHTML = '<div class="empty">No cards in this layout. Open the Layout tab to paste or edit layout JSON.</div>';
+    canvas.innerHTML = '<div class="empty">No cards in this layout. Open the Layout tab to paste or edit layout JSON.</div>';
     return;
   }
-  const slots = placeCards(entries.map(e => e.card));
+  const rects = resolveCardRects(currentLayout, entries);
   let html = "";
   entries.forEach((entry, pos) => {
     const card = entry.card;
-    const slot = slots[pos];
-    const rowH = Math.max(120, (Number(card.rowSpan) || 6) * 34);
-    html += `<article class="card" data-index="${entry.idx}" data-page-pos="${pos}" style="--card-min-h:${rowH}px; grid-column:${slot.c + 1} / span ${slot.cs}; grid-row:${slot.r + 1} / span ${slot.rs}">`;
-    html += `<div class="card-head"><div class="card-title">${esc(card.title || "Card")}</div><button type="button" class="card-handle" aria-label="Drag card to reorder" title="Drag to reorder">≡ Drag</button></div>`;
-    const charts = Array.isArray(card.charts) ? card.charts : [];
-    if (charts.length) {
-      html += '<div class="charts">';
-      for (const ch of charts) html += renderChart(ch, map);
-      html += '</div>';
-    }
-    const sensors = Array.isArray(card.sensors) ? card.sensors : [];
-    if (sensors.length) {
-      html += '<div class="sensors-inline">';
-      for (const s of sensors) {
-        const f = formatValue(map.get(s.sensorId), s.convert, s.decimals);
-        html += `<div class="sensor-row"><span class="label">${esc(s.label || "Sensor")}</span><span class="value ${f.missing ? "missing" : ""}">${esc(f.text)}</span></div>`;
-      }
-      html += '</div>';
-    }
-    if (!charts.length && !sensors.length) html += '<div class="empty">Empty card</div>';
+    ensureBlockIds(card);
+    const r = rects[pos];
+    const style = `left:${pctFrac(r.x / dims.vw)};top:${pctFrac(r.y / dims.vh)};width:${pctFrac(r.w / dims.vw)};height:${pctFrac(r.h / dims.vh)}`;
+    html += `<article class="card" data-index="${entry.idx}" data-page-pos="${pos}" style="${style}">`;
+    html += `<div class="card-head"><div class="card-title">${esc(card.title || "Card")}</div><div class="card-head-actions"><button type="button" class="card-add" title="Add a sensor" aria-label="Add sensor">+ Sensor</button><button type="button" class="card-add card-add-chart" title="Add a chart" aria-label="Add chart">+ Chart</button><button type="button" class="card-handle" aria-label="Drag card" title="Drag to move">≡ Drag</button></div></div>`;
+    html += `<div class="card-content">${cardContentHtml(card, map)}</div>`;
+    html += '<div class="resize-handle card-resize" title="Resize card" aria-hidden="true"></div>';
     html += `<button type="button" class="card-edit" data-edit-pos="${pos}" title="Edit this card in the layout JSON">Edit</button>`;
     html += '</article>';
   });
-  grid.innerHTML = html;
+  canvas.innerHTML = html;
   drawSparklines();
 }
 
-function renderChart(ch, map) {
+function statsBoxHtml(ch, map) {
+  const key = ch.id || ch.sensorId;
+  const arr = (history[key] || []).filter(Number.isFinite);
+  const sensor = map.get(ch.sensorId);
+  const unit = sensor ? sensor.unit : "";
+  const d = ch.decimals == null ? 1 : ch.decimals;
+  let avg = "--", mn = "--", mx = "--";
+  if (arr.length) {
+    let sum = 0, lo = Infinity, hi = -Infinity;
+    for (const v of arr) { sum += v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    avg = formatConverted(sum / arr.length, unit, ch.convert, d);
+    mn = formatConverted(lo, unit, ch.convert, d);
+    mx = formatConverted(hi, unit, ch.convert, d);
+  }
+  return `<div class="stats-box">
+    <div class="stat-row"><span>Average</span><span>${esc(avg)}</span></div>
+    <div class="stat-row"><span>Minimum</span><span>${esc(mn)}</span></div>
+    <div class="stat-row"><span>Maximum</span><span>${esc(mx)}</span></div>
+  </div>`;
+}
+
+function distributionBoxHtml(ch, map) {
+  const key = ch.id || ch.sensorId;
+  const arr = (history[key] || []).filter(Number.isFinite);
+  if (!arr.length) return `<div class="dist-empty">No data</div>`;
+  const dataMin = Math.min(...arr), dataMax = Math.max(...arr);
+  let lo = dataMin, hi = dataMax;
+  if (hi - lo < 1e-9) { lo = dataMin - 0.5; hi = dataMax + 0.5; }
+  const bins = 10;
+  const counts = new Array(bins).fill(0);
+  for (const v of arr) {
+    let i = Math.floor((v - lo) / (hi - lo) * bins);
+    if (i < 0) i = 0;
+    if (i >= bins) i = bins - 1;
+    counts[i]++;
+  }
+  const maxC = Math.max(1, ...counts);
+  const sensor = map.get(ch.sensorId);
+  const unit = sensor ? sensor.unit : "";
+  const d = ch.decimals == null ? 1 : ch.decimals;
+  const color = ch.color || "var(--accent)";
+  const gap = 1.2, barW = (100 - gap * (bins - 1)) / bins;
+  const bars = counts.map((c, i) => {
+    if (c <= 0) return "";
+    const bh = Math.max(1.5, c / maxC * 38);
+    return `<rect x="${(i * (barW + gap)).toFixed(2)}" y="${(40 - bh).toFixed(2)}" width="${barW.toFixed(2)}" height="${bh.toFixed(2)}" fill="${esc(color)}"></rect>`;
+  }).join("");
+  return `<div class="dist-box"><svg class="dist-svg" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${bars}</svg><div class="dist-axis"><span>${esc(formatConverted(dataMin, unit, ch.convert, d))}</span><span>${esc(formatConverted(dataMax, unit, ch.convert, d))}</span></div></div>`;
+}
+
+function rankingBoxHtml(ch) {
+  const raw = String(ch.topProcesses || "").trim().toLowerCase();
+  const off = raw === "none" || raw === "off";
+  let kind = raw === "memory" || raw === "mem" ? "ram" : raw;
+  if (off) kind = "";
+  if (!kind) kind = "cpu";
+  const list = snap && snap.procs && Array.isArray(snap.procs[kind]) ? snap.procs[kind].slice(0, 5) : [];
+  if (!list.length) return `<div class="rank-empty">No data</div>`;
+  const isMem = kind === "ram" || kind === "vram";
+  const rows = list.map(p => {
+    const name = Array.isArray(p) ? p[0] : (p && p.name);
+    const val = Number(Array.isArray(p) ? p[1] : (p && p.value));
+    return { name: String(name == null ? "" : name), val: Number.isFinite(val) ? val : 0 };
+  });
+  const maxVal = Math.max(1e-9, ...rows.map(r => r.val));
+  const color = ch.color || "var(--accent)";
+  const pct = Math.max(50, Math.min(200, Number(ch.topProcessFontSize) || 100));
+  const px = Math.max(7, Math.min(22, 10.5 * pct / 100));
+  const html = rows.map(r => {
+    const vt = isMem ? (r.val >= 1024 ? (r.val / 1024).toFixed(1) + " GB" : Math.round(r.val) + " MB") : r.val.toFixed(1) + " %";
+    const w = Math.max(2, Math.min(100, r.val / maxVal * 100));
+    return `<div class="rank-row"><div class="rank-head"><span class="rank-name">${esc(r.name)}</span><span class="rank-val">${esc(vt)}</span></div><div class="rank-track"><div class="rank-fill" style="width:${w.toFixed(1)}%;background:${esc(color)}"></div></div></div>`;
+  }).join("");
+  return `<div class="rank-box" style="font-size:${px.toFixed(1)}px">${html}</div>`;
+}
+
+function chartBoxHtml(ch, map) {
   const sensor = map.get(ch.sensorId);
   const fmt = formatValue(sensor, ch.convert, ch.decimals);
-  const hist = history[ch.id || ch.sensorId] || [];
-  const color = ch.color || "var(--accent)";
+  const display = ch.displayType || "chart";
+  if (display === "vbar") {
+    const key = ch.id || ch.sensorId;
+    const v = sensor ? convertRaw(sensor.value, sensor.unit, ch.convert) : NaN;
+    const range = widgetRange(ch, sensor, v, key);
+    const frac = Number.isFinite(v) ? Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0]))) : 0;
+    const color = ch.color || "var(--accent)";
+    const fmtNum = (n) => (n === Math.round(n) ? String(Math.round(n)) : (Math.round(n * 10) / 10).toString());
+    return `<div class="chart-box">
+      <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
+      <div class="vbar-box"><div class="vbar-track"><div class="vbar-fill" style="height:${(frac * 100).toFixed(1)}%;background:${esc(color)}"></div></div><div class="vbar-axis"><span>${esc(fmtNum(range[0]))}</span><span>${esc(fmtNum(range[1]))}</span></div></div>
+    </div>`;
+  }
+  if (display === "clock") {
+    const cp = clockParts();
+    return `<div class="chart-box clock-box" data-clock-block="1">
+      <div class="chart-head"><span class="chart-name">${esc(ch.title || "Clock")}</span></div>
+      <div class="clock-body"><div class="clock-time">${esc(cp.time)}</div><div class="clock-date">${esc(cp.date)}</div></div>
+    </div>`;
+  }
+  if (display === "stats") {
+    return `<div class="chart-box">
+      <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
+      ${statsBoxHtml(ch, map)}
+    </div>`;
+  }
+  if (display === "distribution") {
+    return `<div class="chart-box">
+      <div class="chart-head"><span class="chart-name">${esc(ch.title || "Chart")}</span><span class="chart-val ${String(fmt.text).length > 9 ? "sm" : ""}">${esc(fmt.text)}</span></div>
+      ${distributionBoxHtml(ch, map)}
+    </div>`;
+  }
+  if (display === "ranking") {
+    const headVal = sensor && Number.isFinite(sensor.value) ? fmt.text : "";
+    return `<div class="chart-box">
+      <div class="chart-head"><span class="chart-name">${esc(ch.title || "Ranking")}</span>${headVal ? `<span class="chart-val ${String(headVal).length > 9 ? "sm" : ""}">${esc(headVal)}</span>` : ""}</div>
+      ${rankingBoxHtml(ch)}
+    </div>`;
+  }
   let procHtml = "";
   const kind = ch.topProcesses || "";
-  if (kind && snap && snap.procs && Array.isArray(snap.procs[kind]) && snap.procs[kind].length) {
+  if (kind && display !== "vbar" && snap && snap.procs && Array.isArray(snap.procs[kind]) && snap.procs[kind].length) {
     const pct = Math.max(50, Math.min(200, Number(ch.topProcessFontSize) || 100));
     const px = Math.max(7, Math.min(26, 10.5 * pct / 100));
     const isMem = kind === "ram" || kind === "vram";
@@ -430,33 +1088,105 @@ function recordHistory() {
       const arr = history[key];
       arr.push(v);
       while (arr.length > maxPts) arr.shift();
+      if (ch.sensorId2 && ch.sensorId2 !== ch.sensorId) {
+        const s2 = map.get(ch.sensorId2);
+        const v2 = s2 ? convertRaw(s2.value, s2.unit, ch.convert) : NaN;
+        if (Number.isFinite(v2)) {
+          const key2 = key + ":2";
+          if (!history[key2]) history[key2] = [];
+          const arr2 = history[key2];
+          arr2.push(v2);
+          while (arr2.length > maxPts) arr2.shift();
+        }
+      }
     }
   }
 }
 
 function drawSparklines() {
   const nodes = document.querySelectorAll("svg.spark");
+  const allCharts = layoutCards(currentLayout).flatMap(c => c.charts || []);
   for (const svg of nodes) {
     const key = svg.getAttribute("data-chart");
-    const arr = history[key] || [];
+    const arr = (history[key] || []).filter(Number.isFinite);
     if (arr.length < 2) { svg.innerHTML = ""; continue; }
-    let min = Math.min(...arr), max = Math.max(...arr);
-    if (max - min < 1e-9) { max = min + 1; min = min - 1; }
-    const pad = (max - min) * 0.12;
-    min -= pad; max += pad;
-    const pts = arr.map((v, i) => {
-      const x = arr.length === 1 ? 0 : i / (arr.length - 1) * 100;
-      const y = 30 - ((v - min) / (max - min)) * 28 - 1;
-      return [x, y];
+    const cardData = allCharts.find(c => (c.id || c.sensorId) === key) || {};
+    const display = cardData.displayType || "chart";
+    const color = cardData.color || "var(--accent)";
+    const color2 = cardData.color2 || "#f472b6";
+    const stacked = display === "stacked";
+    const multiline = display === "multiline";
+    let arr2 = [];
+    if ((stacked || multiline) && cardData.sensorId2) arr2 = (history[key + ":2"] || []).filter(Number.isFinite);
+    let a = arr, b = [];
+    if (arr2.length >= 2) {
+      const n = Math.min(arr.length, arr2.length);
+      a = arr.slice(-n);
+      b = arr2.slice(-n);
+    }
+    const hasB = b.length >= 2;
+    let min, max;
+    if (stacked) {
+      min = 0;
+      let mx = 0;
+      for (let i = 0; i < a.length; i++) {
+        const s = Math.max(0, a[i]) + (hasB ? Math.max(0, b[i]) : 0);
+        if (s > mx) mx = s;
+      }
+      max = mx > 0 ? mx * 1.08 : 1;
+    } else {
+      min = Math.min(...a, ...b);
+      max = Math.max(...a, ...b);
+      if (max - min < 1e-9) { max = min + 1; min = min - 1; }
+      const pad = (max - min) * 0.12;
+      min -= pad; max += pad;
+    }
+    const yOf = (v) => 30 - ((v - min) / (max - min)) * 28 - 1;
+    let zones = "";
+    if (display === "chart" || multiline || stacked) {
+      const addZone = (v, cls) => {
+        if (v == null || v === "") return;
+        const n = Number(v);
+        if (!Number.isFinite(n)) return;
+        const y = Math.max(0, Math.min(30, yOf(n)));
+        if (y <= 0.01) return;
+        zones += `<rect class="${cls}" x="0" y="0" width="100" height="${y.toFixed(2)}"></rect>`;
+      };
+      addZone(cardData.zoneWarn, "zone-warn");
+      addZone(cardData.zoneCrit, "zone-crit");
+    }
+    const ptsFor = (vals) => vals.map((v, i) => {
+      const x = vals.length === 1 ? 0 : i / (vals.length - 1) * 100;
+      return [x, yOf(v)];
     });
-    const line = pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
-    const fill = `0,30 ${line} 100,30`;
-    const card = svg.closest(".chart-box");
-    const idx = Array.from(svg.closest(".charts")?.children || []).indexOf(card);
-    const cardData = layoutCards(currentLayout).flatMap(c => c.charts || []).find(c => (c.id || c.sensorId) === key);
-    const color = (cardData && cardData.color) || "var(--accent)";
-    svg.innerHTML = `<polygon points="${fill}" fill="${esc(color)}" opacity="0.13"></polygon>
-      <polyline points="${line}" fill="none" stroke="${esc(color)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>`;
+    const lineStr = (pts) => pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+    const stroke = (pts, col) => `<polyline points="${lineStr(pts)}" fill="none" stroke="${esc(col)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>`;
+    let body = "";
+    if (stacked) {
+      const aPos = a.map(v => Math.max(0, v));
+      const sum = a.map((v, i) => Math.max(0, v) + (hasB ? Math.max(0, b[i]) : 0));
+      const p1 = ptsFor(aPos), ps = ptsFor(sum);
+      if (hasB) {
+        const band = ps.concat(p1.slice().reverse()).map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+        body += `<polygon points="${band}" fill="${esc(color2)}" opacity="0.30"></polygon>`;
+      }
+      body += `<polygon points="0,30 ${lineStr(p1)} 100,30" fill="${esc(color)}" opacity="0.28"></polygon>`;
+      if (hasB) body += stroke(ps, color2);
+      body += stroke(p1, color);
+    } else {
+      const p1 = ptsFor(a);
+      if (multiline && hasB) {
+        const p2 = ptsFor(b);
+        if (cardData.fill !== false) body += `<polygon points="0,30 ${lineStr(p1)} 100,30" fill="${esc(color)}" opacity="0.11"></polygon>`;
+        body += stroke(p2, color2);
+        body += stroke(p1, color);
+      } else {
+        const line = lineStr(p1);
+        body += `<polygon points="0,30 ${line} 100,30" fill="${esc(color)}" opacity="0.13"></polygon>`;
+        body += stroke(p1, color);
+      }
+    }
+    svg.innerHTML = zones + body;
   }
 }
 
@@ -481,17 +1211,39 @@ function renderSensorsTable() {
   </tr>`).join("");
 }
 
-function updateClock() {
+function pad2(n) { return String(n).padStart(2, "0"); }
+
+function clockParts() {
   const now = new Date();
-  const fmt = currentLayout && currentLayout.clockTimeFormat;
-  let text;
+  const fmt = (currentLayout && currentLayout.clockTimeFormat) || "24";
+  let time;
   if (fmt === "12" || fmt === "12s") {
-    text = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "12s" ? "2-digit" : undefined, hour12: true });
+    time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "12s" ? "2-digit" : undefined, hour12: true });
   } else {
-    text = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "24s" ? "2-digit" : undefined, hour12: false });
+    time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: fmt === "24s" ? "2-digit" : undefined, hour12: false });
   }
-  $("heroClock").textContent = text;
+  const df = (currentLayout && currentLayout.clockDateFormat) || "dmy_dot";
+  const d = pad2(now.getDate()), mo = pad2(now.getMonth() + 1), y = String(now.getFullYear());
+  let date;
+  switch (df) {
+    case "dmy_slash": date = d + "/" + mo + "/" + y; break;
+    case "mdy_slash": date = mo + "/" + d + "/" + y; break;
+    case "ymd_dash": date = y + "-" + mo + "-" + d; break;
+    case "none": date = ""; break;
+    default: date = d + "." + mo + "." + y; break;
+  }
+  return { time, date };
+}
+
+function updateClock() {
+  const cp = clockParts();
+  $("heroClock").textContent = cp.time;
   $("heroClock").style.display = currentLayout && currentLayout.topBarShowClock === false ? "none" : "";
+  for (const el of document.querySelectorAll("[data-clock-block]")) {
+    const t = el.querySelector(".clock-time"); if (t) t.textContent = cp.time;
+    const d = el.querySelector(".clock-date"); if (d) d.textContent = cp.date;
+    const v = el.querySelector(".chart-val"); if (v) v.textContent = cp.time;
+  }
 }
 
 function renderHeroWeather() {
@@ -519,7 +1271,11 @@ function applySensorsData(data) {
   $("sensorCount").textContent = count + " sensor" + (count === 1 ? "" : "s");
   $("sensorCount2").textContent = count + " sensor" + (count === 1 ? "" : "s");
   recordHistory();
-  if ($("tab-dashboard").classList.contains("active") && !cardDrag) { renderDashboard(); renderHeroWeather(); }
+  if ($("tab-dashboard").classList.contains("active")) {
+    // Pause dashboard redraws during edit mode, drags and popups so the layout stays still while editing.
+    if (!editMode && !dragState && !popupState) renderDashboard();
+    renderHeroWeather();
+  }
   if ($("tab-sensors").classList.contains("active")) renderSensorsTable();
 }
 
@@ -547,13 +1303,18 @@ function startSensorStream() {
   } catch (e) { sensorStreamOpen = false; }
 }
 
+function editorBusy() {
+  return !!dragState || !!popupState || saveTimer !== null || saveInFlight || savePending;
+}
+
 async function pollEditor(forceTextarea = false) {
   try {
+    if (editorBusy() && !forceTextarea) return;
     const res = await fetch("/api/v1/editor/state?rev=" + knownRev, { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.ok) return;
-    if (cardDrag) return;
+    if (editorBusy() && !forceTextarea) return;
     if (typeof data.rev === "number") knownRev = data.rev;
     if (data.layout) {
       currentLayout = data.layout;
@@ -589,6 +1350,8 @@ async function saveLayout() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) throw new Error(data.error || "HTTP " + res.status);
+    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+    savePending = false;
     layoutDirty = false;
     currentLayout = obj;
     applyTheme(currentLayout);
@@ -597,6 +1360,7 @@ async function saveLayout() {
     await pollEditor(true);
     msg.className = "msg ok";
     msg.textContent = "Saved. The tablet picks up the new layout automatically.";
+    setSaveState("Saved", "ok");
   } catch (e) {
     msg.className = "msg err";
     msg.textContent = "Save failed: " + e.message;
@@ -612,12 +1376,33 @@ function setMsg(text, kind) {
 function activateTab(tab) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === "tab-" + tab));
+  if (tab !== "dashboard") closePopup();
   if (tab === "sensors") renderSensorsTable();
   if (tab === "dashboard") { renderDashboard(); renderHeroWeather(); }
 }
 
+function setSaveState(text, kind) {
+  const el = $("saveState");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "save-state" + (kind ? " " + kind : "");
+}
+
+function scheduleAutoSave(delay = 500) {
+  savePending = true;
+  setSaveState("Unsaved changes…", "");
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    if (savePending) persistCurrentLayout();
+  }, delay);
+}
+
 async function persistCurrentLayout() {
-  const msg = $("layoutMsg");
+  if (saveInFlight) { saveAgain = true; return; }
+  saveInFlight = true;
+  savePending = false;
+  setSaveState("Saving…", "");
   try {
     const res = await fetch("/api/v1/layout/state", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(currentLayout, null, 2)
@@ -627,87 +1412,318 @@ async function persistCurrentLayout() {
     layoutDirty = false;
     $("layoutText").value = JSON.stringify(currentLayout, null, 2);
     knownRev = -1;
-    await pollEditor(true);
-    msg.className = "msg ok";
-    msg.textContent = "Card order saved. The tablet picks up the new layout automatically.";
+    setMsg("Layout saved. The tablet picks up the new layout automatically.", "ok");
+    setSaveState("Saved", "ok");
   } catch (e) {
-    msg.className = "msg err";
-    msg.textContent = "Save failed: " + e.message;
+    savePending = true;
+    setMsg("Save failed: " + e.message, "err");
+    setSaveState("Save failed", "err");
+  } finally {
+    saveInFlight = false;
+    if (saveAgain) { saveAgain = false; scheduleAutoSave(50); }
   }
 }
 
-function reorderCards(fromPos, toPos) {
+// ── Card and block geometry helpers ───────────────────────────────────────
+
+// Fixes legacy grid positions of the page cards into pixel rects so cards can move freely.
+function materializeCardRects() {
   const entries = pageCardEntries(currentLayout);
-  const arr = cardsArray(currentLayout);
-  if (!arr || fromPos < 0 || toPos < 0 || fromPos >= entries.length || toPos >= entries.length || fromPos === toPos) return;
-  const slots = entries.map(e => e.idx);
-  const ordered = entries.map(e => e.card);
-  const moved = ordered[fromPos];
-  ordered.splice(fromPos, 1);
-  ordered.splice(toPos, 0, moved);
-  for (let i = 0; i < slots.length; i++) arr[slots[i]] = ordered[i];
-  layoutDirty = false;
-  if ($("layoutText")) $("layoutText").value = JSON.stringify(currentLayout, null, 2);
+  const rects = resolveCardRects(currentLayout, entries);
+  entries.forEach((e, i) => {
+    if (hasRect(e.card)) return;
+    const r = rects[i];
+    e.card.x = round1(r.x); e.card.y = round1(r.y); e.card.w = round1(r.w); e.card.h = round1(r.h);
+  });
+}
+
+function unassignedSensors(card) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const chartIds = new Set(charts.map(ch => ch.id).filter(Boolean));
+  const sensors = Array.isArray(card.sensors) ? card.sensors : [];
+  return sensors.filter(s => !s.chartId || !chartIds.has(s.chartId));
+}
+
+function blockMap(contentEl) {
+  const map = new Map();
+  if (!contentEl) return map;
+  for (const el of contentEl.querySelectorAll("[data-block-kind]")) {
+    map.set(el.dataset.blockKind + ":" + el.dataset.blockId, el);
+  }
+  return map;
+}
+
+function rectToBlockFrac(el, contentEl) {
+  const cr = contentEl.getBoundingClientRect();
+  if (cr.width <= 0 || cr.height <= 0) return null;
+  const r = el.getBoundingClientRect();
+  return normalizeBlock({ x: (r.left - cr.left) / cr.width, y: (r.top - cr.top) / cr.height, w: r.width / cr.width, h: r.height / cr.height });
+}
+
+// Converts every auto chart block of the card into explicit fractions so it can move freely.
+function freezeChartBlocks(card, cardEl) {
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  if (!charts.some(ch => !hasRect(ch))) return false;
+  if (!cardEl) return false;
+  const contentEl = cardEl.querySelector(".card-content");
+  if (!contentEl) return false;
+  const map = blockMap(contentEl);
+  let changed = false;
+  for (const ch of charts) {
+    if (hasRect(ch)) continue;
+    const el = map.get("chart:" + ch.id);
+    if (!el) continue;
+    const b = rectToBlockFrac(el, contentEl);
+    if (!b) continue;
+    applyBlockTo(ch, b);
+    changed = true;
+  }
+  return changed;
+}
+
+// Same for the unlinked sensor rows of the card.
+function freezeSensorBlocks(card, cardEl) {
+  const list = unassignedSensors(card).filter(s => !hasRect(s));
+  if (!list.length || !cardEl) return false;
+  const contentEl = cardEl.querySelector(".card-content");
+  if (!contentEl) return false;
+  const map = blockMap(contentEl);
+  let changed = false;
+  for (const s of list) {
+    const el = map.get("sensor:" + s.id);
+    if (!el) continue;
+    const b = rectToBlockFrac(el, contentEl);
+    if (!b) continue;
+    applyBlockTo(s, b);
+    changed = true;
+  }
+  return changed;
+}
+
+function findCardEl(card) {
+  const entries = pageCardEntries(currentLayout);
+  const pos = entries.findIndex(e => e.card === card);
+  if (pos < 0) return null;
+  const canvas = $("dashCanvas");
+  return canvas ? canvas.querySelector(`.card[data-page-pos="${pos}"]`) : null;
+}
+
+function cardFromEl(cardEl) {
+  if (!cardEl) return null;
+  const pos = Number(cardEl.dataset.pagePos);
+  const entry = pageCardEntries(currentLayout)[pos];
+  return entry ? entry.card : null;
+}
+
+function findBlockEl(kind, id) {
+  if (!id) return null;
+  const canvas = $("dashCanvas");
+  if (!canvas) return null;
+  for (const el of canvas.querySelectorAll(`[data-block-kind="${kind}"]`)) {
+    if (el.dataset.blockId === id) return el;
+  }
+  return null;
+}
+
+function applyCardElStyle(el, card) {
+  if (!el) return;
+  const d = layoutDims(currentLayout);
+  el.style.left = pctFrac(numVal(card.x) / d.vw);
+  el.style.top = pctFrac(numVal(card.y) / d.vh);
+  el.style.width = pctFrac(numVal(card.w) / d.vw);
+  el.style.height = pctFrac(numVal(card.h) / d.vh);
+}
+
+function applyBlockElStyle(el, obj) {
+  if (!el) return;
+  el.style.left = pctFrac(numVal(obj.x));
+  el.style.top = pctFrac(numVal(obj.y));
+  el.style.width = pctFrac(numVal(obj.w));
+  el.style.height = pctFrac(numVal(obj.h));
+}
+
+function setEditMode(on) {
+  editMode = !!on;
+  const btn = $("btnEditMode");
+  if (btn) {
+    btn.textContent = editMode ? "Done" : "Edit layout";
+    btn.classList.toggle("active", editMode);
+  }
+  const toolbar = $("dashToolbar");
+  if (toolbar) toolbar.classList.toggle("editing", editMode);
+  const canvas = $("dashCanvas");
+  if (canvas) canvas.classList.toggle("editing", editMode);
+  if (!editMode) closePopup();
   renderDashboard();
-  persistCurrentLayout();
 }
 
-function clearCardDrag() {
-  if (!cardDrag) return;
-  cardDrag.cardEl.classList.remove("dragging");
-  if (cardDrag.targetEl) cardDrag.targetEl.classList.remove("drop-target");
-  document.body.classList.remove("card-dragging");
-  cardDrag = null;
+// ── Edit mode drag engine ─────────────────────────────────────────────────
+
+function beginDrag(e, canvasEl, st) {
+  dragState = Object.assign({
+    pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false,
+    canvasRect: canvasEl.getBoundingClientRect()
+  }, st);
+  try { canvasEl.setPointerCapture(e.pointerId); } catch (err) { }
+  e.preventDefault();
 }
 
-function finishCardDrag(e, cancelled) {
-  if (!cardDrag || (e && e.pointerId !== cardDrag.pointerId)) return;
-  const st = cardDrag;
-  const toPos = st.targetEl ? Number(st.targetEl.dataset.pagePos) : -1;
-  st.cardEl.classList.remove("dragging");
-  if (st.targetEl) st.targetEl.classList.remove("drop-target");
-  document.body.classList.remove("card-dragging");
-  cardDrag = null;
-  if (!cancelled && st.active && toPos >= 0 && toPos !== st.fromPos) reorderCards(st.fromPos, toPos);
-}
-
-$("dashGrid").addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
-  const handle = e.target.closest(".card-handle");
-  if (!handle) return;
-  const cardEl = handle.closest(".card");
+$("dashCanvas").addEventListener("pointerdown", (e) => {
+  if (!editMode) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (e.target.closest(".card-add, .card-edit")) return;
+  const canvasEl = $("dashCanvas");
+  const cardEl = e.target.closest(".card");
   if (!cardEl) return;
-  e.preventDefault();
-  clearCardDrag();
-  cardDrag = { cardEl, targetEl: null, startX: e.clientX, startY: e.clientY, active: false, pointerId: e.pointerId, fromPos: Number(cardEl.dataset.pagePos) };
-  try { handle.setPointerCapture(e.pointerId); } catch (err) { }
+  const card = cardFromEl(cardEl);
+  if (!card) return;
+  const pos = Number(cardEl.dataset.pagePos);
+  const resizeEl = e.target.closest(".resize-handle");
+  const linkedEl = e.target.closest("[data-linked-sensor]");
+  const blockEl = e.target.closest("[data-block-kind]");
+
+  if (linkedEl) {
+    // Linked sensors follow their chart: clicking opens the sensor options.
+    const sid = linkedEl.dataset.linkedSensor;
+    const sensor = (card.sensors || []).find(s => s.id === sid);
+    if (sensor) beginDrag(e, canvasEl, { kind: "click", clickOnly: true, click: { kind: "sensor", card, obj: sensor } });
+    return;
+  }
+
+  if (blockEl) {
+    const kind = blockEl.dataset.blockKind;
+    const id = blockEl.dataset.blockId;
+    const isChart = kind === "chart";
+    const obj = isChart
+      ? (card.charts || []).find(c => c.id === id)
+      : (card.sensors || []).find(s => s.id === id);
+    if (!obj) return;
+    const froze = isChart ? freezeChartBlocks(card, cardEl) : freezeSensorBlocks(card, cardEl);
+    if (froze) {
+      renderDashboard();
+      const nCardEl = findCardEl(card);
+      const contentEl = nCardEl ? nCardEl.querySelector(".card-content") : null;
+      beginDrag(e, canvasEl, {
+        kind: resizeEl ? "block-resize" : "block-move", cardEl: nCardEl, card, obj, froze: true,
+        orig: rectOf(obj), el: findBlockEl(kind, id),
+        contentRect: contentEl ? contentEl.getBoundingClientRect() : null,
+        click: { kind, card, obj }
+      });
+    } else {
+      const contentEl = cardEl.querySelector(".card-content");
+      beginDrag(e, canvasEl, {
+        kind: resizeEl ? "block-resize" : "block-move", cardEl, card, obj, froze: false,
+        orig: rectOf(obj), el: blockEl,
+        contentRect: contentEl ? contentEl.getBoundingClientRect() : null,
+        click: { kind, card, obj }
+      });
+    }
+    return;
+  }
+
+  // Card move or resize. Materialize legacy grid rects first so other cards stay put.
+  const rects = resolveCardRects(currentLayout, pageCardEntries(currentLayout));
+  const orig = rects[pos];
+  materializeCardRects();
+  beginDrag(e, canvasEl, {
+    kind: resizeEl ? "card-resize" : "card-move", cardEl, card,
+    orig: { x: orig.x, y: orig.y, w: orig.w, h: orig.h }
+  });
 });
 
-$("dashGrid").addEventListener("pointermove", (e) => {
-  if (!cardDrag || e.pointerId !== cardDrag.pointerId) return;
-  if (!cardDrag.active) {
-    if (Math.hypot(e.clientX - cardDrag.startX, e.clientY - cardDrag.startY) <= 5) return;
-    cardDrag.active = true;
-    cardDrag.cardEl.classList.add("dragging");
-    document.body.classList.add("card-dragging");
+$("dashCanvas").addEventListener("pointermove", (e) => {
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
+  if (dragState.clickOnly) return;
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+  if (!dragState.moved) {
+    if (Math.hypot(dx, dy) <= 4) return;
+    dragState.moved = true;
+    document.body.classList.add("edit-dragging");
   }
   e.preventDefault();
-  let targetEl = null;
-  for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-    const card = el.closest ? el.closest(".card") : null;
-    if (card && card !== cardDrag.cardEl) { targetEl = card; break; }
+  const st = dragState;
+  const dims = layoutDims(currentLayout);
+  if (st.kind === "card-move" || st.kind === "card-resize") {
+    const cRect = st.canvasRect;
+    if (!cRect || cRect.width <= 0 || cRect.height <= 0) return;
+    const dvx = dx / cRect.width * dims.vw;
+    const dvy = dy / cRect.height * dims.vh;
+    const card = st.card;
+    if (st.kind === "card-move") {
+      const w = st.orig.w, h = st.orig.h;
+      card.w = round1(w);
+      card.h = round1(h);
+      card.x = round1(clampNum(st.orig.x + dvx, 0, Math.max(0, dims.vw - w)));
+      card.y = round1(clampNum(st.orig.y + dvy, 0, Math.max(0, dims.vh - h)));
+    } else {
+      card.x = round1(st.orig.x);
+      card.y = round1(st.orig.y);
+      card.w = round1(clampNum(st.orig.w + dvx, 160, Math.max(160, dims.vw - st.orig.x)));
+      card.h = round1(clampNum(st.orig.h + dvy, 100, Math.max(100, dims.vh - st.orig.y)));
+    }
+    applyCardElStyle(st.cardEl, card);
+    return;
   }
-  if (targetEl !== cardDrag.targetEl) {
-    if (cardDrag.targetEl) cardDrag.targetEl.classList.remove("drop-target");
-    cardDrag.targetEl = targetEl;
-    if (targetEl) targetEl.classList.add("drop-target");
+  if (st.kind === "block-move" || st.kind === "block-resize") {
+    const cr = st.contentRect;
+    if (!cr || cr.width <= 0 || cr.height <= 0) return;
+    const fx = dx / cr.width, fy = dy / cr.height;
+    const o = st.orig;
+    const obj = st.obj;
+    let b;
+    if (st.kind === "block-move") {
+      b = normalizeBlock({ x: clampNum(o.x + fx, 0, 1 - o.w), y: clampNum(o.y + fy, 0, 1 - o.h), w: o.w, h: o.h });
+    } else {
+      b = normalizeBlock({ x: o.x, y: o.y, w: clampNum(o.w + fx, 0.06, 1 - o.x), h: clampNum(o.h + fy, 0.06, 1 - o.y) });
+    }
+    obj.x = round4(b.x); obj.y = round4(b.y); obj.w = round4(b.w); obj.h = round4(b.h);
+    applyBlockElStyle(st.el, obj);
   }
 });
 
-window.addEventListener("pointerup", (e) => finishCardDrag(e, false));
-window.addEventListener("pointercancel", (e) => finishCardDrag(e, true));
+function finishDrag(e, cancelled) {
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
+  const st = dragState;
+  dragState = null;
+  document.body.classList.remove("edit-dragging");
+  const canvasEl = $("dashCanvas");
+  try { canvasEl.releasePointerCapture(e.pointerId); } catch (err) { }
+  if (cancelled) {
+    renderDashboard();
+    if (st.froze) scheduleAutoSave();
+    return;
+  }
+  if (st.moved) {
+    renderDashboard();
+    scheduleAutoSave();
+    return;
+  }
+  if (st.click) {
+    if (st.froze) scheduleAutoSave();
+    openPopupFor(st.click);
+    return;
+  }
+  if (st.froze) { renderDashboard(); scheduleAutoSave(); }
+}
 
-$("dashGrid").addEventListener("click", (e) => {
+$("dashCanvas").addEventListener("pointerup", (e) => finishDrag(e, false));
+$("dashCanvas").addEventListener("pointercancel", (e) => finishDrag(e, true));
+
+$("dashCanvas").addEventListener("click", (e) => {
+  if (editMode) {
+    const add = e.target.closest(".card-add");
+    if (add) {
+      e.preventDefault();
+      const cardEl = add.closest(".card");
+      const card = cardFromEl(cardEl);
+      if (card) {
+        if (add.classList.contains("card-add-chart")) addChartToCard(card);
+        else addSensorToCard(card);
+      }
+    }
+    return;
+  }
   const btn = e.target.closest(".card-edit");
   if (!btn) return;
   e.preventDefault();
@@ -730,8 +1746,658 @@ $("dashGrid").addEventListener("click", (e) => {
   setMsg("Edit this card in the layout JSON.", "");
 });
 
+// ── Options popups ────────────────────────────────────────────────────────
+
+function parseNum(v) {
+  if (v === null || v === undefined) return NaN;
+  const s = String(v).trim().replace(",", ".");
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function clampInt(v, lo, hi, def) {
+  if (v === null || v === undefined || v === "") return def;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+
+function normalizeHexColor(value, fallback) {
+  const s = String(value || "").trim();
+  if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(s)) return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+  return fallback;
+}
+
+function pctFieldValue(f) { return String(Math.round(f * 1000) / 10); }
+
+function pfRow(label, control, extraClass) {
+  return `<div class="pf-row${extraClass ? " " + extraClass : ""}"><div class="pf-label">${esc(label)}</div><div class="pf-control">${control}</div></div>`;
+}
+
+function pfSection(title, inner) {
+  return `<div class="pf-section"><h3>${esc(title)}</h3>${inner}</div>`;
+}
+
+function pfHint(text) { return `<div class="pf-hint">${esc(text)}</div>`; }
+
+function optList(values, labels, current) {
+  return values.map((v, i) => `<option value="${esc(String(v))}"${String(v) === String(current) ? " selected" : ""}>${esc(labels[i])}</option>`).join("");
+}
+
+function checkboxRow(label, id, checked) {
+  return pfRow(label, `<input type="checkbox" id="${id}"${checked ? " checked" : ""}>`);
+}
+
+function colorControl(pickerId, hexId, hex) {
+  return `<input type="color" id="${pickerId}" value="${normalizeHexColor(hex, "#ffffff")}"><input type="text" id="${hexId}" value="${esc(hex || "#ffffff")}" spellcheck="false">`;
+}
+
+function sensorCatalog() {
+  return Array.from(sensorMap().values()).sort((a, b) =>
+    (a.group + " " + a.name + " " + a.id).localeCompare(b.group + " " + b.name + " " + b.id));
+}
+
+function sensorOptionLabel(s) {
+  const name = (s.name || "").trim();
+  const group = (s.group || "").trim();
+  const unit = (s.unit || "").trim();
+  let label = name || group || s.id;
+  if (unit) label += ` (${unit})`;
+  if (group && name) label += ` · ${group}`;
+  return label;
+}
+
+function fillSensorSelect(sel, query, currentId, emptyLabel) {
+  if (!sel) return;
+  const q = (query || "").trim().toLowerCase();
+  const list = sensorCatalog();
+  const currentInCatalog = currentId ? list.find(s => s.id === currentId) : null;
+  let foundCurrent = !currentId;
+  const opts = [`<option value="">${esc(emptyLabel)}</option>`];
+  for (const s of list) {
+    if (q && !(s.group + " " + s.name + " " + s.id).toLowerCase().includes(q)) continue;
+    if (s.id === currentId) foundCurrent = true;
+    opts.push(`<option value="${esc(s.id)}">${esc(sensorOptionLabel(s))}</option>`);
+  }
+  if (currentId && !foundCurrent) {
+    const label = currentInCatalog ? sensorOptionLabel(currentInCatalog) : "Missing: " + currentId;
+    opts.push(`<option value="${esc(currentId)}">${esc(label)}</option>`);
+  }
+  sel.innerHTML = opts.join("");
+  sel.value = currentId || "";
+}
+
+function renderThresholdEditor(container, list, onChange) {
+  if (!container) return;
+  container.innerHTML = list.length ? list.map((th, i) => {
+    const val = Number.isFinite(Number(th.value)) ? Number(th.value) : 0;
+    const col = th.color || "#f59e0b";
+    return `<div class="pf-thr-row" data-i="${i}">` +
+      `<input type="number" class="pf-thr-val" step="any" value="${val}">` +
+      `<input type="color" class="pf-thr-color" value="${normalizeHexColor(col, "#f59e0b")}">` +
+      `<input type="text" class="pf-thr-hex" value="${esc(col)}" spellcheck="false">` +
+      `<button type="button" class="pf-mini danger pf-thr-del" title="Remove threshold" aria-label="Remove threshold">✕</button>` +
+      `</div>`;
+  }).join("") : '<div class="pf-hint">No thresholds yet. Add one to change the color above a value.</div>';
+}
+
+function bindThresholdEditor(container, list, onChange) {
+  if (!container) return;
+  container.addEventListener("input", (e) => {
+    const row = e.target.closest(".pf-thr-row");
+    if (!row) return;
+    const th = list[Number(row.dataset.i)];
+    if (!th) return;
+    if (e.target.classList.contains("pf-thr-val")) {
+      const n = parseNum(e.target.value);
+      if (Number.isFinite(n)) th.value = n;
+    } else if (e.target.classList.contains("pf-thr-color")) {
+      th.color = e.target.value;
+      const hex = row.querySelector(".pf-thr-hex");
+      if (hex) hex.value = e.target.value;
+    } else if (e.target.classList.contains("pf-thr-hex")) {
+      th.color = e.target.value.trim();
+      const cp = row.querySelector(".pf-thr-color");
+      if (cp) cp.value = normalizeHexColor(th.color, cp.value);
+    }
+    onChange();
+  });
+  container.addEventListener("click", (e) => {
+    const del = e.target.closest(".pf-thr-del");
+    if (!del) return;
+    const row = del.closest(".pf-thr-row");
+    if (!row) return;
+    list.splice(Number(row.dataset.i), 1);
+    renderThresholdEditor(container, list, onChange);
+    onChange();
+  });
+}
+
+function bindColorPair(pickerId, hexId, set, onChange) {
+  const picker = $(pickerId), hex = $(hexId);
+  if (!picker || !hex) return;
+  picker.addEventListener("input", () => { set(picker.value); hex.value = picker.value; onChange(); });
+  hex.addEventListener("input", () => {
+    set(hex.value.trim());
+    picker.value = normalizeHexColor(hex.value, picker.value);
+    onChange();
+  });
+}
+
+function syncBlockInputs(prefix, obj) {
+  if (!hasRect(obj)) return;
+  const vals = [numVal(obj.x), numVal(obj.y), numVal(obj.w), numVal(obj.h)];
+  ["x", "y", "w", "h"].forEach((k, i) => {
+    const el = $(prefix + k);
+    if (el) el.value = pctFieldValue(vals[i]);
+  });
+}
+
+function bindBlockFields(prefix, obj, onChange) {
+  const keys = ["x", "y", "w", "h"];
+  const els = keys.map(k => $(prefix + k));
+  const apply = () => {
+    const vals = els.map(el => parseNum(el ? el.value : ""));
+    if (vals.some(v => !Number.isFinite(v))) return;
+    applyBlockTo(obj, { x: vals[0] / 100, y: vals[1] / 100, w: vals[2] / 100, h: vals[3] / 100 });
+    syncBlockInputs(prefix, obj);
+    onChange();
+  };
+  els.forEach(el => { if (el) el.addEventListener("change", apply); });
+}
+
+function hidePopupOnly() {
+  popupState = null;
+  const overlay = $("popupOverlay");
+  if (!overlay) return;
+  overlay.classList.remove("open");
+  overlay.innerHTML = "";
+  overlay.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("popup-open");
+}
+
+function closePopup() {
+  if (!popupState) return;
+  const dirty = popupState.dirty;
+  hidePopupOnly();
+  renderDashboard();
+  if (dirty) scheduleAutoSave();
+}
+
+function showPopup() {
+  const overlay = $("popupOverlay");
+  if (!overlay || !popupState) return;
+  const body = popupState.kind === "sensor" ? sensorPopupHtml() : chartPopupHtml();
+  overlay.innerHTML = `<div class="popup" role="dialog" aria-modal="true">${body}</div>`;
+  overlay.classList.add("open");
+  overlay.setAttribute("aria-hidden", "false");
+  document.body.classList.add("popup-open");
+  if (popupState.kind === "sensor") bindSensorPopup(); else bindChartPopup();
+}
+
+function rebuildPopup() {
+  if (!popupState) return;
+  const overlay = $("popupOverlay");
+  const old = overlay ? overlay.querySelector(".popup") : null;
+  const top = old ? old.scrollTop : 0;
+  showPopup();
+  const next = overlay ? overlay.querySelector(".popup") : null;
+  if (next) next.scrollTop = top;
+}
+
+function openPopupFor(click) {
+  if (!click || !click.card || !click.obj) return;
+  const { card, obj, kind } = click;
+  let froze = false;
+  const cardEl = findCardEl(card);
+  if (cardEl) {
+    froze = freezeChartBlocks(card, cardEl) || froze;
+    froze = freezeSensorBlocks(card, cardEl) || froze;
+  }
+  renderDashboard();
+  if (kind === "sensor") openSensorPopup(card, obj, froze);
+  else openChartPopup(card, obj, froze);
+}
+
+// ── Sensor options popup ──────────────────────────────────────────────────
+
+function sensorObjectDefaults(s) {
+  if (!s.sensorColor || typeof s.sensorColor !== "object") s.sensorColor = { enabled: false, baseColor: "#f0fdfa", thresholds: [] };
+  if (!Array.isArray(s.sensorColor.thresholds)) s.sensorColor.thresholds = [];
+  return s.sensorColor;
+}
+
+function dynamicColorDefaults(ch) {
+  if (!ch.dynamicColor || typeof ch.dynamicColor !== "object") {
+    ch.dynamicColor = { enabled: false, baseColor: ch.color || "#38bdf8", thresholds: [], colorSensorId: "", colorSensorSource: "hwinfo", colorSensorConvert: "none" };
+  }
+  const d = ch.dynamicColor;
+  if (!Array.isArray(d.thresholds)) d.thresholds = [];
+  if (typeof d.baseColor !== "string" || !d.baseColor) d.baseColor = ch.color || "#38bdf8";
+  if (typeof d.colorSensorId !== "string") d.colorSensorId = "";
+  if (typeof d.colorSensorConvert !== "string" || !d.colorSensorConvert) d.colorSensorConvert = "none";
+  if (typeof d.colorSensorSource !== "string" || !d.colorSensorSource) d.colorSensorSource = "hwinfo";
+  return d;
+}
+
+// Finds a free spot for a new block. If the card is full, grows the card and
+// rescales the existing blocks so they keep their pixel size and do not overlap.
+function placeNewBlock(card, w, h) {
+  const free = findFreeBlock(card, w, h);
+  if (free) return free;
+  const maxBottom = maxBlockBottom(card);
+  const target = 1 - h - 0.002;
+  const k = Math.max(1, maxBottom > 0 ? maxBottom / target : 1);
+  rescaleBlocksY(card, k);
+  let contentVH = 0;
+  const cardEl = findCardEl(card);
+  const canvasEl = $("dashCanvas");
+  const dims = layoutDims(currentLayout);
+  const canvasRect = canvasEl ? canvasEl.getBoundingClientRect() : null;
+  if (cardEl && canvasRect && canvasRect.height > 0) {
+    const contentEl = cardEl.querySelector(".card-content");
+    if (contentEl) contentVH = contentEl.getBoundingClientRect().height * dims.vh / canvasRect.height;
+  }
+  const entries = pageCardEntries(currentLayout);
+  const pos = entries.findIndex(e => e.card === card);
+  if (pos >= 0) {
+    const allRects = resolveCardRects(currentLayout, entries);
+    const r = allRects[pos];
+    // Do not grow over another card: stop 10 px above the nearest card below.
+    let limitH = dims.vh - r.y;
+    for (let i = 0; i < entries.length; i++) {
+      if (i === pos) continue;
+      const o = allRects[i];
+      if (o.y >= r.y + r.h - 1 && o.x < r.x + r.w - 1 && o.x + o.w > r.x + 1) limitH = Math.min(limitH, o.y - r.y - 10);
+    }
+    materializeCardRects();
+    const grown = r.h + (k - 1) * contentVH;
+    card.x = round1(r.x); card.y = round1(r.y); card.w = round1(r.w);
+    card.h = round1(Math.max(r.h, Math.min(grown, Math.max(100, limitH))));
+  }
+  return { x: 0.02, y: round4(1 - h), w, h };
+}
+
+function placeNewSensorBlock(card) {
+  return placeNewBlock(card, 0.48, 0.14);
+}
+
+function addSensorToCard(card) {
+  let cardEl = findCardEl(card);
+  if (cardEl) {
+    freezeChartBlocks(card, cardEl);
+    freezeSensorBlocks(card, cardEl);
+  }
+  if (!Array.isArray(card.sensors)) card.sensors = [];
+  const sensor = { id: newId("s_"), label: "Sensor", sensorId: "", source: "hwinfo", fontSize: "md", decimals: 1, convert: "none", chartId: "" };
+  applyBlockTo(sensor, placeNewSensorBlock(card));
+  card.sensors.push(sensor);
+  renderDashboard();
+  openSensorPopup(card, sensor, true);
+  scheduleAutoSave();
+}
+
+function addChartToCard(card) {
+  let cardEl = findCardEl(card);
+  if (cardEl) {
+    freezeChartBlocks(card, cardEl);
+    freezeSensorBlocks(card, cardEl);
+  }
+  if (!Array.isArray(card.charts)) card.charts = [];
+  const chart = {
+    id: newId("c_"), title: "Chart", sensorId: "", source: "hwinfo", color: "#38bdf8",
+    fontSize: "md", decimals: 1, convert: "none", fill: true, lineWidth: 2, displayType: "chart"
+  };
+  applyBlockTo(chart, placeNewBlock(card, 0.48, 0.34));
+  card.charts.push(chart);
+  renderDashboard();
+  openChartPopup(card, chart, true);
+  scheduleAutoSave();
+}
+
+function duplicateSensor(card, sensor) {
+  const copy = JSON.parse(JSON.stringify(sensor));
+  copy.id = newId("s_");
+  copy.label = (copy.label || "Sensor") + " copy";
+  if (hasRect(copy)) applyBlockTo(copy, { x: numVal(copy.x) + 0.03, y: numVal(copy.y) + 0.03, w: numVal(copy.w), h: numVal(copy.h) });
+  if (!Array.isArray(card.sensors)) card.sensors = [];
+  const i = card.sensors.indexOf(sensor);
+  card.sensors.splice(i >= 0 ? i + 1 : card.sensors.length, 0, copy);
+  renderDashboard();
+  openSensorPopup(card, copy, true);
+  scheduleAutoSave();
+}
+
+function deleteSensor(card, sensor) {
+  const arr = Array.isArray(card.sensors) ? card.sensors : [];
+  const i = arr.indexOf(sensor);
+  if (i >= 0) arr.splice(i, 1);
+  hidePopupOnly();
+  renderDashboard();
+  scheduleAutoSave();
+}
+
+function sensorPopupHtml() {
+  const st = popupState;
+  const { card, obj: s } = st;
+  const charts = Array.isArray(card.charts) ? card.charts : [];
+  const linked = !!s.chartId && charts.some(ch => ch.id === s.chartId);
+  const sc = sensorObjectDefaults(s);
+  const minmax = !!(currentLayout.minmaxToggles && currentLayout.minmaxToggles[s.id]);
+  const hasBlk = hasRect(s);
+  const chartOpts = [`<option value="">— Unassigned —</option>`].concat(
+    charts.map(ch => `<option value="${esc(ch.id)}"${ch.id === s.chartId ? " selected" : ""}>${esc(ch.title || "Chart")}</option>`)
+  );
+  if (s.chartId && !charts.some(ch => ch.id === s.chartId)) {
+    chartOpts.push(`<option value="${esc(s.chartId)}" selected>Missing: ${esc(s.chartId)}</option>`);
+  }
+  const blkDis = linked ? " disabled" : "";
+  const selectedConvert = CONVERTS.includes(s.convert || "none") ? (s.convert || "none") : "none";
+  return `
+  <div class="popup-head"><h2>Sensor options</h2><button type="button" class="popup-close" id="popupClose" aria-label="Close">✕</button></div>
+  ${pfSection("Sensor block",
+    pfRow("Label", `<input type="text" id="sp-label" value="${esc(s.label || "")}" placeholder="Sensor">`) +
+    pfRow("Sensor", `<div class="pf-pick"><input type="search" id="sp-sensor-search" placeholder="Search sensors by name, group or ID…" autocomplete="off"><select id="sp-sensor"></select></div>`, "pf-col") +
+    pfRow("Font size", `<select id="sp-font">${optList(FONT_SIZES, FONT_LABELS, s.fontSize || "md")}</select>`) +
+    pfRow("Decimals", `<input type="number" id="sp-dec" class="pf-num-s" min="0" max="4" step="1" value="${clampInt(s.decimals, 0, 4, 1)}">`) +
+    pfRow("Convert", `<select id="sp-convert">${optList(CONVERTS, CONVERT_LABELS, selectedConvert)}</select>`) +
+    pfRow("Linked chart", `<select id="sp-link">${chartOpts.join("")}</select>`) +
+    pfRow("Alert threshold", `<input type="text" id="sp-alert" inputmode="decimal" placeholder="Off" value="${s.alertThreshold == null ? "" : esc(String(s.alertThreshold))}">`) +
+    checkboxRow("Sparkline", "sp-spark", !!s.sparkline) +
+    checkboxRow("Show min/max values", "sp-minmax", minmax)
+  )}
+  ${pfSection("Sensor color rules",
+    checkboxRow("Enable color rules", "sp-color-enabled", !!sc.enabled) +
+    pfRow("Base color", colorControl("sp-color-picker", "sp-color-hex", sc.baseColor || "#f0fdfa")) +
+    pfRow("Thresholds", `<div class="pf-thr-wrap"><div id="sp-thresholds"></div><button type="button" class="pf-mini" id="sp-add-threshold">+ Add threshold</button></div>`, "pf-col") +
+    pfHint("When the value goes above a limit, the color changes. The highest matching limit wins.")
+  )}
+  ${pfSection("Block position and size",
+    `<div class="pf-grid4">` +
+      `<label class="pf-mini-field"><span>X %</span><input type="number" id="sp-bx" min="0" max="100" step="0.1" value="${hasBlk ? pctFieldValue(s.x) : ""}"${blkDis}></label>` +
+      `<label class="pf-mini-field"><span>Y %</span><input type="number" id="sp-by" min="0" max="100" step="0.1" value="${hasBlk ? pctFieldValue(s.y) : ""}"${blkDis}></label>` +
+      `<label class="pf-mini-field"><span>W %</span><input type="number" id="sp-bw" min="6" max="100" step="0.1" value="${hasBlk ? pctFieldValue(s.w) : ""}"${blkDis}></label>` +
+      `<label class="pf-mini-field"><span>H %</span><input type="number" id="sp-bh" min="6" max="100" step="0.1" value="${hasBlk ? pctFieldValue(s.h) : ""}"${blkDis}></label>` +
+    `</div>` +
+    pfHint(linked ? "Linked to a chart: this sensor sits under its chart. Unassign it to place it freely inside the card." : "Percent of the card content area. You can also drag the block and its corner handle on the card.")
+  )}
+  <div class="popup-actions">
+    <button type="button" class="btn" id="sp-duplicate">Duplicate</button>
+    <button type="button" class="btn danger" id="sp-delete">Delete</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn primary" id="sp-done">Close</button>
+  </div>`;
+}
+
+function openSensorPopup(card, sensor, dirty) {
+  if (!card || !sensor) return;
+  popupState = { kind: "sensor", card, obj: sensor, dirty: !!dirty };
+  showPopup();
+}
+
+function bindSensorPopup() {
+  const st = popupState;
+  const { card, obj: s } = st;
+  const sc = sensorObjectDefaults(s);
+  const changed = () => { if (st) st.dirty = true; renderDashboard(); scheduleAutoSave(); };
+  $("popupClose").addEventListener("click", closePopup);
+  $("sp-label").addEventListener("input", (e) => { s.label = e.target.value; changed(); });
+  const search = $("sp-sensor-search"), picker = $("sp-sensor");
+  fillSensorSelect(picker, "", s.sensorId || "", "— No sensor —");
+  search.addEventListener("input", () => fillSensorSelect(picker, search.value, s.sensorId || "", "— No sensor —"));
+  picker.addEventListener("change", () => { s.sensorId = picker.value; changed(); });
+  $("sp-font").addEventListener("change", (e) => { s.fontSize = e.target.value; changed(); });
+  $("sp-dec").addEventListener("change", (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n)) { s.decimals = Math.max(0, Math.min(4, n)); e.target.value = String(s.decimals); changed(); }
+  });
+  $("sp-convert").addEventListener("change", (e) => { s.convert = e.target.value; changed(); });
+  $("sp-link").addEventListener("change", (e) => {
+    const newId = e.target.value || "";
+    s.chartId = newId;
+    if (newId) clearBlock(s);
+    else if (!hasRect(s)) {
+      const cardEl = findCardEl(card);
+      if (cardEl) { freezeChartBlocks(card, cardEl); freezeSensorBlocks(card, cardEl); }
+      applyBlockTo(s, placeNewSensorBlock(card));
+    }
+    if (st) st.dirty = true;
+    renderDashboard();
+    scheduleAutoSave();
+    rebuildPopup();
+  });
+  $("sp-alert").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    const n = parseNum(raw);
+    if (!raw || !Number.isFinite(n)) delete s.alertThreshold; else s.alertThreshold = n;
+    changed();
+  });
+  $("sp-spark").addEventListener("change", (e) => { s.sparkline = e.target.checked; changed(); });
+  $("sp-minmax").addEventListener("change", (e) => {
+    if (!currentLayout.minmaxToggles || typeof currentLayout.minmaxToggles !== "object") currentLayout.minmaxToggles = {};
+    if (e.target.checked) currentLayout.minmaxToggles[s.id] = true; else delete currentLayout.minmaxToggles[s.id];
+    changed();
+  });
+  $("sp-color-enabled").addEventListener("change", (e) => { sc.enabled = e.target.checked; changed(); });
+  bindColorPair("sp-color-picker", "sp-color-hex", (v) => { sc.baseColor = v; }, changed);
+  const thrBox = $("sp-thresholds");
+  renderThresholdEditor(thrBox, sc.thresholds, changed);
+  bindThresholdEditor(thrBox, sc.thresholds, changed);
+  $("sp-add-threshold").addEventListener("click", () => {
+    sc.thresholds.push({ value: 80, color: "#f59e0b" });
+    renderThresholdEditor(thrBox, sc.thresholds, changed);
+    changed();
+  });
+  const linked = !!s.chartId && (card.charts || []).some(ch => ch.id === s.chartId);
+  if (!linked) bindBlockFields("sp-b", s, changed);
+  $("sp-duplicate").addEventListener("click", () => duplicateSensor(card, s));
+  $("sp-delete").addEventListener("click", () => deleteSensor(card, s));
+  $("sp-done").addEventListener("click", closePopup);
+}
+
+// ── Chart options popup ───────────────────────────────────────────────────
+
+function normProc(v) {
+  const t = String(v == null ? "" : v).trim().toLowerCase();
+  if (t === "off") return "none";
+  if (t === "memory" || t === "mem") return "ram";
+  return PROC_KEYS.includes(t) ? t : "";
+}
+
+function historyValue(v) {
+  const n = Number(v) || 0;
+  return HISTORY_MINUTES.includes(n) ? n : 0;
+}
+
+function duplicateChart(card, chart) {
+  const copy = JSON.parse(JSON.stringify(chart));
+  copy.id = newId("c_");
+  copy.title = (copy.title || "Chart") + " copy";
+  if (hasRect(copy)) applyBlockTo(copy, { x: numVal(copy.x) + 0.03, y: numVal(copy.y) + 0.03, w: numVal(copy.w), h: numVal(copy.h) });
+  if (!Array.isArray(card.charts)) card.charts = [];
+  const i = card.charts.indexOf(chart);
+  card.charts.splice(i >= 0 ? i + 1 : card.charts.length, 0, copy);
+  renderDashboard();
+  openChartPopup(card, copy, true);
+  scheduleAutoSave();
+}
+
+function deleteChart(card, chart) {
+  const arr = Array.isArray(card.charts) ? card.charts : [];
+  const i = arr.indexOf(chart);
+  if (i >= 0) arr.splice(i, 1);
+  for (const s of (card.sensors || [])) if (s.chartId === chart.id) s.chartId = "";
+  hidePopupOnly();
+  renderDashboard();
+  scheduleAutoSave();
+}
+
+function chartPopupHtml() {
+  const { obj: ch } = popupState;
+  const dc = dynamicColorDefaults(ch);
+  const hasBlk = hasRect(ch);
+  const selectedConvert = CONVERTS.includes(ch.convert || "none") ? (ch.convert || "none") : "none";
+  const selectedDisplay = DISPLAY_TYPES.includes(ch.displayType || "chart") ? (ch.displayType || "chart") : "chart";
+  return `
+  <div class="popup-head"><h2>Chart options</h2><button type="button" class="popup-close" id="popupClose" aria-label="Close">✕</button></div>
+  ${pfSection("Chart block",
+    pfRow("Title", `<input type="text" id="cp-title" value="${esc(ch.title || "")}" placeholder="Chart">`) +
+    pfRow("Sensor", `<div class="pf-pick"><input type="search" id="cp-sensor-search" placeholder="Search sensors by name, group or ID…" autocomplete="off"><select id="cp-sensor"></select></div>`, "pf-col") +
+    pfRow("Display type", `<select id="cp-display">${optList(DISPLAY_TYPES, DISPLAY_LABELS, selectedDisplay)}</select>`) +
+    pfRow("Compare sensor", `<div class="pf-pick"><input type="search" id="cp-sensor2-search" placeholder="Search sensors…" autocomplete="off"><select id="cp-sensor2"></select></div>`, "pf-col") +
+    pfRow("Compare color", colorControl("cp-color2-picker", "cp-color2-hex", ch.color2 || "#f472b6")) +
+    pfRow("Color", colorControl("cp-color-picker", "cp-color-hex", ch.color || "#38bdf8")) +
+    pfRow("Font size", `<select id="cp-font">${optList(FONT_SIZES, FONT_LABELS, ch.fontSize || "md")}</select>`) +
+    pfRow("Decimals", `<input type="number" id="cp-dec" class="pf-num-s" min="0" max="4" step="1" value="${clampInt(ch.decimals, 0, 4, 1)}">`) +
+    pfRow("Convert", `<select id="cp-convert">${optList(CONVERTS, CONVERT_LABELS, selectedConvert)}</select>`) +
+    pfRow("Line width (1–6)", `<input type="number" id="cp-line" class="pf-num-s" min="1" max="6" step="1" value="${clampInt(ch.lineWidth, 1, 6, 2)}">`) +
+    checkboxRow("Fill area under line", "cp-fill", ch.fill !== false)
+  )}
+  ${pfSection("Top processes",
+    pfRow("Top processes", `<select id="cp-proc">${optList(PROC_KEYS, PROC_LABELS, normProc(ch.topProcesses))}</select>`) +
+    pfRow("Top process font size (%)", `<input type="number" id="cp-procsize" class="pf-num-s" min="50" max="200" step="10" value="${clampInt(ch.topProcessFontSize == null ? 100 : ch.topProcessFontSize, 50, 200, 100)}">`)
+  )}
+  ${pfSection("Range and history",
+    pfRow("Range minimum", `<input type="text" id="cp-rmin" inputmode="decimal" placeholder="Auto" value="${ch.rangeMin == null ? "" : esc(String(ch.rangeMin))}">`) +
+    pfRow("Range maximum", `<input type="text" id="cp-rmax" inputmode="decimal" placeholder="Auto" value="${ch.rangeMax == null ? "" : esc(String(ch.rangeMax))}">`) +
+    pfRow("Warning zone", `<input type="text" id="cp-warn" inputmode="decimal" placeholder="Off" value="${ch.zoneWarn == null ? "" : esc(String(ch.zoneWarn))}">`) +
+    pfRow("Critical zone", `<input type="text" id="cp-crit" inputmode="decimal" placeholder="Off" value="${ch.zoneCrit == null ? "" : esc(String(ch.zoneCrit))}">`) +
+    pfRow("History window", `<select id="cp-history">${optList(HISTORY_MINUTES.map(String), HISTORY_LABELS, String(historyValue(ch.historyMinutes)))}</select>`) +
+    pfHint("Leave the range empty for automatic scaling (percent sensors scale to 100%). Threshold zones shade the chart background above the warning and critical values.")
+  )}
+  ${pfSection("Chart color rules",
+    checkboxRow("Enable dynamic color", "cp-dyn-enabled", !!dc.enabled) +
+    pfRow("Base color", colorControl("cp-dyn-picker", "cp-dyn-hex", dc.baseColor || ch.color || "#38bdf8")) +
+    pfRow("Color sensor", `<div class="pf-pick"><input type="search" id="cp-dyn-sensor-search" placeholder="Search sensors…" autocomplete="off"><select id="cp-dyn-sensor"></select></div>`, "pf-col") +
+    pfRow("Color sensor convert", `<select id="cp-dyn-convert">${optList(CONVERTS, CONVERT_LABELS, CONVERTS.includes(dc.colorSensorConvert || "none") ? (dc.colorSensorConvert || "none") : "none")}</select>`) +
+    pfRow("Thresholds", `<div class="pf-thr-wrap"><div id="cp-thresholds"></div><button type="button" class="pf-mini" id="cp-add-threshold">+ Add threshold</button></div>`, "pf-col") +
+    pfHint("Change the chart color above threshold values, or color it from another sensor (for example GPU temperature).")
+  )}
+  ${pfSection("Block position and size",
+    `<div class="pf-grid4">` +
+      `<label class="pf-mini-field"><span>X %</span><input type="number" id="cp-bx" min="0" max="100" step="0.1" value="${hasBlk ? pctFieldValue(ch.x) : ""}"></label>` +
+      `<label class="pf-mini-field"><span>Y %</span><input type="number" id="cp-by" min="0" max="100" step="0.1" value="${hasBlk ? pctFieldValue(ch.y) : ""}"></label>` +
+      `<label class="pf-mini-field"><span>W %</span><input type="number" id="cp-bw" min="6" max="100" step="0.1" value="${hasBlk ? pctFieldValue(ch.w) : ""}"></label>` +
+      `<label class="pf-mini-field"><span>H %</span><input type="number" id="cp-bh" min="6" max="100" step="0.1" value="${hasBlk ? pctFieldValue(ch.h) : ""}"></label>` +
+    `</div>` +
+    pfHint("Percent of the card content area. You can also drag the block and its corner handle inside the card.")
+  )}
+  <div class="popup-actions">
+    <button type="button" class="btn" id="cp-duplicate">Duplicate</button>
+    <button type="button" class="btn danger" id="cp-delete">Delete</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn primary" id="cp-done">Close</button>
+  </div>`;
+}
+
+function openChartPopup(card, chart, dirty) {
+  if (!card || !chart) return;
+  popupState = { kind: "chart", card, obj: chart, dirty: !!dirty };
+  showPopup();
+}
+
+function bindChartPopup() {
+  const st = popupState;
+  const { card, obj: ch } = st;
+  const dc = dynamicColorDefaults(ch);
+  const changed = () => { if (st) st.dirty = true; renderDashboard(); scheduleAutoSave(); };
+  $("popupClose").addEventListener("click", closePopup);
+  $("cp-title").addEventListener("input", (e) => { ch.title = e.target.value; changed(); });
+  const search = $("cp-sensor-search"), picker = $("cp-sensor");
+  fillSensorSelect(picker, "", ch.sensorId || "", "— No sensor —");
+  search.addEventListener("input", () => fillSensorSelect(picker, search.value, ch.sensorId || "", "— No sensor —"));
+  picker.addEventListener("change", () => { ch.sensorId = picker.value; changed(); });
+  $("cp-display").addEventListener("change", (e) => { ch.displayType = e.target.value; changed(); });
+  const search2 = $("cp-sensor2-search"), picker2 = $("cp-sensor2");
+  fillSensorSelect(picker2, "", ch.sensorId2 || "", "— None —");
+  search2.addEventListener("input", () => fillSensorSelect(picker2, search2.value, ch.sensorId2 || "", "— None —"));
+  picker2.addEventListener("change", () => {
+    if (picker2.value) ch.sensorId2 = picker2.value; else delete ch.sensorId2;
+    changed();
+  });
+  bindColorPair("cp-color2-picker", "cp-color2-hex", (v) => { ch.color2 = v; }, changed);
+  bindColorPair("cp-color-picker", "cp-color-hex", (v) => { ch.color = v; }, changed);
+  $("cp-font").addEventListener("change", (e) => { ch.fontSize = e.target.value; changed(); });
+  $("cp-dec").addEventListener("change", (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n)) { ch.decimals = Math.max(0, Math.min(4, n)); e.target.value = String(ch.decimals); changed(); }
+  });
+  $("cp-convert").addEventListener("change", (e) => { ch.convert = e.target.value; changed(); });
+  $("cp-line").addEventListener("change", (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n)) { ch.lineWidth = Math.max(1, Math.min(6, n)); e.target.value = String(ch.lineWidth); changed(); }
+  });
+  $("cp-fill").addEventListener("change", (e) => { ch.fill = e.target.checked; changed(); });
+  $("cp-proc").addEventListener("change", (e) => {
+    const v = e.target.value;
+    if (v) ch.topProcesses = v; else delete ch.topProcesses;
+    changed();
+  });
+  $("cp-procsize").addEventListener("change", (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n)) { ch.topProcessFontSize = Math.max(50, Math.min(200, n)); e.target.value = String(ch.topProcessFontSize); changed(); }
+  });
+  $("cp-rmin").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    const n = parseNum(raw);
+    if (!raw || !Number.isFinite(n)) delete ch.rangeMin; else ch.rangeMin = n;
+    changed();
+  });
+  $("cp-rmax").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    const n = parseNum(raw);
+    if (!raw || !Number.isFinite(n)) delete ch.rangeMax; else ch.rangeMax = n;
+    changed();
+  });
+  $("cp-warn").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    const n = parseNum(raw);
+    if (!raw || !Number.isFinite(n)) delete ch.zoneWarn; else ch.zoneWarn = n;
+    changed();
+  });
+  $("cp-crit").addEventListener("input", (e) => {
+    const raw = e.target.value.trim();
+    const n = parseNum(raw);
+    if (!raw || !Number.isFinite(n)) delete ch.zoneCrit; else ch.zoneCrit = n;
+    changed();
+  });
+  $("cp-history").addEventListener("change", (e) => {
+    const n = parseInt(e.target.value, 10);
+    if (Number.isFinite(n) && n > 0) ch.historyMinutes = n; else delete ch.historyMinutes;
+    changed();
+  });
+  $("cp-dyn-enabled").addEventListener("change", (e) => { dc.enabled = e.target.checked; changed(); });
+  bindColorPair("cp-dyn-picker", "cp-dyn-hex", (v) => { dc.baseColor = v; }, changed);
+  const dsearch = $("cp-dyn-sensor-search"), dpicker = $("cp-dyn-sensor");
+  fillSensorSelect(dpicker, "", dc.colorSensorId || "", "— None —");
+  dsearch.addEventListener("input", () => fillSensorSelect(dpicker, dsearch.value, dc.colorSensorId || "", "— None —"));
+  dpicker.addEventListener("change", () => { dc.colorSensorId = dpicker.value; changed(); });
+  $("cp-dyn-convert").addEventListener("change", (e) => { dc.colorSensorConvert = e.target.value; changed(); });
+  const thrBox = $("cp-thresholds");
+  renderThresholdEditor(thrBox, dc.thresholds, changed);
+  bindThresholdEditor(thrBox, dc.thresholds, changed);
+  $("cp-add-threshold").addEventListener("click", () => {
+    dc.thresholds.push({ value: 80, color: "#f59e0b" });
+    renderThresholdEditor(thrBox, dc.thresholds, changed);
+    changed();
+  });
+  bindBlockFields("cp-b", ch, changed);
+  $("cp-duplicate").addEventListener("click", () => duplicateChart(card, ch));
+  $("cp-delete").addEventListener("click", () => deleteChart(card, ch));
+  $("cp-done").addEventListener("click", closePopup);
+}
+
+$("presetButtons").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-preset]");
+  if (b) addPresetCard(b.dataset.preset);
+});
 $("btnSave").addEventListener("click", saveLayout);
 $("btnReload").addEventListener("click", async () => {
+  closePopup();
+  if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+  savePending = false;
   layoutDirty = false;
   knownRev = -1;
   await pollEditor(true);
@@ -768,6 +2434,9 @@ $("sensorBody").addEventListener("click", async (e) => {
 document.querySelectorAll(".tab-btn").forEach(btn => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
+$("btnEditMode").addEventListener("click", () => setEditMode(!editMode));
+$("popupOverlay").addEventListener("click", (e) => { if (e.target === $("popupOverlay")) closePopup(); });
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && popupState) closePopup(); });
 
 applyTheme(currentLayout);
 $("layoutText").value = JSON.stringify(DEFAULT_LAYOUT, null, 2);

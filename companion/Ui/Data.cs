@@ -362,6 +362,12 @@ public sealed class DataCache
                     while (list.Count > maxPts) list.RemoveAt(0);
                 }
             }
+            if (!string.IsNullOrEmpty(ch.SensorId2) && ch.SensorId2 != ch.SensorId && !ch.IsWidget())
+            {
+                SensorValue val2 = snap.GetValue(ch.SensorId2);
+                if (val2 != null)
+                    SampleExtraSeries(layout, key + ":2", Model.ConvertNumeric(val2.Value, val2.Unit, ch.Convert), ch, nowMs);
+            }
         }
         foreach (SensorSpec s in card.Sensors)
         {
@@ -399,15 +405,68 @@ public sealed class DataCache
         }
     }
 
-    public List<double> LineData(CardSpec card, ChartSpec ch, bool ignoreHistory)
+    private void SampleExtraSeries(LayoutModel layout, string key, double numeric, ChartSpec ch, long nowMs)
     {
-        string key = ChartKey(card, ch);
+        if (ch.HistoryMinutes > 0)
+        {
+            long window = Math.Max((long)ch.HistoryMinutes * 60000L, 60000L);
+            long bucketMs = Math.Max(window / MAX_BUCKETS, 1000L);
+            long b = nowMs / bucketMs;
+            if (!_timed.TryGetValue(key, out TimedSeries entry))
+            {
+                entry = new TimedSeries { WindowMs = window };
+                _timed[key] = entry;
+            }
+            if (entry.WindowMs != window)
+            {
+                entry.WindowMs = window;
+                entry.Buckets.Clear();
+            }
+            if (entry.Buckets.Count > 0 && entry.Buckets[^1].bucket == b)
+                entry.Buckets[^1] = (b, numeric);
+            else
+                entry.Buckets.Add((b, numeric));
+            while (entry.Buckets.Count > MAX_BUCKETS) entry.Buckets.RemoveAt(0);
+            int drop = 0;
+            while (drop + 1 < entry.Buckets.Count && nowMs - entry.Buckets[drop].bucket * bucketMs > window) drop++;
+            if (drop > 0) entry.Buckets.RemoveRange(0, drop);
+        }
+        else
+        {
+            if (!_histories.TryGetValue(key, out List<double> list))
+            {
+                list = new List<double>();
+                _histories[key] = list;
+            }
+            int maxPts = Math.Max(layout.ChartMaxPoints, 5);
+            long lastSample = _histTick.TryGetValue(key, out long ht) ? ht : 0;
+            if (lastSample == 0 || nowMs - lastSample >= 900 || nowMs < lastSample)
+            {
+                _histTick[key] = nowMs;
+                list.Add(numeric);
+                while (list.Count > maxPts) list.RemoveAt(0);
+            }
+        }
+    }
+
+    private List<double> LineDataForKey(string key, ChartSpec ch, bool ignoreHistory)
+    {
         if (ch.HistoryMinutes > 0 && !ignoreHistory)
         {
             if (_timed.TryGetValue(key, out TimedSeries t)) return t.Buckets.Select(b => b.val).ToList();
             return new List<double>();
         }
         return _histories.TryGetValue(key, out List<double> l) ? new List<double>(l) : new List<double>();
+    }
+
+    public List<double> LineData(CardSpec card, ChartSpec ch, bool ignoreHistory)
+    {
+        return LineDataForKey(ChartKey(card, ch), ch, ignoreHistory);
+    }
+
+    public List<double> LineData2(CardSpec card, ChartSpec ch, bool ignoreHistory)
+    {
+        return LineDataForKey(ChartKey(card, ch) + ":2", ch, ignoreHistory);
     }
 
     public List<double> SparkData(SensorSpec s) => _spark.TryGetValue(s.Id, out List<double> l) ? new List<double>(l) : new List<double>();
